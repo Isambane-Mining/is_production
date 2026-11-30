@@ -108,6 +108,17 @@ const HOD_PRESENTATION_FILTERS = [
             ],
             reqd: 1,
             default: "85% A & U"
+        },
+        {
+            fieldname: "include_safety",
+            label: __("Safety Presentation"),
+            fieldtype: "Select",
+            options: [
+                "Include Safety",
+                "Exclude Safety"
+            ],
+            reqd: 1,
+            default: "Exclude Safety"
         }
     ];
 
@@ -210,7 +221,23 @@ class HodPresentationPage {
                 return;
             }
             this.$status.text(this.view.data.length ? "" : __("No data matches the selected filters."));
-            await renderHodPresentationLayout(this.view);
+            let safetyData = null;
+
+            if (filters.include_safety === "Include Safety") {
+                const safetyResponse = await frappe.call({
+                    method: "is_production.production.page.hod_presentation.hod_presentation.get_hod_safety_data",
+                    args: {
+                        sites: JSON.stringify(normaliseHodSites(filters.site)),
+                        end_date: filters.end_date
+                    },
+                    freeze: false
+                });
+
+                if (sequence !== this.sequence) return;
+                safetyData = safetyResponse.message;
+            }
+
+            await renderHodPresentationLayout(this.view, safetyData);
             if (sequence !== this.sequence) return;
             const complete = this.view.data.length > 0 &&
                 this.$content.find(".hod-performance-dashboard").length === this.view.data.length;
@@ -2133,8 +2160,505 @@ function fillHodDowntimeGraphSpace(root) {
     });
 }
 
-async function renderHodPresentationLayout(view) {
-    view.page.main.html(view.data.map(hodDashboard).join(''));
+// HOD_SAFETY_PLACEHOLDER_SLIDE_V1
+
+// HOD_SHE_FRONTEND_LIVE_V1
+function hodSheGraphSvg(graph, width) {
+    // HOD_SHE_HISTORICAL_X_AXIS_V1
+    const months = graph?.months || [];
+    const annual = graph?.annual || [];
+    const points = [...annual, ...months];
+    const height = 180;
+
+    if (!months.length) {
+        const message = hodEscape(
+            graph?.message || "No Safety data available"
+        );
+        return `<svg viewBox="0 0 ${width} ${height}"
+            preserveAspectRatio="none" role="img"
+            aria-label="${message}">
+            <text x="${width / 2}" y="95"
+                text-anchor="middle" font-size="13"
+                fill="#64748b">${message}</text>
+        </svg>`;
+    }
+
+    // HOD_SHE_DUAL_Y_AXIS_V2
+    // Reserve space for numbered left and right axes.
+    const left = 55;
+    const right = width - 51;
+    const top = 18;
+    const bottom = 142;
+    const span = right - left;
+    const range = bottom - top;
+
+    const valid = value =>
+        value !== null &&
+        value !== undefined &&
+        Number.isFinite(Number(value));
+
+    const target = valid(graph.target)
+        ? Number(graph.target)
+        : null;
+
+    // Independent left (LTI) and right (LTIFR) scales.
+    const highestLti = Math.max(
+        0, ...points.map(m => Number(m.lti) || 0)
+    );
+
+    const highestRate = Math.max(
+        0,
+        ...(target === null ? [] : [target]),
+        ...points
+            .filter(m => valid(m.ytd_ltifr))
+            .map(m => Number(m.ytd_ltifr))
+    );
+
+    const maxLti = Math.max(
+        4.5, Math.ceil(highestLti * 2) / 2
+    );
+
+    const maxRate = Math.max(
+        3, Math.ceil(highestRate * 2) / 2
+    );
+
+    const x = index =>
+        left + (index + 0.5) * span / points.length;
+
+    const ltiY = value =>
+        bottom - Number(value) / maxLti * range;
+
+    const rateY = value =>
+        bottom - Number(value) / maxRate * range;
+
+    // Numbered left axis: monthly LTI count.
+    const leftTicks = Array.from(
+        {length: Math.round(maxLti * 2) + 1},
+        (_, i) => i * 0.5
+    ).map(value => {
+        const label = Number.isInteger(value)
+            ? value.toFixed(0)
+            : value.toFixed(1);
+
+        return `<text x="${left - 9}"
+            y="${ltiY(value) + 3}"
+            text-anchor="end" font-size="9"
+            fill="#475569">${label}</text>`;
+    }).join("");
+
+    // Numbered right axis: YTD LTIFR.
+    const rightTicks = Array.from(
+        {length: Math.round(maxRate * 2) + 1},
+        (_, i) => i * 0.5
+    ).map(value => `<text x="${right + 9}"
+        y="${rateY(value) + 3}"
+        text-anchor="start" font-size="9"
+        fill="#475569">${value.toFixed(2)}</text>`
+    ).join("");
+
+    const barWidth = Math.min(18, span / points.length * 0.38);
+
+    const bars = points.map((m, i) => {
+        // HOD_SHE_FUTURE_MONTH_BLANK_V1
+        // Missing future data is not an actual zero-LTI result.
+        if (m.lti === null || m.lti === undefined) {
+            return "";
+        }
+
+        const count = Number(m.lti) || 0;
+        const y = ltiY(count);
+        const bar = count > 0
+            ? `<rect x="${x(i) - barWidth / 2}"
+                 y="${y}" width="${barWidth}"
+                 height="${bottom - y}" fill="#4b74c9"/>`
+            : "";
+
+        return bar + `<text x="${x(i)}"
+            y="${Math.max(top + 9, y - 3)}"
+            text-anchor="middle" font-size="9"
+            fill="#334155">${count}</text>`;
+    }).join("");
+
+    // Do not connect a line across unavailable LTIFR months.
+    const segments = [];
+    let current = [];
+
+    points.forEach((m, i) => {
+        // Keep annual and monthly LTIFR lines separate.
+        if (i === annual.length && current.length) {
+            segments.push(current);
+            current = [];
+        }
+
+        if (valid(m.ytd_ltifr)) {
+            current.push(`${x(i)},${rateY(m.ytd_ltifr)}`);
+        } else if (current.length) {
+            segments.push(current);
+            current = [];
+        }
+    });
+
+    if (current.length) segments.push(current);
+
+    const ltifrLine = segments.map(points => {
+        if (points.length === 1) {
+            const [cx, cy] = points[0].split(",");
+            return `<circle cx="${cx}" cy="${cy}" r="3"
+                fill="#f07c28"/>`;
+        }
+        return `<polyline points="${points.join(" ")}"
+            fill="none" stroke="#f07c28"
+            stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }).join("");
+
+    // HOD_SHE_ZERO_GRAPH_VISIBILITY_V1
+    // Mark available LTIFR values, including genuine zero.
+    const rateMarkers = points.map((m, i) =>
+        valid(m.ytd_ltifr)
+            ? `<circle cx="${x(i)}" cy="${rateY(m.ytd_ltifr)}"
+                r="4.5" fill="#f07c28" stroke="#ffffff"
+                stroke-width="1"/>`
+            : ""
+    ).join("");
+
+    // Label actual nonzero LTIFR values.
+    const rateValueLabels = points.map((m, i) => {
+        if (!valid(m.ytd_ltifr)) return "";
+
+        const value = Number(m.ytd_ltifr);
+        if (value === 0) return "";
+
+        return `<text x="${x(i)}"
+            y="${Math.max(top + 10, rateY(value) - 9)}"
+            text-anchor="middle" font-size="9"
+            fill="#b45309">${value.toFixed(2)}</text>`;
+    }).join("");
+
+    const allZero = months.every(m =>
+        Number(m.lti) === 0 &&
+        valid(m.ytd_ltifr) &&
+        Number(m.ytd_ltifr) === 0
+    );
+
+    const zeroSummary = allZero
+        ? `<text x="${width / 2}" y="72"
+            text-anchor="middle" font-size="14"
+            font-weight="600" fill="#334155">
+            No LTIs recorded | YTD LTIFR: 0.00
+          </text>`
+        : "";
+    // END HOD_SHE_ZERO_GRAPH_VISIBILITY_V1
+
+    const separatorX = annual.length
+        ? left + annual.length * span / points.length
+        : null;
+
+    const annualSeparator = separatorX === null
+        ? ""
+        : `<line x1="${separatorX}" y1="${top}"
+            x2="${separatorX}" y2="${bottom}"
+            stroke="#94a3b8" stroke-width="1"
+            stroke-dasharray="3 3"/>`;
+
+    const targetLine = target === null
+        ? ""
+        : `<line x1="${x(0)}" y1="${rateY(target)}"
+            x2="${x(points.length - 1)}"
+            y2="${rateY(target)}"
+            stroke="#7f7f7f" stroke-width="2"/>`;
+
+    const labels = points.map((m, i) =>
+        `<text x="${x(i)}" y="158"
+            text-anchor="middle" font-size="10"
+            fill="#64748b">${hodEscape(m.label)}</text>`
+    ).join("");
+
+    // HOD_SHE_CAPTION_UNAVAILABLE_DATA_V1
+    // Draft working hours remain accepted by the existing calculation.
+    // Hide provisional wording in the presentation caption only.
+    const hasRate = months.some(m => valid(m.ytd_ltifr));
+
+    const rateNote = !hasRate
+        ? "LTIFR Unavailable data - working hours unavailable"
+        : "YTD LTIFR";
+
+    const targetNote = target === null
+        ? "Target: Unavailable data"
+        : `Target: ${target.toFixed(2)}`;
+    // END HOD_SHE_CAPTION_UNAVAILABLE_DATA_V1
+
+    const note = `${rateNote} | ${targetNote}`;
+
+    return `<svg viewBox="0 0 ${width} ${height}"
+        preserveAspectRatio="none" role="img"
+        aria-label="Monthly LTI counts, YTD LTIFR and target">
+        <line x1="${left}" y1="${bottom}"
+            x2="${right}" y2="${bottom}"
+            stroke="#cfd8e3"/>
+        <line x1="${left}" y1="${top}"
+            x2="${left}" y2="${bottom}"
+            stroke="#cfd8e3"/>
+        ${leftTicks}
+        ${rightTicks}
+        ${annualSeparator}
+        ${bars}
+        ${targetLine}
+        ${ltifrLine}
+        ${rateMarkers}
+        ${rateValueLabels}
+        ${zeroSummary}
+        ${labels}
+        <text x="${width / 2}" y="175"
+            text-anchor="middle" font-size="11"
+            fill="#64748b">${note}</text>
+    </svg>`;
+}
+
+function hodSheDaysTable(data, field, title) {
+    const days = data?.safe_days || {};
+
+    // HOD_SHE_HIDE_EMPTY_TABLE_SITES_V1
+    // Hide sites with neither LTI nor Scratch Free Days available.
+    // Use the same site columns in both tables.
+    const sites = (data?.safe_days_sites || []).filter(site => {
+        const values = days[site] || {};
+        return values.lti_free_days != null ||
+            values.scratch_free_days != null;
+    });
+    // END HOD_SHE_HIDE_EMPTY_TABLE_SITES_V1
+
+    const headers = sites.map(site =>
+        `<th>${hodEscape(site)}</th>`
+    ).join("");
+
+    const values = sites.map(site => {
+        const value = days[site]?.[field];
+        const missing = value === null || value === undefined;
+
+        return `<td${missing ? ' class="hod-she-empty"' : ''}>
+            ${missing ? "N/A" : hodEscape(String(value))}
+        </td>`;
+    }).join("");
+
+    return `<table class="hod-she-table">
+        <thead><tr>
+            <th>${hodEscape(title)}</th>
+            ${headers}
+        </tr></thead>
+        <tbody><tr>
+            <td>Values</td>
+            ${values}
+        </tr></tbody>
+    </table>`;
+}
+// END HOD_SHE_FRONTEND_LIVE_V1
+
+// HOD_SHE_INCIDENT_CARDS_V1
+function hodSheIncidentCards(data) {
+    const summary = data?.incident_summary || {};
+
+    const incidentCard = (title, record) => {
+        const body = record
+            ? `<div class="hod-she-incident-meta">
+                ${hodEscape(record.site)} |
+                ${hodEscape(record.date)}
+               </div>
+               <div class="hod-she-incident-description">
+                ${hodEscape(record.description || "No description recorded")}
+               </div>`
+            : `<div class="hod-she-incident-empty">
+                No incident recorded
+               </div>`;
+
+        return `<div class="hod-she-incident-card">
+            <div class="hod-she-incident-heading">
+                ${hodEscape(title)}
+            </div>
+            ${body}
+        </div>`;
+    };
+
+    const daysCard = (title, days) => {
+        const available = days !== null && days !== undefined;
+
+        return `<div class="hod-she-incident-card">
+            <div class="hod-she-incident-heading">
+                ${hodEscape(title)}
+            </div>
+            <div class="hod-she-incident-caption">
+                Scratch Free Days
+            </div>
+            <div class="hod-she-incident-days">
+                ${available ? hodEscape(String(days)) : "N/A"}
+            </div>
+        </div>`;
+    };
+
+    return `<div class="hod-she-incident-grid">
+        ${incidentCard("MTC", summary.mtc)}
+        ${daysCard("Mining", summary.mining)}
+        ${daysCard("Isambane Mining + W/S", summary.isambane)}
+        ${daysCard("Plot 22 W/S", summary.plot22)}
+        ${incidentCard("First Aid", summary.first_aid)}
+        ${incidentCard("Damage", summary.damage)}
+    </div>`;
+}
+// END HOD_SHE_INCIDENT_CARDS_V1
+
+// HOD_SHE_DYNAMIC_LOGS_V1
+function hodSheMonthlyLogs(safetyData) {
+    const records = Array.isArray(safetyData?.monthly_logs)
+        ? safetyData.monthly_logs
+        : [];
+
+    const entries = records.map(record => {
+        const site = hodEscape(record?.site || "");
+        const lines = String(record?.logs || "")
+            .split(/\r?\n/)
+            .map(line => line.trim())
+            .filter(Boolean);
+
+        if (!lines.length) return "";
+
+        return `
+            <div class="hod-she-log-entry">
+                <div class="hod-she-log-site">${site}</div>
+                <div class="hod-she-log-lines">
+                    ${lines.map(line => `
+                        <div class="hod-she-log-line">#${hodEscape(line)}</div>
+                    `).join("")}
+                </div>
+            </div>
+        `;
+    }).filter(Boolean);
+
+    return `
+        <div class="hod-she-focus-panel">
+            <div class="hod-she-focus-logs">
+                <div class="hod-she-focus-subheading">LOGS</div>
+                <div class="hod-she-log-list">
+                    ${entries.length
+                        ? entries.join("")
+                        : '<div class="hod-she-log-empty">No logs captured for this month.</div>'
+                    }
+                </div>
+            </div>
+            <div class="hod-she-focus-brand">
+                <img
+                    src="/assets/is_production/images/focus_areas_eye.png"
+                    alt="Focus Areas"
+                >
+            </div>
+        </div>
+    `;
+}
+// END HOD_SHE_DYNAMIC_LOGS_V1
+
+function hodSafetyPlaceholder(view, safetyData) {
+    const endDateRaw =
+        view.get_filter_value('end_date') || '';
+
+    const sitesRaw = normaliseHodSites(
+        view.get_filter_value('site')
+    ).map(hodEscape).join(' / ');
+
+    const endDate = endDateRaw
+        ? frappe.datetime.str_to_user(endDateRaw)
+        : "";
+    const siteLabel = sitesRaw || "Selected Site(s)";
+
+    return `
+        <section class="hod-safety-first-slide">
+
+            <header class="hod-brand">
+                <img src="/files/ISAMBANE-WHITE.png" alt="Isambane Mining">
+                <h2>Isambane SHE Performance</h2>
+            </header>
+
+            <div class="hod-she-meta">
+
+                <div class="hod-she-date">${endDate}</div>
+            </div>
+
+            <div class="hod-she-content">
+                <!-- HOD_SHE_LEGEND_V1 -->
+                <div class="hod-she-legend" aria-label="LTIFR chart legend">
+                    <span class="hod-she-legend-item">
+                        <span class="hod-she-legend-line hod-she-legend-lti"></span>
+                        No. of LTI's
+                    </span>
+                    <span class="hod-she-legend-item">
+                        <span class="hod-she-legend-line hod-she-legend-ltifr"></span>
+                        LTIFR
+                    </span>
+                    <span class="hod-she-legend-item">
+                        <span class="hod-she-legend-line hod-she-legend-target"></span>
+                        Target
+                    </span>
+                </div>
+                <div class="hod-she-graphs">
+                    <div class="hod-she-chart">
+                        <div class="hod-she-chart-title">LTIFR Performance Mining</div>
+                        ${hodSheGraphSvg(safetyData?.graphs?.mining, 560)}
+                    </div>
+
+                    <div class="hod-she-chart">
+                        <div class="hod-she-chart-title">LTIFR Performance Workshop</div>
+                        ${hodSheGraphSvg(safetyData?.graphs?.workshop, 560)}
+                    </div>
+                </div>
+
+                <!-- HOD_SHE_GRAPH_STICKER_ROW_V1 -->
+                <div class="hod-she-graph-sticker-row">
+                    <div class="hod-she-focus-area">
+                        ${hodSheMonthlyLogs(safetyData)}
+                    </div>
+
+                    <div class="hod-she-graphs-bottom">
+                        <div class="hod-she-chart">
+                            <div class="hod-she-chart-title">LTIFR Performance Mining & Workshop</div>
+                            ${hodSheGraphSvg(safetyData?.graphs?.combined, 800)}
+                        </div>
+                    </div>
+
+                    <img
+                        class="hod-she-safety-sticker"
+                        src="/assets/is_production/images/safety_starts_with_me.png"
+                        alt="Safety Starts With Me"
+                    >
+                </div>
+
+                <div class="hod-she-table-wrap">
+                    ${hodSheDaysTable(safetyData, "lti_free_days", "LTI Free Days")}
+                </div>
+
+                <div class="hod-she-table-wrap">
+                    ${hodSheDaysTable(safetyData, "scratch_free_days", "Scratch Free Days")}
+                </div>
+
+                <div class="hod-she-incident-sticker-layout">
+                    ${hodSheIncidentCards(safetyData)}
+                    <img
+                        class="hod-she-shift-sticker"
+                        src="/assets/is_production/images/not_on_my_shift.png"
+                        alt="Not On My Shift"
+                    >
+                </div>
+            </div>
+        </section>
+    `;
+}
+// END HOD_SAFETY_PLACEHOLDER_SLIDE_V1
+
+async function renderHodPresentationLayout(view, safetyData = null) {
+    const safetyHtml =
+        view.get_filter_value('include_safety') === 'Include Safety'
+            ? hodSafetyPlaceholder(view, safetyData)
+            : '';
+
+    view.page.main.html(
+        safetyHtml + view.data.map(hodDashboard).join('')
+    );
     bindHodDetailButtons(view);
     alignHodDomainHeadings(view.page.main);
     alignHodMainPanels(view.page.main);
@@ -2150,6 +2674,55 @@ async function downloadHodPresentation(view) {
     try {
         await frappe.require('/assets/is_production/js/html-to-image.js');
         const slides = [];
+        if (
+            view.get_filter_value('include_safety') ===
+            'Include Safety'
+        ) {
+            const safetyBoard = view.page.main
+                .find('.hod-safety-first-slide')
+                .get(0);
+
+            if (!safetyBoard) {
+                throw new Error(
+                    __('Safety slide was not rendered.')
+                );
+            }
+
+            const root = document.createElement('div');
+            root.classList.add('hod-export-root');
+            root.style.cssText = 'position:fixed;left:-20000px;top:0;width:2000px;background:white';
+
+            const clone = safetyBoard.cloneNode(true);
+
+            // HOD_SHE_EXPORT_16_9_WIDTH_V1
+            // Keep Safety capture close to PowerPoint's 16:9 ratio.
+            root.style.width = '2000px';
+            clone.style.width = '2000px';
+
+            root.appendChild(clone);
+            document.body.appendChild(root);
+
+            try {
+                await document.fonts.ready;
+
+                await Promise.all(
+                    [...clone.querySelectorAll('img')]
+                        .map(img => img.decode())
+                );
+
+                slides.push({
+                    title: 'Isambane SHE Performance',
+                    heading_style: 'dashboard',
+                    image_data: await captureHodSection(
+                        clone,
+                        {pixelRatio: 1.0}
+                    )
+                });
+            } finally {
+                root.remove();
+            }
+        }
+
         for (const board of boards) {
             const root = document.createElement('div');
             root.style.cssText = 'position:fixed;left:-20000px;top:0;width:1600px;background:white';
