@@ -5691,3 +5691,634 @@ body .hod-performance-dashboard:not(.hod-export-dashboard) {
   border-right: 2px solid #60A5FA !important;
   min-width: 72px;
 }
+
+/* HOD SAFETY SLIDE ROOT - ISOLATED FROM PRODUCTION */
+.hod-safety-first-slide {
+    container-type: inline-size;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 2000px;
+    margin: 0 auto 18px;
+    background: white;
+    color: #183251;
+    border: 1px solid #c9d4df;
+    border-left: 24px solid #050505;
+    border-bottom: 24px solid #050505;
+    border-radius: 0;
+    font: 13px/1.18 Arial, sans-serif;
+    overflow: hidden;
+}
+
+/* HOD SAFETY PRESENTATION STYLES V1 */
+.hod-safety-first-slide {
+                    background: #f4f6f8;
+                    margin: 0 auto 18px;
+                    padding: 0;
+                    box-sizing: border-box;
+                    overflow: hidden;
+                    width: 100%;
+                    max-width: 2000px;
+}
+
+                .hod-safety-first-slide * {
+                    box-sizing: border-box;
+                    font-family: Arial, Helvetica, sans-serif;
+                }
+
+
+
+
+
+                .hod-safety-first-slide .hod-she-meta {
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                    padding: 8px 18px 10px;
+                    background: #ffffff;
+                    border-bottom: 1px solid #d6dde5;
+                    color: #284e7a;
+                    font-size: 15px;
+                    font-weight: 700;
+                }
+
+                .hod-safety-first-slide .hod-she-site {
+                    font-size: 17px;
+                    color: #1d4f8c;
+                    font-weight: 800;
+                }
+
+                .hod-safety-first-slide .hod-she-date {
+                    text-align: right;
+                    color: #496b94;
+                    font-weight: 700;
+                    white-space: nowrap;
+                }
+
+                .hod-safety-first-slide .hod-she-content {
+                    padding: 14px 18px 18px;
+                    background: #f4f6f8;
+                }
+
+                .hod-safety-first-slide .hod-she-graphs {
+                    display: grid;
+                    grid-template-columns: 1fr 1fr;
+                    gap: 14px;
+                    margin-bottom: 14px;
+                }
+
+                .hod-safety-first-slide .hod-she-graphs-bottom {
+                    display: grid;
+                    grid-template-columns: 1fr;
+                    gap: 14px;
+                    margin-bottom: 18px;
+                }
+
+                .hod-safety-first-slide .hod-she-chart {
+                    background: #ffffff;
+                    border: 1px solid #d6dde5;
+                    border-radius: 6px;
+                    padding: 10px 12px 12px;
+                    min-height: 220px;
+                }
+
+                .hod-safety-first-slide .hod-she-chart-title {
+                    margin: 0 0 8px;
+                    text-align: center;
+                    font-size: 18px;
+                    font-weight: 800;
+                    color: #5c5c5c;
+                }
+
+                .hod-safety-first-slide .hod-she-chart svg {
+                    width: 100%;
+                    height: 170px;
+                    display: block;
+                    background: #ffffff;
+                }
+
+                .hod-safety-first-slide .hod-she-table-wrap {
+                    background: #ffffff;
+                    border: 1px solid #d6dde5;
+                    border-radius: 6px;
+                    padding: 10px 12px 12px;
+                    margin-bottom: 14px;
+                }
+
+                .hod-safety-first-slide .hod-she-table {
+                    width: 100%;
+                    border-collapse: collapse;
+                    table-layout: fixed;
+                }
+
+                .hod-safety-first-slide .hod-she-table th,
+                .hod-safety-first-slide .hod-she-table td {
+                    border: 1px solid #d6dde5;
+                    padding: 10px 8px;
+                    text-align: center;
+                    vertical-align: middle;
+                    font-size: 14px;
+                }
+
+                .hod-safety-first-slide .hod-she-table th {
+                    background: #eef2f6;
+                    color: #000000;
+                    font-weight: 800;
+                }
+
+                .hod-safety-first-slide .hod-she-table td:first-child,
+                .hod-safety-first-slide .hod-she-table th:first-child {
+                    width: 160px;
+                    text-align: left;
+                    font-weight: 800;
+                    color: #000000;
+                    background: #f8fafc;
+                }
+
+                .hod-safety-first-slide .hod-she-empty {
+                    color: #8c98a4;
+                    font-style: italic;
+                    font-weight: 600;
+                }
+/* HOD_SHE_LEGEND_V1 */
+.hod-safety-first-slide .hod-she-legend {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin-bottom: 12px;
+    color: #5c5c5c;
+    font: 12px/1.3 Arial, sans-serif;
+}
+
+.hod-safety-first-slide .hod-she-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.hod-safety-first-slide .hod-she-legend-line {
+    display: inline-block;
+    width: 26px;
+    height: 4px;
+    flex: none;
+}
+
+.hod-safety-first-slide .hod-she-legend-lti {
+    background: #4b74c9;
+}
+
+.hod-safety-first-slide .hod-she-legend-ltifr {
+    background: #f07c28;
+}
+
+.hod-safety-first-slide .hod-she-legend-target {
+    background: #7f7f7f;
+}
+
+/* END HOD SAFETY PRESENTATION STYLES V1 */
+
+/* HOD_SHE_INCIDENT_CARDS_V1 */
+.hod-safety-first-slide .hod-she-incident-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0 0 12px;
+}
+
+.hod-safety-first-slide .hod-she-incident-card {
+    min-width: 0;
+    min-height: 118px;
+    padding: 8px;
+    background: #fff;
+    border: 1px solid #d6dde5;
+    border-radius: 5px;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.hod-safety-first-slide .hod-she-incident-heading {
+    min-height: 28px;
+    margin-bottom: 7px;
+    font-size: 12px;
+    line-height: 1.15;
+    font-weight: 800;
+    color: #183251;
+    border-bottom: 1px solid #d6dde5;
+}
+
+.hod-safety-first-slide .hod-she-incident-meta {
+    font-size: 10px;
+    font-weight: 700;
+    color: #526477;
+    margin-bottom: 5px;
+}
+
+.hod-safety-first-slide .hod-she-incident-description {
+    font-size: 11px;
+    line-height: 1.3;
+    color: #263c52;
+    text-align: left;
+}
+
+.hod-safety-first-slide .hod-she-incident-days {
+    font-size: 30px;
+    font-weight: 800;
+    color: #183251;
+    margin: 8px 0;
+}
+
+.hod-safety-first-slide .hod-she-incident-caption,
+.hod-safety-first-slide .hod-she-incident-empty {
+    font-size: 11px;
+    color: #64748b;
+}
+
+/* HOD_SHE_REFERENCE_CARD_STYLE_V1 */
+
+/* Shared reference heading and red top line */
+.hod-safety-first-slide .hod-she-incident-card {
+    border: 0;
+    border-radius: 0;
+    background: #fff;
+    padding: 0;
+}
+
+.hod-safety-first-slide .hod-she-incident-heading {
+    color: #000;
+    font-weight: 800;
+    background: #fff;
+    border-top: 2px solid #ef3038;
+    border-bottom: 0;
+    padding: 9px 4px 7px;
+    min-height: 36px;
+    margin-bottom: 0;
+}
+
+/* Incident cards: MTC, First Aid and Damage */
+.hod-safety-first-slide .hod-she-incident-card:nth-child(1),
+.hod-safety-first-slide .hod-she-incident-card:nth-child(5),
+.hod-safety-first-slide .hod-she-incident-card:nth-child(6) {
+    background: #fff2cc;
+}
+
+.hod-safety-first-slide .hod-she-incident-meta {
+    padding: 6px 6px 2px;
+    color: #222;
+}
+
+.hod-safety-first-slide .hod-she-incident-description {
+    padding: 4px 7px 9px;
+    color: #111;
+    font-weight: 600;
+}
+
+.hod-safety-first-slide .hod-she-incident-empty {
+    padding: 12px 6px;
+}
+
+/* Mining, Isambane Mining + W/S and Plot 22 W/S */
+.hod-safety-first-slide .hod-she-incident-card:nth-child(2),
+.hod-safety-first-slide .hod-she-incident-card:nth-child(3),
+.hod-safety-first-slide .hod-she-incident-card:nth-child(4) {
+    border-bottom: 2px solid #b7b7b7;
+}
+
+.hod-safety-first-slide .hod-she-incident-card:nth-child(2) .hod-she-incident-caption,
+.hod-safety-first-slide .hod-she-incident-card:nth-child(3) .hod-she-incident-caption,
+.hod-safety-first-slide .hod-she-incident-card:nth-child(4) .hod-she-incident-caption {
+    background: #e5e5e5;
+    border-top: 1px solid #aaa;
+    color: #111;
+    font-weight: 700;
+    padding: 9px 5px;
+    min-height: 38px;
+}
+
+.hod-safety-first-slide .hod-she-incident-days {
+    color: #111;
+    font-size: 16px;
+    font-weight: 500;
+    margin: 8px 0;
+}
+
+/* Blue reference accent for Isambane */
+.hod-safety-first-slide .hod-she-incident-card:nth-child(3) {
+    border-bottom-color: #68b1eb;
+}
+
+.hod-safety-first-slide .hod-she-incident-card:nth-child(3) .hod-she-incident-caption {
+    background: #dcecfb;
+    border-top-color: #68b1eb;
+}
+
+/* Green reference accent for Damage */
+.hod-safety-first-slide .hod-she-incident-card:nth-child(6) {
+    border-bottom: 2px solid #8cbb78;
+}
+
+/* END HOD_SHE_REFERENCE_CARD_STYLE_V1 */
+
+/* END HOD_SHE_INCIDENT_CARDS_V1 */
+
+
+/* HOD_SHE_FREE_DAYS_STRIP_V1 */
+/* Presentation-only styling. Existing table data is unchanged. */
+
+.hod-safety-first-slide .hod-she-table-wrap {
+    background: #fff;
+    border: 0;
+    border-radius: 0;
+    border-top: 2px solid #ef3038;
+    padding: 0;
+    margin-bottom: 12px;
+    overflow: hidden;
+}
+
+.hod-safety-first-slide .hod-she-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    background: #fff;
+}
+
+.hod-safety-first-slide .hod-she-table th,
+.hod-safety-first-slide .hod-she-table td {
+    border: 0;
+    text-align: center;
+    vertical-align: middle;
+    padding: 6px 5px;
+    font-size: 12px;
+    line-height: 1.25;
+    color: #111;
+}
+
+.hod-safety-first-slide .hod-she-table th {
+    background: #fff;
+    border-bottom: 1px solid #69abe8;
+    font-weight: 800;
+    height: 32px;
+}
+
+.hod-safety-first-slide .hod-she-table tbody td {
+    background: #fff;
+    font-size: 16px;
+    font-weight: 500;
+    height: 34px;
+}
+
+.hod-safety-first-slide .hod-she-table th:first-child {
+    width: 130px;
+    text-align: left;
+    background: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    padding-left: 8px;
+}
+
+/* Preserve the first column while hiding its redundant "Values" label. */
+.hod-safety-first-slide .hod-she-table td:first-child {
+    width: 130px;
+    background: #fff;
+    font-size: 0;
+    padding: 0;
+    border: 0;
+}
+
+/* Light blue value band for the second (Scratch Free Days) strip. */
+.hod-safety-first-slide
+.hod-she-table-wrap + .hod-she-table-wrap
+.hod-she-table tbody td:not(:first-child) {
+    background: #dcecfb;
+}
+
+/* Keep missing-value labels visible. */
+.hod-safety-first-slide
+.hod-she-table td.hod-she-empty:not(:first-child) {
+    color: #8c98a4;
+    font-size: 12px;
+    font-style: italic;
+}
+
+/* END HOD_SHE_FREE_DAYS_STRIP_V1 */
+
+
+/* HOD_SHE_STICKERS_V1 */
+/* HOD_SHE_GRAPH_STICKER_ROW_V1 */
+/* Focus left, combined LTIFR graph centre, safety sticker right. */
+
+.hod-safety-first-slide .hod-she-graph-sticker-row {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr) 414px;
+    align-items: center;
+    column-gap: 14px;
+    margin-bottom: 14px;
+}
+
+.hod-safety-first-slide .hod-she-graph-sticker-row
+.hod-she-focus-area {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-width: 0;
+}
+
+.hod-safety-first-slide .hod-she-graph-sticker-row
+.hod-she-focus-area img {
+    display: block;
+    width: 100%;
+    max-width: 414px;
+    height: 150px;
+    object-fit: contain;
+}
+
+.hod-safety-first-slide .hod-she-graph-sticker-row
+.hod-she-graphs-bottom {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    margin: 0;
+}
+
+.hod-safety-first-slide .hod-she-graph-sticker-row
+.hod-she-chart {
+    min-width: 0;
+    width: 100%;
+}
+
+.hod-safety-first-slide .hod-she-graph-sticker-row
+.hod-she-chart svg {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+}
+
+.hod-safety-first-slide .hod-she-graph-sticker-row
+.hod-she-safety-sticker {
+    display: block;
+    width: 100%;
+    max-width: 200px;
+    height: auto;
+    object-fit: contain;
+    justify-self: center;
+}
+
+@media (max-width: 900px) {
+    .hod-safety-first-slide .hod-she-graph-sticker-row {
+        grid-template-columns: 110px minmax(0, 1fr) 100px;
+        column-gap: 8px;
+    }
+}
+
+.hod-safety-first-slide .hod-she-incident-sticker-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 150px;
+    align-items: center;
+    gap: 12px;
+}
+
+.hod-safety-first-slide
+.hod-she-incident-sticker-layout .hod-she-incident-grid {
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.hod-safety-first-slide .hod-she-shift-sticker {
+    display: block;
+    width: 100%;
+    max-width: 150px;
+    height: auto;
+    max-height: 200px;
+    object-fit: contain;
+    justify-self: center;
+}
+
+@media (max-width: 900px) {
+    .hod-safety-first-slide .hod-she-incident-sticker-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .hod-safety-first-slide .hod-she-shift-sticker {
+        max-width: 130px;
+    }
+}
+
+/* HOD_SHE_DYNAMIC_LOGS_V1 */
+.hod-safety-first-slide .hod-she-focus-panel {
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 115px;
+    width: 100%;
+    min-width: 0;
+    min-height: 150px;
+    background: #fff;
+    color: #222;
+}
+
+.hod-safety-first-slide .hod-she-focus-logs {
+    min-width: 0;
+    padding: 9px 4px 6px 8px;
+}
+
+.hod-safety-first-slide .hod-she-focus-subheading {
+    margin-bottom: 6px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid #bdbdbd;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.hod-safety-first-slide .hod-she-log-list {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+
+.hod-safety-first-slide .hod-she-log-entry {
+    display: block;
+    min-width: 0;
+    margin-bottom: 8px;
+    font-size: 11px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.hod-safety-first-slide .hod-she-log-site {
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.hod-safety-first-slide .hod-she-log-site::after {
+    content: none;
+}
+
+.hod-safety-first-slide .hod-she-log-lines {
+    display: grid;
+    gap: 0;
+    margin-top: 3px;
+}
+
+.hod-safety-first-slide .hod-she-log-line {
+    display: block;
+    padding: 5px 7px;
+    border-top: 1px solid #bdbdbd;
+    background: #e9e9e9;
+    color: #222;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.hod-safety-first-slide .hod-she-log-line:nth-child(even) {
+    background: #ffffff;
+}
+
+.hod-safety-first-slide .hod-she-log-empty {
+    font-size: 10px;
+    color: #666;
+}
+
+.hod-safety-first-slide .hod-she-focus-brand {
+    position: relative;
+    width: 115px;
+    height: 150px;
+    overflow: hidden;
+    align-self: start;
+}
+
+.hod-safety-first-slide .hod-she-focus-area
+.hod-she-focus-brand img {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: block;
+    width: 414px;
+    min-width: 414px;
+    max-width: none;
+    height: 150px;
+    object-fit: fill;
+}
+
+/* END HOD_SHE_DYNAMIC_LOGS_V1 */
+
+/* END HOD_SHE_STICKERS_V1 */
+
+
+/* HOD_SHE_STICKER_SWAP_V1 */
+.hod-safety-first-slide
+.hod-she-graph-sticker-row > .hod-she-safety-sticker {
+    order: 1;
+}
+
+.hod-safety-first-slide
+.hod-she-graph-sticker-row > .hod-she-graphs-bottom {
+    order: 2;
+}
+
+.hod-safety-first-slide
+.hod-she-graph-sticker-row > .hod-she-focus-area {
+    order: 3;
+}
