@@ -193,3 +193,158 @@ test('export includes only the unchanged dashboard for each selected site', asyn
     assert.deepEqual(exported.map(s=>s.image_data),['dashboard-Uitgevallen','dashboard-Klipfontein']);
     assert.equal(removed,2);
 });
+
+test('Safety slide is exported first when selected', async () => {
+    const sites = ['Uitgevallen', 'Klipfontein'];
+
+    for (const includeSafety of [false, true]) {
+        const context = load();
+
+        const makeClone = kind => ({
+            kind,
+            style: {setProperty() {}},
+            classList: {add() {}},
+            querySelector: selector => (
+                selector === '.hod-brand' ||
+                selector === '.hod-brand img'
+                    ? {style: {}, src: ''}
+                    : null
+            ),
+            querySelectorAll: () => [],
+            scrollHeight: 1125,
+            offsetHeight: 1125,
+            offsetWidth: 2000,
+            scrollWidth: 2000,
+            clientWidth: 2000,
+            clientHeight: 1125
+        });
+
+        const boards = sites.map(site => ({
+            dataset: {site},
+            cloneNode: () => makeClone(`dashboard-${site}`)
+        }));
+
+        const safetyBoard = {
+            cloneNode: () => makeClone('safety')
+        };
+
+        let exported;
+        let error;
+        let removed = 0;
+
+        context.document = {
+            fonts: {ready: Promise.resolve()},
+            body: {appendChild() {}},
+            createElement: () => ({
+                style: {setProperty() {}},
+                classList: {add() {}},
+                appendChild() {},
+                remove() {removed++;},
+                querySelector: () => null,
+                querySelectorAll: () => [],
+                scrollHeight: 1125,
+                offsetHeight: 1125,
+                offsetWidth: 2000
+            })
+        };
+
+        context.$ = () => ({
+            find: () => ({length: 0})
+        });
+
+        context.alignHodMainPanels = () => {};
+        context.fillHodGaugeSpace = () => {};
+        context.alignHodDowntimeSections = () => {};
+        context.alignHodDowntimePanelHeights = () => {};
+        context.fillHodDowntimeGraphSpace = () => {};
+
+        context.frappe.dom = {
+            freeze() {},
+            unfreeze() {}
+        };
+
+        context.frappe.require = async () => {};
+        context.frappe.msgprint = value => {error = value;};
+
+        context.frappe.call = async options => {
+            exported = JSON.parse(options.args.captured_slides);
+            return {
+                message: {
+                    content: 'pptx',
+                    filename: 'hod-test.pptx'
+                }
+            };
+        };
+
+        context.captureHodSection = async element => element.kind;
+        context.downloadHodBase64File = () => {};
+
+        context.view = {
+            data: sites.map(site => ({site})),
+            page: {
+                main: {
+                    find: selector => {
+                        if (selector === '.hod-performance-dashboard') {
+                            return {toArray: () => boards};
+                        }
+
+                        if (selector === '.hod-safety-first-slide') {
+                            return {
+                                get: () => includeSafety ? safetyBoard : null
+                            };
+                        }
+
+                        throw new Error(
+                            `Unexpected dashboard selector: ${selector}`
+                        );
+                    }
+                }
+            },
+            get_filter_value: name => (
+                name === 'include_safety'
+                    ? includeSafety ? 'Include Safety' : 'Exclude Safety'
+                    : ''
+            )
+        };
+
+        await vm.runInContext(
+            'downloadHodPresentation(view)',
+            context
+        );
+
+        assert.equal(error, undefined);
+
+        const expectedTitles = [
+            ...(includeSafety ? ['Isambane SHE Performance'] : []),
+            'Uitgevallen · Production Performance',
+            'Klipfontein · Production Performance'
+        ];
+
+        const expectedImages = [
+            ...(includeSafety ? ['safety'] : []),
+            'dashboard-Uitgevallen',
+            'dashboard-Klipfontein'
+        ];
+
+        assert.deepEqual(
+            exported.map(slide => slide.title),
+            expectedTitles
+        );
+
+        assert.deepEqual(
+            exported.map(slide => slide.image_data),
+            expectedImages
+        );
+
+        assert.ok(
+            exported.every(
+                slide => slide.heading_style === 'dashboard'
+            )
+        );
+
+        assert.equal(
+            removed,
+            includeSafety ? 3 : 2
+        );
+    }
+});
