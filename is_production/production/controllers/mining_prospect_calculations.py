@@ -1,13 +1,14 @@
+"""Shared geological, legal and combined prospect calculations."""
+
 from decimal import Decimal
 
 import frappe
 
-from .mining_prospect import (
+from ..doctype.mining_prospect.mining_prospect import (
     MANUAL_SCORE_FIELDS,
     optional_number,
 )
-
-from ..mining_prospect_scoring_settings.mining_prospect_scoring_settings import (
+from ..doctype.mining_prospect_scoring_settings.mining_prospect_scoring_settings import (
     EXPECTED_CRITERION_CODES,
     validate_weights,
 )
@@ -281,5 +282,169 @@ def assign_ranks(results):
                 score > row["weighted_score"]
                 for score in eligible
             )
+
+    return results
+
+
+REQUIREMENTS = (('wul', 'Water Use Licence (WUL)'), ('ea', 'Environmental Authorisation (EA)'), ('eia', 'Environmental Impact Assessment (EIA)'), ('empr', 'Environmental Management Programme (EMPr)'), ('surface_right', 'Surface Right'), ('mining_right', 'Mining Right'), ('mine_works_programme', 'Mine Works Programme'), ('risk_assessment', 'Risk Assessment'), ('blast_design_approval', 'Blast Design & Approval'))
+
+
+CHECKED_SCORE = 5
+
+
+UNCHECKED_SCORE = 1
+
+
+MAXIMUM_SCORE = len(REQUIREMENTS) * CHECKED_SCORE
+
+
+def requirement_score(value):
+    """Convert a valid checkbox value into its Excel score."""
+
+    if value in (1, "1"):
+        return CHECKED_SCORE
+
+    if value in (0, "0"):
+        return UNCHECKED_SCORE
+
+    raise ValueError(
+        "Checklist values must be checked or unchecked."
+    )
+
+
+def calculate_legal_confidence(checklist):
+    """Calculate legal confidence on a 0-100 scale."""
+
+    scores = {
+        code: requirement_score(checklist.get(code))
+        for code, label in REQUIREMENTS
+    }
+
+    total = sum(scores.values())
+
+    confirmed = sum(
+        score == CHECKED_SCORE
+        for score in scores.values()
+    )
+
+    confidence = (
+        Decimal(total)
+        / Decimal(MAXIMUM_SCORE)
+        * Decimal("100")
+    )
+
+    return {
+        "scores": scores,
+        "confirmed_count": confirmed,
+        "outstanding_count": len(REQUIREMENTS) - confirmed,
+        "total_score": total,
+        "maximum_score": MAXIMUM_SCORE,
+        "legal_confidence": confidence,
+    }
+
+
+def calculate_report_rows(
+    prospects,
+    checklists,
+    geological_weight,
+    legal_weight,
+):
+    """Combine authorised assessment results using permanent IDs."""
+
+    validate_weights(
+        [geological_weight, legal_weight],
+        "Geological and legal weights",
+    )
+
+    geological_weight = Decimal(
+        str(geological_weight or 0)
+    )
+
+    legal_weight = Decimal(
+        str(legal_weight or 0)
+    )
+
+    checklist_by_prospect = {
+        row["prospect_id"]: row
+        for row in checklists
+    }
+
+    results = []
+
+    for prospect in prospects:
+
+        checklist = checklist_by_prospect.get(
+            prospect["name"],
+            {},
+        )
+
+        geological = prospect.get(
+            "weighted_score"
+        )
+
+        legal = checklist.get(
+            "legal_confidence"
+        )
+
+        weighted_score = None
+
+        if geological is not None and legal is not None:
+
+            geological = Decimal(str(geological))
+            legal = Decimal(str(legal))
+
+            weighted_score = (
+                geological * geological_weight
+                + legal * legal_weight
+            ) / Decimal("100")
+
+        fatal_flaw = prospect.get("fatal_flaw")
+
+        priority = priority_for_score(
+            weighted_score,
+            fatal_flaw,
+        )
+
+        eligible = (
+            weighted_score is not None
+            and fatal_flaw == "No"
+            and priority != "REJECT / HOLD"
+        )
+
+        results.append({
+            "prospect_id": prospect["name"],
+            "prospect_name": prospect["prospect_name"],
+            "geological_confidence": geological,
+            "legal_confidence": legal,
+            "weighted_score": weighted_score,
+            "priority": priority,
+            "strip_ratio": prospect.get("strip_ratio"),
+            "fatal_flaw": fatal_flaw,
+            "fatal_flaw_description": prospect.get(
+                "fatal_flaw_description"
+            ),
+            "comments": prospect.get("comments"),
+            "eligible_for_rank": eligible,
+            "rank": None,
+        })
+
+    assign_ranks(results)
+
+    # Eligible projects first, ordered by rank.
+    # Incomplete assessments follow, then rejected projects.
+
+    results.sort(
+        key=lambda row: (
+            0 if row["eligible_for_rank"]
+            else 1 if row["priority"] == "INCOMPLETE"
+            else 2,
+
+            row["rank"] or 0,
+
+            row["prospect_name"].casefold(),
+
+            row["prospect_id"],
+        )
+    )
 
     return results

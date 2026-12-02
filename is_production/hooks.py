@@ -25,21 +25,13 @@ fixtures = [
 # Asset Categories (Dozer, ADT, Excavator) are not a fixture: they need
 # company-specific accounts. They are created against the site's default
 # company by is_production.setup.asset_categories instead.
-before_install = [
-    "is_production.production.doctype.mining_prospect.prospect_security.ensure_prospect_roles",
-]
-
-before_migrate = [
-    "is_production.production.doctype.mining_prospect.prospect_security.ensure_prospect_roles",
-]
-
 after_install = [
-    "is_production.production.doctype.mining_prospect_scoring_settings.scoring_defaults.ensure_scoring_defaults",
+    "is_production.production.doctype.mining_prospect_scoring_settings.mining_prospect_scoring_settings.ensure_scoring_defaults",
     "is_production.setup.asset_categories.ensure_asset_categories",
     "is_production.geo_planning.services.gis_storage_service.ensure_geometry_schema",
 ]
 after_migrate = [
-    "is_production.production.doctype.mining_prospect_scoring_settings.scoring_defaults.ensure_scoring_defaults",
+    "is_production.production.doctype.mining_prospect_scoring_settings.mining_prospect_scoring_settings.ensure_scoring_defaults",
     "is_production.setup.asset_categories.ensure_asset_categories",
     # GIS Feature's native GEOMETRY column + SPATIAL index are not Frappe fields.
     "is_production.geo_planning.services.gis_storage_service.ensure_geometry_schema",
@@ -50,7 +42,7 @@ after_migrate = [
 
 # CAD records follow their CAD Model's record permissions (Company / Branch / Location restrictions).
 has_permission = {
-    "Mining Prospect Checklist": "is_production.production.doctype.mining_prospect_checklist.checklist_permissions.has_checklist_permission",
+    "Mining Prospect Checklist": "is_production.production.controllers.mining_prospect_permissions.has_checklist_permission",
     "CAD Entity": "is_production.cad_engineering.services.cad_permissions.has_model_permission",
     "CAD Layer": "is_production.cad_engineering.services.cad_permissions.has_model_permission",
     "CAD Design Revision": "is_production.cad_engineering.services.cad_permissions.has_model_permission",
@@ -67,7 +59,7 @@ has_permission = {
 }
 
 permission_query_conditions = {
-    "Mining Prospect Checklist": "is_production.production.doctype.mining_prospect_checklist.checklist_permissions.checklist_query_condition",
+    "Mining Prospect Checklist": "is_production.production.controllers.mining_prospect_permissions.checklist_query_condition",
     "CAD Entity": "is_production.cad_engineering.services.cad_permissions.model_condition",
     "CAD Layer": "is_production.cad_engineering.services.cad_permissions.model_condition",
     "CAD Design Revision": "is_production.cad_engineering.services.cad_permissions.model_condition",
@@ -275,4 +267,4 @@ for _prospect_doctype in (
 ):
     doc_events.setdefault(_prospect_doctype, {})[
         "validate_share"
-    ] = "is_production.production.doctype.mining_prospect.prospect_security.validate_prospect_share"
+    ] = "is_production.production.controllers.mining_prospect_permissions.validate_prospect_share"

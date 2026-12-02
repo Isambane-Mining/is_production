@@ -5,8 +5,7 @@ SETTINGS_DOCTYPE = "Mining Prospect Scoring Settings"
 
 ALLOWED_ROLES = {
     "System Manager",
-    "Mining Prospect Manager",
-    "Project Manager",
+    "Production Area Manager",
     "Production Manager",
 }
 
@@ -78,7 +77,7 @@ def get_scoring_matrix():
 
 @frappe.whitelist()
 def get_prospect_evaluation():
-    from is_production.production.doctype.mining_prospect.prospect_scoring import (
+    from is_production.production.controllers.mining_prospect_calculations import (
         calculate_prospect,
         assign_ranks,
     )
@@ -195,7 +194,7 @@ def get_prospect_evaluation():
 
 @frappe.whitelist()
 def get_prospect_checklist():
-    from is_production.production.doctype.mining_prospect_checklist.checklist_scoring import (
+    from is_production.production.controllers.mining_prospect_calculations import (
         REQUIREMENTS,
         MAXIMUM_SCORE,
         calculate_legal_confidence,
@@ -379,7 +378,7 @@ def get_prospect_checklist():
 
 @frappe.whitelist()
 def get_prospect_report():
-    from is_production.production.doctype.mining_prospect.report_scoring import (
+    from is_production.production.controllers.mining_prospect_calculations import (
         calculate_report_rows,
     )
 

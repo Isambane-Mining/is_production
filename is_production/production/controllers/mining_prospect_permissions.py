@@ -1,9 +1,40 @@
-"""Checklist access follows the linked Mining Prospect."""
+"""Shared access policies for Mining Prospect records."""
 
 import frappe
+from frappe import _
+
+
+MANAGEMENT_ROLES = frozenset({
+    "System Manager",
+    "Production Area Manager",
+})
+
+
+PROTECTED_DOCTYPES = frozenset({
+    "Mining Prospect",
+    "Mining Prospect Checklist",
+    "Mining Prospect Scoring Settings",
+})
+
+
+def validate_prospect_share(
+    doc, method=None, docshare=None
+):
+    """Prevent native shares from granting additional access."""
+
+    if doc.doctype in PROTECTED_DOCTYPES:
+
+        frappe.throw(
+            _(
+                "Explicit document sharing is not allowed for "
+                "Mining Prospect records. Access is controlled by permissions."
+            ),
+            frappe.PermissionError,
+        )
 
 
 PROSPECT_DOCTYPE = "Mining Prospect"
+
 
 READ_TYPES = {
     "read",
@@ -13,6 +44,7 @@ READ_TYPES = {
     "export",
     "email",
 }
+
 
 WRITE_TYPES = {
     "create",

@@ -5,7 +5,7 @@ import frappe
 
 from frappe import _
 
-from is_production.production.doctype.mining_prospect.prospect_security import (
+from is_production.production.controllers.mining_prospect_permissions import (
     MANAGEMENT_ROLES,
     PROTECTED_DOCTYPES,
 )

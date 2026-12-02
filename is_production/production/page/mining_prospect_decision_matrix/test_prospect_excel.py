@@ -27,7 +27,7 @@ class TestProspectExcel(unittest.TestCase):
         )
 
         self.mock.get_roles.return_value = [
-            "Project Manager"
+            "Production Area Manager"
         ]
 
         self.mock.db.count.return_value = 0

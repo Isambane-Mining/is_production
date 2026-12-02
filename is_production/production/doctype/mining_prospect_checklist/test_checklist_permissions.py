@@ -29,8 +29,10 @@ class TestChecklistPermissions(unittest.TestCase):
             "MP-00001"
         ]
 
-        module_path = Path(__file__).with_name(
-            "checklist_permissions.py"
+        module_path = (
+            Path(__file__).resolve().parents[2]
+            / "controllers"
+            / "mining_prospect_permissions.py"
         )
 
         spec = importlib.util.spec_from_file_location(

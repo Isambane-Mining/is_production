@@ -1,8 +1,5 @@
-import importlib.util
-import sys
 import unittest
 
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 
@@ -24,18 +21,14 @@ class TestScoringDefaults(unittest.TestCase):
 
         self.settings.get.side_effect = self.values.get
 
-        spec = importlib.util.spec_from_file_location(
-            "isolated_scoring_defaults",
-            Path(__file__).with_name("scoring_defaults.py"),
+        from . import mining_prospect_scoring_settings
+
+        self.module = mining_prospect_scoring_settings
+        frappe_patch = patch.object(
+            self.module, 'frappe', self.frappe
         )
-
-        self.module = importlib.util.module_from_spec(spec)
-
-        with patch.dict(
-            sys.modules,
-            {"frappe": self.frappe},
-        ):
-            spec.loader.exec_module(self.module)
+        frappe_patch.start()
+        self.addCleanup(frappe_patch.stop)
 
     def test_missing_doctype(self):
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from . import prospect_migration as migration
+from is_production.production.controllers import mining_prospect_migration as migration
 
 
 class TestProspectMigration(unittest.TestCase):

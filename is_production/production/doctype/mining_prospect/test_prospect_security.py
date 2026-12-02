@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import frappe
 
-from . import prospect_security as security
+from is_production.production.controllers import mining_prospect_permissions as security
 
 
 class TestProspectSecurity(unittest.TestCase):
@@ -60,8 +60,7 @@ class TestProspectSecurity(unittest.TestCase):
             security.MANAGEMENT_ROLES,
             {
                 "System Manager",
-                "Mining Prospect Manager",
-                "Project Manager",
+                "Production Area Manager",
             },
         )
 

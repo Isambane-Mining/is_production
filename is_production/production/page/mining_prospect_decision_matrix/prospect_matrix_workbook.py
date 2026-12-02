@@ -19,7 +19,7 @@ from .mining_prospect_decision_matrix import (
     get_prospect_report,
 )
 
-from is_production.production.doctype.mining_prospect_checklist.checklist_scoring import (
+from is_production.production.controllers.mining_prospect_calculations import (
     REQUIREMENTS,
 )
 

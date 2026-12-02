@@ -8,15 +8,15 @@ from pathlib import Path
 
 import frappe
 
-from .prospect_scoring import calculate_prospect
-from .report_scoring import calculate_report_rows
+from .mining_prospect_calculations import calculate_prospect
+from .mining_prospect_calculations import calculate_report_rows
 
-from ..mining_prospect_checklist.checklist_scoring import (
+from .mining_prospect_calculations import (
     REQUIREMENTS,
     calculate_legal_confidence,
 )
 
-from ...page.mining_prospect_decision_matrix.mining_prospect_decision_matrix import (
+from ..page.mining_prospect_decision_matrix.mining_prospect_decision_matrix import (
     get_scoring_matrix,
     get_prospect_report,
 )

@@ -4,13 +4,13 @@ from decimal import Decimal
 from itertools import product
 
 try:
-    from .checklist_scoring import (
+    from is_production.production.controllers.mining_prospect_calculations import (
         REQUIREMENTS,
         requirement_score,
         calculate_legal_confidence,
     )
 except ImportError:
-    from checklist_scoring import (
+    from is_production.production.controllers.mining_prospect_calculations import (
         REQUIREMENTS,
         requirement_score,
         calculate_legal_confidence,

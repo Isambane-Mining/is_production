@@ -2,7 +2,7 @@ import frappe
 
 from frappe.model.document import Document
 
-from .checklist_scoring import (
+from is_production.production.controllers.mining_prospect_calculations import (
     calculate_legal_confidence,
 )
 

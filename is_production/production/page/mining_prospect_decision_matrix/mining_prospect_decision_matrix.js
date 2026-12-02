@@ -39,8 +39,7 @@
             frappe.session.user === 'Administrator' ||
             [
                 'System Manager',
-                'Mining Prospect Manager',
-                'Project Manager'
+                'Production Area Manager'
             ].some(role => roles.includes(role));
 
         if (!allowed) {

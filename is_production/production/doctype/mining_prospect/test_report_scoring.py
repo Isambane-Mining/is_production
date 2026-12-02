@@ -3,7 +3,7 @@ import unittest
 from decimal import Decimal
 from unittest.mock import patch
 
-from .report_scoring import calculate_report_rows
+from is_production.production.controllers.mining_prospect_calculations import calculate_report_rows
 
 
 def prospect(name="MP-TEST", score=53, fatal="No"):
