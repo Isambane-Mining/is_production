@@ -1,0 +1,281 @@
+{
+ "doctype": "DocType",
+ "name": "Mining Prospect Checklist",
+ "module": "Production",
+ "engine": "InnoDB",
+ "autoname": "field:mining_prospect",
+ "title_field": "mining_prospect",
+ "track_changes": 1,
+ "field_order": [
+  "mining_prospect",
+  "wul_section",
+  "wul",
+  "wul_comments",
+  "ea_section",
+  "ea",
+  "ea_comments",
+  "eia_section",
+  "eia",
+  "eia_comments",
+  "empr_section",
+  "empr",
+  "empr_comments",
+  "surface_right_section",
+  "surface_right",
+  "surface_right_comments",
+  "mining_right_section",
+  "mining_right",
+  "mining_right_comments",
+  "mine_works_programme_section",
+  "mine_works_programme",
+  "mine_works_programme_comments",
+  "risk_assessment_section",
+  "risk_assessment",
+  "risk_assessment_comments",
+  "blast_design_approval_section",
+  "blast_design_approval",
+  "blast_design_approval_comments"
+ ],
+ "fields": [
+  {
+   "fieldname": "mining_prospect",
+   "label": "Mining Prospect",
+   "fieldtype": "Link",
+   "options": "Mining Prospect",
+   "reqd": 1,
+   "unique": 1,
+   "set_only_once": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "wul_section",
+   "label": "Water Use Licence (WUL)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "wul",
+   "label": "Water Use Licence (WUL)",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "wul_comments",
+   "label": "Comments",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "ea_section",
+   "label": "Environmental Authorisation (EA)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "ea",
+   "label": "Environmental Authorisation (EA)",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "ea_comments",
+   "label": "Comments",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "eia_section",
+   "label": "Environmental Impact Assessment (EIA)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "eia",
+   "label": "Environmental Impact Assessment (EIA)",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "eia_comments",
+   "label": "Comments",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "empr_section",
+   "label": "Environmental Management Programme (EMPr)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "empr",
+   "label": "Environmental Management Programme (EMPr)",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "empr_comments",
+   "label": "Comments",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "surface_right_section",
+   "label": "Surface Right",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "surface_right",
+   "label": "Surface Right",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "surface_right_comments",
+   "label": "Comments",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "mining_right_section",
+   "label": "Mining Right",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "mining_right",
+   "label": "Mining Right",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "mining_right_comments",
+   "label": "Comments",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "mine_works_programme_section",
+   "label": "Mine Works Programme",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "mine_works_programme",
+   "label": "Mine Works Programme",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "mine_works_programme_comments",
+   "label": "Comments",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "risk_assessment_section",
+   "label": "Risk Assessment",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "risk_assessment",
+   "label": "Risk Assessment",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "risk_assessment_comments",
+   "label": "Comments",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "blast_design_approval_section",
+   "label": "Blast Design & Approval",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "blast_design_approval",
+   "label": "Blast Design & Approval",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "blast_design_approval_comments",
+   "label": "Comments",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "permissions": [
+  {
+   "amend": 0,
+   "cancel": 0,
+   "create": 1,
+   "delete": 1,
+   "email": 0,
+   "export": 0,
+   "if_owner": 0,
+   "impersonate": 0,
+   "import": 0,
+   "mask": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "select": 0,
+   "share": 0,
+   "submit": 0,
+   "write": 1,
+   "role": "System Manager",
+   "permlevel": 0
+  },
+  {
+   "amend": 0,
+   "cancel": 0,
+   "create": 1,
+   "delete": 1,
+   "email": 0,
+   "export": 0,
+   "if_owner": 0,
+   "impersonate": 0,
+   "import": 0,
+   "mask": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "select": 0,
+   "share": 0,
+   "submit": 0,
+   "write": 1,
+   "role": "Mining Prospect Manager",
+   "permlevel": 0
+  },
+  {
+   "amend": 0,
+   "cancel": 0,
+   "create": 1,
+   "delete": 1,
+   "email": 0,
+   "export": 0,
+   "if_owner": 0,
+   "impersonate": 0,
+   "import": 0,
+   "mask": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "select": 0,
+   "share": 0,
+   "submit": 0,
+   "write": 1,
+   "role": "Project Manager",
+   "permlevel": 0
+  },
+  {
+   "amend": 0,
+   "cancel": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 0,
+   "export": 0,
+   "if_owner": 0,
+   "impersonate": 0,
+   "import": 0,
+   "mask": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "select": 0,
+   "share": 0,
+   "submit": 0,
+   "write": 0,
+   "role": "Production Manager",
+   "permlevel": 0
+  }
+ ]
+}

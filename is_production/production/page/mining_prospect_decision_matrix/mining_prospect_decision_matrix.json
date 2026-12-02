@@ -1,0 +1,26 @@
+{
+ "doctype": "Page",
+ "module": "Production",
+ "name": "mining-prospect-decision-matrix",
+ "page_name": "mining-prospect-decision-matrix",
+ "title": "Mining Prospect Project Decision Matrix",
+ "standard": "Yes",
+ "system_page": 0,
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Mining Prospect Manager"
+  },
+  {
+   "role": "Project Manager"
+  },
+  {
+   "role": "Production Manager"
+  }
+ ],
+ "content": null,
+ "script": null,
+ "style": null
+}

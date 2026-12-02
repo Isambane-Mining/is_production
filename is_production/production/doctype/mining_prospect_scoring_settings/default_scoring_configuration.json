@@ -1,0 +1,133 @@
+{
+  "criteria": [
+    {
+      "criterion": "Infrastructure Risk",
+      "weight": 10,
+      "score_5": "Minimal communities / no major conflict",
+      "score_4": "Low interaction",
+      "score_3": "Manageable engagement required",
+      "score_2": "Significant settlements / concerns",
+      "score_1": "Major relocation, conflict or social licence risk",
+      "evaluation_method": "Manual score after community / stakeholder review",
+      "criterion_code": "infrastructure_risk"
+    },
+    {
+      "criterion": "Environmental Risk",
+      "weight": 10,
+      "score_5": "Low sensitivity / previously disturbed",
+      "score_4": "Minor constraints",
+      "score_3": "Manageable permitting constraints",
+      "score_2": "Significant wetlands, biodiversity or water constraints",
+      "score_1": "Critical environmental constraint / likely fatal flaw",
+      "evaluation_method": "Manual score after environmental screening",
+      "criterion_code": "environmental_risk"
+    },
+    {
+      "criterion": "Coal Seam Present",
+      "weight": 10,
+      "score_5": "4+ mineable seams",
+      "score_4": "3 mineable seams",
+      "score_3": "2 mineable seams",
+      "score_2": "1 mineable seam",
+      "score_1": "No confirmed mineable seam",
+      "evaluation_method": "Automatic from number of seams marked Yes",
+      "criterion_code": "coal_seam_present"
+    },
+    {
+      "criterion": "Coal Seam Thickness",
+      "weight": 10,
+      "score_5": ">4.0 m cumulative mineable thickness",
+      "score_4": "3.0–4.0 m",
+      "score_3": "2.0–<3.0 m",
+      "score_2": "1.0–<2.0 m",
+      "score_1": "<1.0 m",
+      "evaluation_method": "Automatic from cumulative thickness of present seams",
+      "criterion_code": "coal_seam_thickness"
+    },
+    {
+      "criterion": "Depth to Coal",
+      "weight": 10,
+      "score_5": "<20 m",
+      "score_4": "20–40 m",
+      "score_3": ">40–60 m",
+      "score_2": ">60–100 m",
+      "score_1": ">100 m",
+      "evaluation_method": "Automatic from entered depth to first mineable coal",
+      "criterion_code": "depth_to_coal"
+    },
+    {
+      "criterion": "Coal Quality",
+      "weight": 15,
+      "score_5": "Premium / multiple marketable products",
+      "score_4": "Strong export or domestic quality",
+      "score_3": "Acceptable after beneficiation",
+      "score_2": "Marginal quality / high washing requirement",
+      "score_1": "Unmarketable / very poor yield",
+      "evaluation_method": "Manual score supported by CV, ash and yield inputs",
+      "criterion_code": "coal_quality"
+    },
+    {
+      "criterion": "Strip Ratio",
+      "weight": 15,
+      "score_5": "<2.0 bcm/t",
+      "score_4": "2.0–3.0 bcm/t",
+      "score_3": ">3.0–5.0 bcm/t",
+      "score_2": ">5.0–8.0 bcm/t",
+      "score_1": ">8.0 bcm/t",
+      "evaluation_method": "Automatic from entered strip ratio",
+      "criterion_code": "strip_ratio"
+    },
+    {
+      "criterion": "Access to Reserve",
+      "weight": 10,
+      "score_5": "Excellent access; simple land position",
+      "score_4": "Good access",
+      "score_3": "Moderate infrastructure required",
+      "score_2": "Major infrastructure / land constraints",
+      "score_1": "Access highly constrained",
+      "evaluation_method": "Manual score considering roads, rail, servitudes and land",
+      "criterion_code": "access_to_reserve"
+    },
+    {
+      "criterion": "Market",
+      "weight": 10,
+      "score_5": "Secure nearby market / multiple customers",
+      "score_4": "Strong market options",
+      "score_3": "Market available with moderate logistics",
+      "score_2": "Limited customers / high logistics cost",
+      "score_1": "No clear economic market",
+      "evaluation_method": "Manual score considering product fit, customers and logistics",
+      "criterion_code": "market"
+    }
+  ],
+  "coal_density": 1.5,
+  "geological_weight": 50,
+  "legal_weight": 50,
+  "fatal_flaws": [
+    {
+      "fatal_flaw_test": "Environmental prohibition",
+      "typical_trigger": "Mining prohibited or unacceptable impact on critical biodiversity / wetland / water resource",
+      "action": "Reject / Hold"
+    },
+    {
+      "fatal_flaw_test": "Community / resettlement",
+      "typical_trigger": "Relocation or social conflict makes development impractical",
+      "action": "Reject / Hold"
+    },
+    {
+      "fatal_flaw_test": "Reserve access",
+      "typical_trigger": "No practical legal / physical access to the reserve",
+      "action": "Reject / Hold"
+    },
+    {
+      "fatal_flaw_test": "Coal quality / market",
+      "typical_trigger": "Coal cannot meet a viable market specification at economic yield",
+      "action": "Reject / Hold"
+    },
+    {
+      "fatal_flaw_test": "Mining economics",
+      "typical_trigger": "Strip ratio / depth makes extraction economically prohibitive",
+      "action": "Reject / Hold"
+    }
+  ]
+}
