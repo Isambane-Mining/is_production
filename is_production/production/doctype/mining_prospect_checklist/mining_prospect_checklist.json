@@ -1,4 +1,5 @@
 {
+ "allow_import": 1,
  "doctype": "DocType",
  "name": "Mining Prospect Checklist",
  "module": "Production",
