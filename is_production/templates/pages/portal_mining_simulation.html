@@ -188,7 +188,7 @@ input[type="number"] { font-family: var(--font-mono); }
 .plan-tot th, .plan-tot td { padding: 4px 5px; } .plan-tot thead th { font-size: 10.5px; } .plan-tot tbody th { font-weight: 500; font-size: var(--fs-xs); color: var(--ink-2); white-space: normal; line-height: 1.2; position: static; background: none; border-bottom: 1px solid var(--line-2); } .plan-tot td.num { font-size: 11.5px; white-space: nowrap; } .plan-tot tbody th .u { display: block; font-family: var(--font-mono); font-size: 10px; color: var(--muted); font-weight: 400; } .plan-tot thead th { padding-top: 5px; padding-bottom: 5px; }
 .kml-dlg { display: flex; flex-direction: column; gap: 10px; } .kml-grp { border: 1px solid var(--line); border-radius: var(--r); padding: 7px 9px; display: flex; flex-direction: column; gap: 5px; background: var(--field); }
 .kml-gh { display: flex; align-items: center; gap: 7px; } .kml-gh .dt { margin-left: auto; } .kml-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 10px; max-height: 132px; overflow: auto; padding-left: 22px; } .kml-items .check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wash-fig { display: flex; flex-direction: column; gap: 2px; } .wash-chart { width: 100%; height: auto; display: block; } .wash-chart text { font: 9px var(--font-mono); fill: var(--muted); } .wash-chart .g { stroke: var(--line); stroke-width: 1; } .wash-chart .c { fill: none; stroke: var(--ink-2); stroke-width: 1.2; opacity: .55; } .wash-chart .cut { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; } .wash-chart .cl { fill: var(--accent); font-weight: 600; } .wash-chart .pt { fill: var(--accent); }
+.wash-fig { display: flex; flex-direction: column; gap: 2px; } .wash-chart { width: 100%; height: auto; display: block; } .wash-chart text { font: 9px var(--font-mono); fill: var(--muted); } .wash-chart .g { stroke: var(--line); stroke-width: 1; } .wash-chart .c { fill: none; stroke: var(--ink-2); stroke-width: 1.2; opacity: .55; } .wash-chart .cut { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; } .wash-chart .cl { fill: var(--accent); font-weight: 600; } .wash-chart .pt { fill: var(--accent); } .wash-chart .cut2 { stroke: #2a78d6; } .wash-chart .cl2 { fill: #2a78d6; font-weight: 600; } .wash-chart .pt2 { fill: #2a78d6; }
 .qr-card .qr-name { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; } .qr-card .ovl-h .chip { flex: none; } .qr-card .kv .v { overflow-wrap: anywhere; }
 .recon-tbl tr.tot td, .recon-tbl tr.tot th { font-weight: 600; border-top: 1px solid var(--line); }
 .recon-plan { display: block; width: 100%; height: auto; image-rendering: pixelated; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); cursor: crosshair; }
@@ -7343,7 +7343,7 @@ const Monthly = (() => {
       if (L.some(x => x.type === 'coal')) cols.push({ key: 'ar', label: 'As received', unit: 't', kind: 'ar', daily: a }); }
     // the washed product: as received × the yield of each block (washability, Geological Data tab)
     { const W = typeof Wash !== 'undefined' ? Wash.schedule(P, res, new Int32Array(n), 1) : null;
-      if (W) cols.push({ key: 'product', label: 'Product', unit: 't', kind: 'product', daily: W.daily }); }
+      if (W) { cols.push({ key: 'product', label: 'Primary product', unit: 't', kind: 'product', daily: W.daily }); if (W.second) cols.push({ key: 'product2', label: 'Secondary product', unit: 't', kind: 'product', daily: W.second.daily }); if (W.discard) cols.push({ key: 'discard', label: 'Discard', unit: 't', kind: 'product', daily: W.discard.daily }); } }
     const shown = cols.filter(c => !hide[c.key]);
     const sumOf = (list, key, label, unit) => { const a = mk(); for (const c of list) for (let d = 0; d < n; d++) a[d] += c.daily[d]; return { key, label, unit, kind: 'total', daily: a }; };
     const wasteCols = shown.filter(c => c.kind === 'waste'), tCols = shown.filter(c => (c.kind === 'adc' && !c.seams) || c.kind === 'coal');
@@ -9090,7 +9090,9 @@ const Qual = (() => {
    stats {layerId: {...}}, prev {layerId: {hadYield, yield}} }.
    Each curve: {id, seam, block, hole, x, y (file coordinates), pts: [{rd, y (cumulative yield %), q: {KEY: cumulative value}}]}.
    The plant washes each seam at a cut density, or to a target product ash or CV (the highest density that still makes
-   it, so the most yield). The product of a curve at a cut is read off the cumulative curve: the yield linearly between
+   it, so the most yield): the primary product. A second cut (S.mode2, S.value2: a density, or the secondary product's own
+   ash or CV) makes a secondary product of the floats between the two cuts; the rest of the coal is the discard (the sinks,
+   and what the curve does not cover, such as the -0.5 mm fines). The product of a curve at a cut is read off the cumulative curve: the yield linearly between
    the densities either side, and each quality as the mass of it (yield × quality) linearly, ÷ the yield, so the
    blend is right. A block takes the curve of its own ID, else the nearest borehole with coordinates (from its centre),
    else the curve of its seam; its product yield and qualities go to the blocks as attribute columns ("Seam 4 Yield
@@ -9252,6 +9254,41 @@ const Wash = (() => {
     if (S.mode === 'ash' || S.mode === 'cv') { const r = atTarget(c, S.mode === 'ash' ? 'ASH' : 'CV', +S.value); if (r) return r; }
     return atRD(c, +S.value > 0 ? +S.value : 1.6);
   }
+  // the slice of a curve between two cumulative points: its yield (%) and qualities (its mass of each quality ÷ its yield)
+  function between(a, b) {
+    const y = b.y - a.y, q = {};
+    if (y > 1e-9) for (const k of Object.keys(b.q)) { const qa = a.q[k] != null ? a.q[k] : b.q[k]; q[k] = (b.y * b.q[k] - a.y * qa) / y; }
+    return { y: Math.max(0, y), q };
+  }
+  /* The secondary product of a curve (S.mode2): the floats between the primary cut p1 and a second cut, at a density
+     ('rd': S.value2), or the highest density whose slice above p1 still has an ash of at most, or a CV of at least, S.value2
+     ('ash' / 'cv': the most yield that makes it). → {y (% of the coal), q, rd (the second cut), pt (the cumulative point
+     there), short (no slice makes the target), edge}, or null without a secondary product. */
+  function secondOf(c, S, p1) {
+    if (!S || !S.mode2) return null;
+    const p = c.pts, lo = p1.rd, hi = p[p.length - 1].rd;
+    let p2 = null, short = false;
+    if (S.mode2 === 'rd') p2 = atRD(c, Math.max(+S.value2 > 0 ? +S.value2 : lo, lo));
+    else {
+      const k = S.mode2 === 'ash' ? 'ASH' : 'CV', T = +S.value2, low = k === 'ASH';
+      if (T > 0 && p.some(x => x.q[k] != null)) for (let rd = lo + 0.0025; rd <= hi + 1e-9; rd += 0.0025) {
+        const t = atRD(c, rd), sl = between(p1, t);
+        if (sl.y > 1e-6 && sl.q[k] != null && (low ? sl.q[k] <= T + 1e-9 : sl.q[k] >= T - 1e-9)) p2 = t;
+      }
+      if (!p2) { p2 = Object.assign({}, p1, { edge: '' }); short = true; }
+    }
+    if (p2.y < p1.y) p2 = Object.assign({}, p1);
+    const sl = between(p1, p2);
+    return { y: sl.y, q: sl.q, rd: p2.rd, pt: p2, short, edge: p2.edge || '' };
+  }
+  /* The discard of a curve: all the coal the products leave (100 % − the cumulative yield of the last product, pt), with
+     the qualities of the curve's sinks beyond pt (the fines and other coal the curve does not cover have none). */
+  function discardOf(c, pt) {
+    const last = c.pts[c.pts.length - 1], sl = between(pt, last);
+    return { y: Math.max(0, 100 - pt.y), q: sl.y > 0.01 ? sl.q : {} };
+  }
+  // the three of a curve at the seam's settings: {p1 (primary, as productOf), p2 (secondOf, or null), d (discardOf)}
+  function streamsOf(c, S) { const p1 = productOf(c, S), p2 = secondOf(c, S, p1); return { p1, p2, d: discardOf(c, p2 ? p2.pt : p1) }; }
   // the seam settings, with a cut density in the middle of the curves' densities to start with
   function seamSet(P, layerId) {
     const W = P.wash, S = (W.seams || (W.seams = {}))[layerId];
@@ -9304,14 +9341,17 @@ const Wash = (() => {
       const cs = W.curves.filter(c => mapOf(P, c) === L.id);
       if (!cs.length) continue;
       const S = seamSet(P, L.id);
-      const prod = new Map(cs.map(c => [c.id, productOf(c, S)]));
+      const prod = new Map(cs.map(c => { const x = streamsOf(c, S); return [c.id, Object.assign(x.p1, { second: x.p2, disc: x.d })]; }));
+      const has2 = !!S.mode2;
       const byBlock = new Map(cs.filter(c => c.block).map(c => [U.normId(c.block), c]));
       const holes = cs.filter(c => !c.block).map(c => ({ c, p: xy(c) })).filter(q => q.p);
       const general = cs.filter(c => !c.block && !xy(c));
-      const st = { n: 0, byBlock: 0, byHole: 0, bySeam: 0, none: 0, curves: cs.length, holes: holes.length, general: general.length, blocks: byBlock.size, short: 0, edge: 0, y: [Infinity, -Infinity], rd: [Infinity, -Infinity] };
-      const out = { yield: colName(L, 'Yield'), rd: colName(L, 'RD cut'), q: {} };
-      for (const k of W.keys) out.q[k] = colName(L, k);
-      let tY = 0, tW = 0; const tQ = {}; for (const k of W.keys) tQ[k] = 0;
+      const st = { n: 0, byBlock: 0, byHole: 0, bySeam: 0, none: 0, curves: cs.length, holes: holes.length, general: general.length, blocks: byBlock.size, short: 0, edge: 0, y: [Infinity, -Infinity], rd: [Infinity, -Infinity], y2: [Infinity, -Infinity], rd2: [Infinity, -Infinity], short2: 0 };
+      // (the primary product keeps its columns; the secondary product and the discard have their own)
+      const out = { yield: colName(L, 'Yield'), rd: colName(L, 'RD cut'), q: {}, disc: colName(L, 'Discard'), qd: {} };
+      for (const k of W.keys) { out.q[k] = colName(L, k); out.qd[k] = colName(L, 'Discard ' + k); }
+      if (has2) { out.y2 = colName(L, 'Secondary yield'); out.rd2 = colName(L, 'Secondary RD cut'); out.q2 = {}; for (const k of W.keys) out.q2[k] = colName(L, 'Secondary ' + k); }
+      let tY = 0, tW = 0, tY2 = 0, tYd = 0; const tQ = {}, tQ2 = {}, tQd = {}, tWd = {}; for (const k of W.keys) { tQ[k] = 0; tQ2[k] = 0; tQd[k] = 0; tWd[k] = 0; }
       for (let b = 0; b < nB; b++) {
         const blk = P.blocks[b];
         let c = byBlock.get(U.normId(blk.id)), how = 'byBlock';
@@ -9323,14 +9363,29 @@ const Wash = (() => {
         st[how]++; st.n++; if (r.edge === 'short') st.short++; else if (r.edge) st.edge++;
         blk.attrs[out.yield] = round(r.y, 2); blk.attrs[out.rd] = round(r.rd, 3);
         for (const k of W.keys) if (r.q[k] != null) blk.attrs[out.q[k]] = round(r.q[k], 3);
+        const r2 = r.second, rd_ = r.disc;
+        if (has2 && r2) {
+          blk.attrs[out.y2] = round(r2.y, 2); blk.attrs[out.rd2] = round(r2.rd, 3);
+          if (r2.y > 1e-6) for (const k of W.keys) if (r2.q[k] != null) blk.attrs[out.q2[k]] = round(r2.q[k], 3);
+          if (r2.short) st.short2++;
+          st.y2[0] = Math.min(st.y2[0], r2.y); st.y2[1] = Math.max(st.y2[1], r2.y); st.rd2[0] = Math.min(st.rd2[0], r2.rd); st.rd2[1] = Math.max(st.rd2[1], r2.rd);
+        }
+        blk.attrs[out.disc] = round(rd_.y, 2); for (const k of W.keys) if (rd_.q[k] != null) blk.attrs[out.qd[k]] = round(rd_.q[k], 3);
         st.y[0] = Math.min(st.y[0], r.y); st.y[1] = Math.max(st.y[1], r.y); st.rd[0] = Math.min(st.rd[0], r.rd); st.rd[1] = Math.max(st.rd[1], r.rd);
         // the seam's averages, by its tons in situ (and its product tons for the qualities)
         const t = vol ? vol[b][l] * Model.blockDensity(P, b, l) : 1;
-        if (t > 0) { tW += t; tY += t * r.y; for (const k of W.keys) if (r.q[k] != null) tQ[k] += t * r.y * r.q[k]; }
+        if (t > 0) {
+          tW += t; tY += t * r.y; for (const k of W.keys) if (r.q[k] != null) tQ[k] += t * r.y * r.q[k];
+          if (has2 && r2) { tY2 += t * r2.y; for (const k of W.keys) if (r2.q[k] != null) tQ2[k] += t * r2.y * r2.q[k]; }
+          tYd += t * rd_.y; for (const k of W.keys) if (rd_.q[k] != null) { tQd[k] += t * rd_.y * rd_.q[k]; tWd[k] += t * rd_.y; }
+        }
       }
       st.yAvg = tW > 0 ? tY / tW : null; st.qAvg = {}; for (const k of W.keys) st.qAvg[k] = tY > 0 ? tQ[k] / tY : null;
+      // the secondary product (by its tons) and the discard (by its tons with the quality)
+      st.has2 = has2; st.y2Avg = has2 && tW > 0 ? tY2 / tW : null; st.q2Avg = {}; for (const k of W.keys) st.q2Avg[k] = has2 && tY2 > 0 ? tQ2[k] / tY2 : null;
+      st.ydAvg = tW > 0 ? tYd / tW : null; st.qdAvg = {}; for (const k of W.keys) st.qdAvg[k] = tWd[k] > 0 ? tQd[k] / tWd[k] : null;
       W.cols[L.id] = out; W.stats[L.id] = st;
-      for (const c of [out.yield, out.rd, ...Object.values(out.q)]) if (P.blocks.some(b => b.attrs && b.attrs[c] != null) && !P.attrColumns.includes(c)) P.attrColumns.push(c);
+      for (const c of colsOf(out)) if (P.blocks.some(b => b.attrs && b.attrs[c] != null) && !P.attrColumns.includes(c)) P.attrColumns.push(c);
       link(P, L, out.yield);
     }
     return W.stats;
@@ -9341,9 +9396,11 @@ const Wash = (() => {
     if (!prev[L.id]) prev[L.id] = { had: Object.prototype.hasOwnProperty.call(y, L.id), v: y[L.id] === undefined ? null : y[L.id] };
     y[L.id] = col;
   }
+  // the block columns of a seam: the primary product, the secondary product and the discard
+  const colsOf = o => [o.yield, o.rd, ...Object.values(o.q || {}), o.y2, o.rd2, ...Object.values(o.q2 || {}), o.disc, ...Object.values(o.qd || {})].filter(Boolean);
   function clearCols(P) {
     const W = P.wash; if (!W || !W.cols) return;
-    const cols = new Set(Object.values(W.cols).flatMap(o => [o.yield, o.rd, ...Object.values(o.q)]));
+    const cols = new Set(Object.values(W.cols).flatMap(colsOf));
     for (const b of P.blocks) if (b.attrs) for (const c of cols) delete b.attrs[c];
     P.attrColumns = (P.attrColumns || []).filter(c => !cols.has(c));
   }
@@ -9356,45 +9413,64 @@ const Wash = (() => {
     delete P.wash;
   }
 
-  /* For the schedule and the reports: each seam with a washed product, its yield (a fraction) and product qualities
-     block by block (a block without one takes the seam's average). null without washability. */
+  /* For the schedule and the reports: each seam with a washed product, block by block (a block without a value takes the
+     seam's average): the primary product's yield (a fraction of the as received coal) and qualities (y, q), the secondary
+     product's (y2, q2; null without one) and the discard's (yd, qd). null without washability. */
   function product(P) {
     const W = P.wash; if (!W || !W.cols) return null;
     const nB = P.blocks.length, seams = new Map();
     for (const [l, L] of P.layers.entries()) {
       const o = W.cols[L.id], st = W.stats && W.stats[L.id]; if (!o || !st || !(st.yAvg > 0)) continue;
-      const rd = c => P.blocks.map(b => { const v = b.attrs ? parseFloat(b.attrs[c]) : NaN; return isFinite(v) ? v : NaN; });
-      const y = Float64Array.from(rd(o.yield), v => (v === v ? v / 100 : st.yAvg / 100));
-      const q = {}; for (const k of W.keys) { const a = rd(o.q[k]), avg = st.qAvg[k]; if (avg == null) continue; q[k] = Float64Array.from(a, v => (v === v ? v : avg)); }
-      seams.set(l, { l, name: L.name, y, q, yAvg: st.yAvg / 100 });
+      const rd = c => P.blocks.map(b => { const v = b.attrs && c ? parseFloat(b.attrs[c]) : NaN; return isFinite(v) ? v : NaN; });
+      const fill = (col, avg) => Float64Array.from(rd(col), v => (v === v ? v : avg));
+      const qs = (cols, avgs) => { const q = {}; if (cols && avgs) for (const k of W.keys) { if (avgs[k] == null) continue; q[k] = fill(cols[k], avgs[k]); } return q; };
+      const y = Float64Array.from(rd(o.yield), v => (v === v ? v / 100 : st.yAvg / 100)), q = qs(o.q, st.qAvg);
+      const y2 = o.y2 && st.y2Avg != null ? Float64Array.from(rd(o.y2), v => (v === v ? v / 100 : st.y2Avg / 100)) : null, q2 = y2 ? qs(o.q2, st.q2Avg) : {};
+      const ydAvg = st.ydAvg != null ? st.ydAvg : Math.max(0, 100 - st.yAvg - (st.y2Avg || 0));
+      const yd = o.disc ? Float64Array.from(rd(o.disc), v => (v === v ? v / 100 : ydAvg / 100)) : Float64Array.from(y, (v, b) => Math.max(0, 1 - v - (y2 ? y2[b] : 0)));
+      seams.set(l, { l, name: L.name, y, q, yAvg: st.yAvg / 100, y2, q2, y2Avg: y2 ? st.y2Avg / 100 : 0, yd, qd: qs(o.qd, st.qdAvg), ydAvg: ydAvg / 100 });
     }
-    return seams.size ? { seams, keys: W.keys.filter(k => Array.from(seams.values()).some(s => s.q[k])) } : null;
+    if (!seams.size) return null;
+    const list = Array.from(seams.values()), keysOf = f => W.keys.filter(k => list.some(x => f(x)[k]));
+    return { seams, keys: keysOf(x => x.q), keys2: keysOf(x => x.q2), keysD: keysOf(x => x.qd), has2: list.some(x => x.y2) };
   }
   // the yield of a seam in a block (a fraction; 1 without washability)
   function yieldOf(PR, b, l) { const s = PR && PR.seams.get(l); return s ? s.y[b] : 1; }
 
-  /* The product of a schedule: as received coal × yield, by day and month, with its qualities. */
+  /* The products of a schedule, by day and month: the plant feed (the as received coal of the seams washed), the primary
+     product (as received × yield; T, daily, q, qTotal, y, total, yTotal), the secondary product (second: the same, or null
+     without one) and the discard (discard), each with its qualities by its tons, also seam by seam (seams). */
   function schedule(P, res, mOf, nM) {
     const PR = product(P); if (!PR) return null;
     const L = P.layers, n = res.nDays, layOf = res.acts.map(A => A.layer), arF = L.map(x => (x.type === 'coal' ? Model.arFactor(P, x) : 1));
-    const mk = k => new Float64Array(k);
-    const out = { keys: PR.keys, daily: mk(n), feedDaily: mk(n), T: mk(nM), feed: mk(nM), q: {}, qN: {}, seams: [] };
-    for (const k of PR.keys) { out.q[k] = mk(nM); out.qN[k] = mk(nM); }
-    const by = new Map(Array.from(PR.seams.values()).map(s => [s.l, { l: s.l, name: s.name, T: mk(nM), feed: mk(nM), q: Object.fromEntries(PR.keys.filter(k => s.q[k]).map(k => [k, mk(nM)])) }]));
+    const mk = k => new Float64Array(k), tot = a => a.reduce((x, y) => x + y, 0);
+    const keys = Array.from(new Set(PR.keys.concat(PR.keys2, PR.keysD)));
+    const stream = () => ({ T: mk(nM), daily: mk(n), qN: Object.fromEntries(keys.map(k => [k, mk(nM)])), qW: Object.fromEntries(keys.map(k => [k, mk(nM)])) });
+    const put = (S, m, d, t, qa, b) => { S.T[m] += t; S.daily[d] += t; for (const k of keys) if (qa && qa[k]) { S.qN[k][m] += t * qa[k][b]; S.qW[k][m] += t; } };
+    const all = { feed: mk(nM), feedDaily: mk(n), s1: stream(), s2: stream(), sd: stream() };
+    const by = new Map(Array.from(PR.seams.values()).map(s => [s.l, { l: s.l, name: s.name, has2: !!s.y2, feed: mk(nM), s1: stream(), s2: stream(), sd: stream() }]));
     for (const r of res.records) {
       const l = layOf[r.a], s = PR.seams.get(l); if (!s || !(r.t > 0)) continue;
-      const feed = r.t * arF[l], p = feed * s.y[r.b], m = mOf[r.d], o = by.get(l);
-      out.daily[r.d] += p; out.feedDaily[r.d] += feed; out.T[m] += p; out.feed[m] += feed; o.T[m] += p; o.feed[m] += feed;
-      for (const k of PR.keys) if (s.q[k]) { out.qN[k][m] += p * s.q[k][r.b]; out.q[k][m] += p; o.q[k][m] += p * s.q[k][r.b]; }
+      const feed = r.t * arF[l], m = mOf[r.d], o = by.get(l), b = r.b, t1 = feed * s.y[b], t2 = s.y2 ? feed * s.y2[b] : 0, td = feed * s.yd[b];
+      for (const A of [all, o]) { A.feed[m] += feed; put(A.s1, m, r.d, t1, s.q, b); if (t2 > 0) put(A.s2, m, r.d, t2, s.q2, b); put(A.sd, m, r.d, td, s.qd, b); }
+      all.feedDaily[r.d] += feed;
     }
-    // the qualities: Σ product t × quality ÷ Σ product t (of the seams that have the quality)
-    const tot = a => a.reduce((x, y) => x + y, 0);
-    out.qTotal = {};
-    for (const k of PR.keys) { const num = out.qN[k], den = out.q[k]; out.qTotal[k] = tot(den) > 0 ? tot(num) / tot(den) : NaN; out.q[k] = Float64Array.from(num, (v, m) => (den[m] > 0 ? v / den[m] : NaN)); }
-    for (const o of by.values()) { o.qTotal = {}; for (const k of Object.keys(o.q)) { o.qTotal[k] = tot(o.T) > 0 ? tot(o.q[k]) / tot(o.T) : NaN; o.q[k] = Float64Array.from(o.q[k], (v, m) => (o.T[m] > 0 ? v / o.T[m] : NaN)); } o.y = Float64Array.from(o.T, (v, m) => (o.feed[m] > 0 ? v / o.feed[m] : NaN)); out.seams.push(o); }
-    out.y = Float64Array.from(out.T, (v, m) => (out.feed[m] > 0 ? v / out.feed[m] : NaN));
-    out.total = tot(out.T); out.feedTotal = tot(out.feed); out.yTotal = out.feedTotal > 0 ? out.total / out.feedTotal : NaN;
-    delete out.qN;
+    /* a stream: its tons, its yield on the plant feed, its qualities (Σ t × quality ÷ Σ t, of the seams with the quality;
+       ks: the qualities to give, every one for all the seams) */
+    const finish = (S, feed, ks) => {
+      const q = {}, qTotal = {};
+      for (const k of ks) { const num = S.qN[k], den = S.qW[k]; q[k] = Float64Array.from(num, (v, m) => (den[m] > 0 ? v / den[m] : NaN)); qTotal[k] = tot(den) > 0 ? tot(num) / tot(den) : NaN; }
+      const total = tot(S.T), ft = tot(feed);
+      return { T: S.T, daily: S.daily, q, qTotal, y: Float64Array.from(S.T, (v, m) => (feed[m] > 0 ? v / feed[m] : NaN)), total, yTotal: ft > 0 ? total / ft : NaN };
+    };
+    const withQ = S => keys.filter(k => tot(S.qW[k]) > 0);
+    const p1 = finish(all.s1, all.feed, PR.keys);
+    const out = { keys: PR.keys, keys2: PR.keys2, keysD: PR.keysD, feed: all.feed, feedDaily: all.feedDaily, feedTotal: tot(all.feed), T: p1.T, daily: p1.daily, q: p1.q, qTotal: p1.qTotal, y: p1.y, total: p1.total, yTotal: p1.yTotal,
+      second: PR.has2 ? finish(all.s2, all.feed, PR.keys2) : null, discard: finish(all.sd, all.feed, PR.keysD), seams: [] };
+    for (const o of by.values()) {
+      const a = finish(o.s1, o.feed, withQ(o.s1));
+      out.seams.push({ l: o.l, name: o.name, feed: o.feed, T: a.T, q: a.q, qTotal: a.qTotal, y: a.y, total: a.total, yTotal: a.yTotal, second: o.has2 ? finish(o.s2, o.feed, withQ(o.s2)) : null, discard: finish(o.sd, o.feed, withQ(o.sd)) });
+    }
     return out;
   }
 
@@ -9421,7 +9497,7 @@ const Wash = (() => {
     return lines.join('\n') + '\n';
   }
 
-  return { QK, qk, read, parseCSV, roles, atRD, atTarget, productOf, seamSet, autoSeam, mapOf, assign, remove, product, yieldOf, schedule, template, isCol, holeXY, SUFFIX };
+  return { QK, qk, read, parseCSV, roles, atRD, atTarget, productOf, secondOf, discardOf, streamsOf, seamSet, autoSeam, mapOf, assign, remove, product, yieldOf, schedule, template, isCol, holeXY, SUFFIX };
 })();
 
 /* ===== Hydrogeology over the mining timeline (DOM-free) =====
@@ -13089,18 +13165,18 @@ const UI = (() => {
       }
       w += all(res.rampDaily); wD += upto >= 0 ? sumTo(res.rampDaily, upto) : 0;
       rows.push(['Coal in situ', 't', t, tD], ['Coal as received', 't', ar, arD]);
-      if (PR) { const W = Wash.schedule(P, res, new Int32Array(n), 1); if (W) rows.push(['Washed product', 't', W.total, upto >= 0 ? sumTo(W.daily, upto) : 0]); }
+      if (PR) { const W = Wash.schedule(P, res, new Int32Array(n), 1); if (W) { rows.push(['Primary product', 't', W.total, upto >= 0 ? sumTo(W.daily, upto) : 0]); if (W.second) rows.push(['Secondary product', 't', W.second.total, upto >= 0 ? sumTo(W.second.daily, upto) : 0]); if (W.discard) rows.push(['Discard', 't', W.discard.total, upto >= 0 ? sumTo(W.discard.daily, upto) : 0]); } }
       rows.push(['Waste', 'bcm', w, wD]);
     } else {
       const K = Keep.compute(ws), vol = Model.blockVolumes(ws, K.any ? K.floor : null), lim = Model.blockLimits(P, ws).lim;
-      let t = 0, ar = 0, pr = 0, w = 0;
+      let t = 0, ar = 0, pr = 0, pr2 = 0, prd = 0, w = 0;
       vol.forEach((v, b) => L.forEach((Ly, l) => {
         if (l > lim[b] || !(v[l] > 0)) return;
-        if (Ly.type === 'coal') { const tt = v[l] * Model.blockDensity(P, b, l), f = Model.arFactor(P, Ly); t += tt; ar += tt * f; if (PR) pr += tt * f * Wash.yieldOf(PR, b, l); }
+        if (Ly.type === 'coal') { const tt = v[l] * Model.blockDensity(P, b, l), f = Model.arFactor(P, Ly); t += tt; ar += tt * f; const S = PR && PR.seams.get(l); if (S) { pr += tt * f * S.y[b]; if (S.y2) pr2 += tt * f * S.y2[b]; prd += tt * f * S.yd[b]; } }
         else w += v[l];
       }));
       rows.push(['Coal in situ', 't', t], ['Coal as received', 't', ar]);
-      if (PR) rows.push(['Washed product', 't', pr]);
+      if (PR) { rows.push(['Primary product', 't', pr]); if (PR.has2) rows.push(['Secondary product', 't', pr2]); rows.push(['Discard', 't', prd]); }
       rows.push(['Waste', 'bcm', w]);
     }
     // each row in one unit (Mt, kt or t; Mbcm…), named beside it, so the numbers fit the narrow panel
@@ -14393,18 +14469,36 @@ const Tabs = (() => {
       ms.setAttribute('aria-label', 'Wash ' + L.name);
       const vi = num(S.value, v => { if (v > 0) { S.value = v; reassign(); } }, { min: 0, step: S.mode === 'rd' ? 0.01 : 0.1 });
       vi.setAttribute('aria-label', `${S.mode === 'rd' ? 'Cut density' : S.mode === 'ash' ? 'Product ash' : 'Product CV'} for ${L.name}`);
+      // the secondary product: the floats between the primary cut and a second cut (none: the rest is discard)
+      const m2 = [['', 'None: the rest is discard'], ['rd', 'Up to a second density (RD)']].concat(W.keys.includes('ASH') ? [['ash', 'To a secondary ash (%)']] : [], W.keys.includes('CV') ? [['cv', 'To a secondary CV (MJ/kg)']] : []);
+      const rdTop = (() => { const ds = cs.flatMap(c => c.pts.slice(0, -1).map(q => q.rd)).filter(isFinite); return ds.length ? Math.max(...ds) : 2; })();
+      const ms2 = sel(m2, S.mode2 || '', v => {
+        if (!v) { delete S.mode2; delete S.value2; }
+        else { S.mode2 = v; S.value2 = v === 'rd' ? Math.min(Math.max(1.8, Math.round(((st && st.rd[1] > 0 ? st.rd[1] : 1.6) + 0.2) * 100) / 100), Math.max(rdTop, 1.8)) : v === 'ash' ? Math.round(((st && st.qAvg && st.qAvg.ASH) || 15) + 10) : Math.round((((st && st.qAvg && st.qAvg.CV) || 25) - 4) * 10) / 10; }
+        reassign();
+      });
+      ms2.setAttribute('aria-label', 'Secondary product of ' + L.name);
+      const vi2 = S.mode2 ? num(S.value2, v => { if (v > 0) { S.value2 = v; reassign(); } }, { min: 0, step: S.mode2 === 'rd' ? 0.01 : 0.1 }) : null;
+      if (vi2) vi2.setAttribute('aria-label', `${S.mode2 === 'rd' ? 'Second cut density' : S.mode2 === 'ash' ? 'Secondary ash' : 'Secondary CV'} for ${L.name}`);
+      const fq = (k, v) => `${U.fmtNum(v, (Wash.qk(k) || {}).d || 2)}${(Wash.qk(k) || {}).unit === '%' ? '%' : ' ' + ((Wash.qk(k) || {}).unit || '')}`;
       const kv = (k, v) => [h('span', { class: 'k' }, k), h('span', { class: 'v' }, v)];
       const qk = Object.entries((st && st.qAvg) || {}).filter(([, v]) => v != null);
       const col = W.cols && W.cols[L.id];
       parts.push(h('div', { class: 'ovl-card wash-card' },
         h('div', { class: 'ovl-h' }, h('b', { style: { flex: '1 1 auto' } }, L.name), h('span', { class: 'chip' }, `${cs.length} curve${cs.length === 1 ? '' : 's'}`)),
-        edit() ? h('div', { class: 'grid2' }, fld('The plant washes', ms), fld(S.mode === 'rd' ? 'Cut density (RD)' : S.mode === 'ash' ? 'Product ash (%)' : 'Product CV (MJ/kg)', vi)) : h('div', { class: 'dt' }, modes.find(m => m[0] === S.mode)[1] + ': ' + S.value),
+        edit() ? h('div', { class: 'grid2' }, fld('Primary product', ms), fld(S.mode === 'rd' ? 'Cut density (RD)' : S.mode === 'ash' ? 'Product ash (%)' : 'Product CV (MJ/kg)', vi)) : h('div', { class: 'dt' }, 'Primary product — ' + modes.find(m => m[0] === S.mode)[1] + ': ' + S.value),
+        edit() ? h('div', { class: 'grid2' }, fld('Secondary product', ms2), S.mode2 ? fld(S.mode2 === 'rd' ? 'Second cut density (RD)' : S.mode2 === 'ash' ? 'Secondary ash (%)' : 'Secondary CV (MJ/kg)', vi2) : h('span')) : S.mode2 ? h('div', { class: 'dt' }, 'Secondary product — ' + (m2.find(m => m[0] === S.mode2) || ['', ''])[1] + ': ' + S.value2) : null,
         washChart(cs, S, st),
         st ? h('div', { class: 'kv' },
-          ...kv('Yield', st.yAvg != null ? `${U.fmtNum(st.yAvg, 1)}% on average · ${U.fmtNum(st.y[0], 1)} to ${U.fmtNum(st.y[1], 1)}%` : '–'),
-          ...qk.map(([k, v]) => kv(`Product ${k}`, `${U.fmtNum(v, (Wash.qk(k) || {}).d || 2)}${(Wash.qk(k) || {}).unit === '%' ? '%' : ' ' + ((Wash.qk(k) || {}).unit || '')}`)).flat(),
+          ...kv('Primary yield', st.yAvg != null ? `${U.fmtNum(st.yAvg, 1)}% on average · ${U.fmtNum(st.y[0], 1)} to ${U.fmtNum(st.y[1], 1)}%` : '–'),
+          ...qk.map(([k, v]) => kv(`Primary ${k}`, fq(k, v))).flat(),
           ...(S.mode !== 'rd' && st.n ? kv('Cut density', `RD ${U.fmtNum(st.rd[0], 3)} to ${U.fmtNum(st.rd[1], 3)}`) : []),
+          ...(st.has2 ? kv('Secondary yield', st.y2Avg != null ? `${U.fmtNum(st.y2Avg, 1)}% on average · ${U.fmtNum(st.y2[0], 1)} to ${U.fmtNum(st.y2[1], 1)}%` : '–') : []),
+          ...(st.has2 ? Object.entries(st.q2Avg || {}).filter(([, v]) => v != null).map(([k, v]) => kv(`Secondary ${k}`, fq(k, v))).flat() : []),
+          ...(st.has2 && S.mode2 !== 'rd' && st.n ? kv('Second cut density', `RD ${U.fmtNum(st.rd2[0], 3)} to ${U.fmtNum(st.rd2[1], 3)}`) : []),
+          ...kv('Discard', st.ydAvg != null ? `${U.fmtNum(st.ydAvg, 1)}% of the coal on average${['ASH', 'CV'].filter(k => st.qdAvg && st.qdAvg[k] != null).map(k => ` · ${k} ${fq(k, st.qdAvg[k])}`).join('')}` : '–'),
           ...kv('Blocks', [st.byBlock ? `${st.byBlock} by their own curve` : '', st.byHole ? `${st.byHole} from the nearest borehole` : '', st.bySeam ? `${st.bySeam} from the seam’s curve` : '', st.none ? `${st.none} without` : ''].filter(Boolean).join(' · ') || '–')) : null,
+        st && st.short2 ? msg('warn', `${st.short2} block${st.short2 === 1 ? '' : 's'}: no coal above the primary cut makes the secondary target, so ${st.short2 === 1 ? 'it makes' : 'they make'} no secondary product.`) : null,
         st && st.short ? msg('warn', `${st.short} block${st.short === 1 ? '' : 's'}: even the lightest float misses the target, so the lightest float is taken.`) : null,
         st && st.edge ? msg('info', `${st.edge} block${st.edge === 1 ? '' : 's'}: the cut lies outside the densities of the curve, so its end is taken.`) : null,
         st && st.general > 1 ? msg('info', `${st.general} curves of ${L.name} have neither a block nor coordinates: the first is used for the blocks without a curve of their own.`) : null,
@@ -14412,7 +14506,7 @@ const Tabs = (() => {
         col && st && st.n && App.rv().ws ? h('div', { class: 'row' }, btn(App.colorBy === 'attr' && App.colorAttr === col.yield ? 'Coloured by its yield' : 'Colour the blocks by its yield', () => { App.colorBy = 'attr'; App.colorAttr = col.yield; UI.renderColorBy(); App.refreshTint(); UI.renderTab(); }, 'sm')) : null));
     }
     if (edit()) parts.push(h('div', { class: 'row' }, btn('Remove the washability', async () => { if (!(await UI.confirmBox('Remove the washability', `Remove ${W.file} and the product columns of the blocks? The seams’ yield columns in the Block Margin Rank tab go back to what they were.`, 'Remove', true))) return; if (App.colorBy === 'attr' && /\(wash\)$/.test(App.colorAttr || '')) App.colorBy = 'status'; Wash.remove(P); const T = P.targets || {}; if (T.coalBasis === 'product') { T.coalBasis = 'insitu'; App.changed('sim'); } App.changed('wash', { now: true }); UI.renderTab(); }, 'sm ghost danger')));
-    parts.push(hint('Each block takes the curve of its own block ID, else the nearest borehole (from the block’s centre), else the curve of its seam, and is washed at the seam’s cut: at a density, or to a product ash or CV (the highest density that still makes it, so the most yield). The product is read off the cumulative float curve between the densities either side. Its yield and qualities go to the blocks as attribute columns (“Seam 4 Yield (wash)”, “Seam 4 CV (wash)”, “Seam 4 RD cut (wash)”), and the yield becomes the seam’s yield in the Block Margin Rank tab (the plant cost when the coal is processed). The schedule’s product is the as received coal of each block × its yield, its qualities weighted by product tons: in the Results tab, the running totals under the Gantt chart, the Excel monthly summary and LoM sheets; and the coal target can be set in product tons (Production tab).'));
+    parts.push(hint('Each block takes the curve of its own block ID, else the nearest borehole (from the block’s centre), else the curve of its seam, and is washed at the seam’s cut: at a density, or to a product ash or CV (the highest density that still makes it, so the most yield): the primary product. A second cut (a density, or the secondary product’s own ash or CV) makes a secondary product of the floats between the two cuts; the rest is the discard (the sinks, and the coal the curve does not cover, such as the −0.5 mm fines; its qualities are the sinks’). The products are read off the cumulative float curve between the densities either side. Their yields and qualities go to the blocks as attribute columns (“Seam 4 Yield (wash)”, “Seam 4 CV (wash)”, “Seam 4 RD cut (wash)”; “Seam 4 Secondary yield (wash)”, “Seam 4 Secondary CV (wash)”; “Seam 4 Discard (wash)”), and the primary yield becomes the seam’s yield in the Block Margin Rank tab (the plant cost when the coal is processed). The schedule’s products are the as received coal of each block × its yields, their qualities weighted by their tons: the primary product, the secondary product and the discard in the Results tab, the running totals under the Gantt chart, the Excel monthly summary and LoM sheets; and the coal target can be set in primary product tons (Production tab).'));
     body.append(sec('Coal washability (CSV)', h('span', { class: 'chip' }, `${W.curves.length} curve${W.curves.length === 1 ? '' : 's'}`), ...parts));
   }
   /* The cumulative float yield of each curve against the density, with the cut (or, to a target, where each curve is cut). */
@@ -14427,7 +14521,10 @@ const Tabs = (() => {
     for (const c of cs) svg.append(el('polyline', { points: c.pts.map(q => `${X(q.rd).toFixed(1)},${Y(q.y).toFixed(1)}`).join(' '), class: 'c' }));
     if (S.mode === 'rd') { const x = X(U.clamp(+S.value, lo, hi)); svg.append(el('line', { x1: x, x2: x, y1: T, y2: H - B, class: 'cut' })); const t = el('text', { x: Math.min(W - R - 2, x + 3), y: T + 9, class: 'cl' }); t.textContent = 'RD ' + (+S.value).toFixed(2); svg.append(t); }
     else for (const c of cs) { const p = Wash.productOf(c, S); svg.append(el('circle', { cx: X(p.rd), cy: Y(p.y), r: 2.6, class: 'pt' })); }
-    return h('div', { class: 'wash-fig' }, svg, h('div', { class: 'dt' }, 'Cumulative float yield against the density (RD), one line for each curve' + (S.mode === 'rd' ? '; the cut' : '; the dots: where each is cut')));
+    if (S.mode2 === 'rd') { const x = X(U.clamp(+S.value2, lo, hi)); svg.append(el('line', { x1: x, x2: x, y1: T, y2: H - B, class: 'cut cut2' })); const t = el('text', { x: Math.min(W - R - 2, x + 3), y: T + 19, class: 'cl2' }); t.textContent = 'RD ' + (+S.value2).toFixed(2); svg.append(t); }
+    else if (S.mode2) for (const c of cs) { const p2 = Wash.secondOf(c, S, Wash.productOf(c, S)); if (p2 && p2.y > 1e-6) svg.append(el('circle', { cx: X(p2.rd), cy: Y(p2.pt.y), r: 2.6, class: 'pt pt2' })); }
+    const cap = (S.mode === 'rd' ? '; the primary cut' : '; the dots: where each is cut for the primary product') + (S.mode2 ? (S.mode2 === 'rd' ? ', and the second cut in blue (the secondary product lies between them)' : ', and in blue where each is cut for the secondary product') : '');
+    return h('div', { class: 'wash-fig' }, svg, h('div', { class: 'dt' }, 'Cumulative float yield against the density (RD), one line for each curve' + cap));
   }
   async function loadWash(name, text) {
     const P = App.rv().P;
@@ -17692,7 +17789,7 @@ const Tabs = (() => {
       const xmi = num(+T.romMax > 0 ? +T.romMax : null, v => { if (v > 0) T.romMax = v; else delete T.romMax; save(); }, { min: 0, step: 10000, allowEmpty: true, placeholder: 'no limit' });
       xmi.setAttribute('aria-label', 'ROM stockpile at most');
       const rampTxt = rN ? Array.from({ length: Math.min(rN, 6) }, (_, k) => `month ${k + 1}: ${Math.round(((k + 1) / (rN + 1)) * 100)}% (${U.fmtNum((+T.coal * (k + 1)) / (rN + 1), 0)} t)`).join(' · ') + (rN > 6 ? ' · …' : '') + ` · the full target from month ${rN + 1}` : 'none: the full target from the first month';
-      const cs = sel([['insitu', 'Tons in situ'], ['ar', 'Tons as received']].concat(hasProd ? [['product', 'Tons of washed product']] : []), cb, v => { T.coalBasis = v; save(); });
+      const cs = sel([['insitu', 'Tons in situ'], ['ar', 'Tons as received']].concat(hasProd ? [['product', 'Tons of primary product (washed)']] : []), cb, v => { T.coalBasis = v; save(); });
       const us = sel([['bcm', 'bcm'], ['t', 'tons']], wu, v => { T.wasteUnit = v; save(); });
       const bs = sel([['calendar', 'Calendar days'], ['working', 'Working days']], basis, v => { T.basis = v; save(); });
       const ms = sel([['limit', 'Schedule to them'], ['compare', 'Only compare']], limit ? 'limit' : 'compare', v => { T.mode = v; save(); });
@@ -18410,7 +18507,13 @@ const Tabs = (() => {
     body.append(sec('Schedule summary', null, h('div', { class: 'kpis' },
       kp('Start', U.fmtDay(P.startDate, 0)), kp('Finish', U.fmtDay(P.startDate, res.nDays - 1)),
       kp('Coal mined', U.fmtBig(coalT, 't')), kp('Coal as received', U.fmtBig(mo.sum(mo.coalAR), 't')),
-      ...(mo.prod ? [kp('Washed product', U.fmtBig(mo.prod.total, 't')), kp('Plant yield', `${U.fmtNum(mo.prod.yTotal * 100, 1)}%${mo.prod.keys.includes('CV') ? ` · CV ${U.fmtNum(mo.prod.qTotal.CV, 2)} MJ/kg` : mo.prod.keys.includes('ASH') ? ` · ash ${U.fmtNum(mo.prod.qTotal.ASH, 1)}%` : ''}`)] : []),
+      ...(mo.prod ? (() => {
+        const Pq = (x, keys) => (keys.includes('CV') && x.qTotal.CV === x.qTotal.CV ? ` · CV ${U.fmtNum(x.qTotal.CV, 2)} MJ/kg` : keys.includes('ASH') && x.qTotal.ASH === x.qTotal.ASH ? ` · ash ${U.fmtNum(x.qTotal.ASH, 1)}%` : '');
+        const p2 = mo.prod.second, pd = mo.prod.discard;
+        return [kp('Primary product', U.fmtBig(mo.prod.total, 't')), kp('Primary yield', `${U.fmtNum(mo.prod.yTotal * 100, 1)}%${Pq(mo.prod, mo.prod.keys)}`)]
+          .concat(p2 ? [kp('Secondary product', U.fmtBig(p2.total, 't')), kp('Secondary yield', `${U.fmtNum(p2.yTotal * 100, 1)}%${Pq(p2, mo.prod.keys2)}`)] : [])
+          .concat(pd ? [kp('Discard', `${U.fmtBig(pd.total, 't')} · ${U.fmtNum(pd.yTotal * 100, 1)}%`)] : []);
+      })() : []),
       kp('Waste moved', U.fmtBig(waste, 'bcm')), kp('Strip ratio', coalT ? (waste / coalT).toFixed(2) + ' bcm/t' : '–'),
       kp('Duration', (res.nDays / 30.44).toFixed(1) + ' months'), kp('Teams used', `${U.fmtNum(TMo.avg, 1)} on average, ${U.fmtNum(TMo.peak, 1)} at most, of ${U.fmtNum(TMo.count, TMo.count % 1 ? 1 : 0)}`)),
       h('div', { class: 'row' }, btn('Excel schedule', () => App.exportExcel(), 'primary sm'), App.canEdit ? btn('Run again', () => App.runSim(), 'sm') : null, btn('Choose a period…', () => Timeline.periodDialog(), 'sm'))));
@@ -18440,7 +18543,7 @@ const Tabs = (() => {
       const lohi = (t, u) => { let lo = Infinity, hi = -Infinity; for (let m = 1; m < mo.nM - 1; m++) { lo = Math.min(lo, t[m]); hi = Math.max(hi, t[m]); } return isFinite(lo) ? `${U.fmtBig(lo, u)} – ${U.fmtBig(hi, u)}` : U.fmtBig(t[0], u); };
       const cAct = G.coalBasis === 'ar' ? mo.coalAR : G.coalBasis === 'product' && mo.prod ? mo.prod.T : mo.coalT;
       const tiles = [kp('Coal mined, average month', U.fmtBig(avg(mo.coalT), 't')), kp('Coal as received, average month', U.fmtBig(avg(mo.coalAR), 't')), kp('Waste moved, average month', U.fmtBig(avg(wAct), wUnit)), kp('Moved by the teams, average month', U.fmtBig(avg(mo.moved), 'bcm'))];
-      if (mo.prod) tiles.push(kp('Washed product, average month', U.fmtBig(avg(mo.prod.T), 't')));
+      if (mo.prod) { tiles.push(kp('Primary product, average month', U.fmtBig(avg(mo.prod.T), 't'))); if (mo.prod.second) tiles.push(kp('Secondary product, average month', U.fmtBig(avg(mo.prod.second.T), 't'))); if (mo.prod.discard) tiles.push(kp('Discard, average month', U.fmtBig(avg(mo.prod.discard.T), 't'))); }
       if (mo.adcT) tiles.push(kp('ADC tons, average month', U.fmtBig(avg(mo.adcT), 't')), kp('ADC tons, total', U.fmtBig(mo.sum(mo.adcT), 't')));
       if (G.coal) tiles.push(kp('Coal target by month' + (G.coalBasis === 'ar' ? ' (as received)' : G.coalBasis === 'product' ? ' (washed product)' : ''), lohi(G.coal, 't')), kp('Months below coal target', `${short(cAct, G.coal)} of ${mo.nM}`));
       if (G.waste) tiles.push(kp('Waste target by month', lohi(G.waste, wUnit)), kp('Months below waste target', `${short(wAct, G.waste)} of ${mo.nM}`));
@@ -20781,18 +20884,23 @@ const Report = (() => {
     // the washed product (washability, Geological Data tab): the as received coal of each block × its yield
     if (M.prod) {
       const W = M.prod, pc = a => Array.from(a, v => v * 100), unit = k => (Wash.qk(k) || {}).unit || '';
-      gap(); title('WASHED PRODUCT — as received coal × the yield of each block (washability, Geological Data tab)');
+      gap(); title('WASHED PRODUCTS — as received coal × the yields of each block: the primary product, the secondary product and the discard (washability, Geological Data tab)');
       add('Plant feed (as received, washed seams)', 't', W.feed);
-      add('Product (washed)', 't', W.T);
-      if (T.coal && T.coalBasis === 'product') add('Product − target', 't', diff(W.T, T.coal));
-      add('Plant yield', '%', pc(W.y), { dp: 1, total: W.yTotal * 100, avg: W.yTotal * 100 });
-      for (const k of W.keys) add(`Product ${k}`, unit(k), W.q[k], { dp: 2, total: W.qTotal[k], avg: W.qTotal[k] });
+      // a stream (the primary product, the secondary product, the discard): its tons, its share of the feed, its qualities
+      const stream = (lab, x, keys, pre) => {
+        add(`${pre}${lab}`, 't', x.T);
+        if (!pre && lab === 'Primary product' && T.coal && T.coalBasis === 'product') add('Primary product − target', 't', diff(x.T, T.coal));
+        add(`${pre}${lab === 'Discard' ? 'Discard' : lab.replace(' product', '')} ${lab === 'Discard' ? '(% of the feed)' : 'yield'}`, '%', pc(x.y), { dp: 1, total: x.yTotal * 100, avg: x.yTotal * 100 });
+        for (const k of keys) if (x.q[k]) add(`${pre}${lab} ${k}`, unit(k), x.q[k], { dp: 2, total: x.qTotal[k], avg: x.qTotal[k] });
+      };
+      stream('Primary product', W, W.keys, '');
+      if (W.second) stream('Secondary product', W.second, W.keys2, '');
+      if (W.discard) stream('Discard', W.discard, W.keysD, '');
       for (const s of W.seams) {
-        const tot = Array.from(s.T).reduce((a, b) => a + b, 0), fd = Array.from(s.feed).reduce((a, b) => a + b, 0);
         add(`${s.name}: plant feed`, 't', s.feed);
-        add(`${s.name}: product (washed)`, 't', s.T);
-        add(`${s.name}: yield`, '%', pc(s.y), { dp: 1, total: fd > 0 ? (tot / fd) * 100 : null, avg: fd > 0 ? (tot / fd) * 100 : null });
-        for (const k of Object.keys(s.q)) add(`${s.name}: product ${k}`, unit(k), s.q[k], { dp: 2, total: s.qTotal[k], avg: s.qTotal[k] });
+        stream('Primary product', s, Object.keys(s.q), `${s.name}: `);
+        if (s.second) stream('Secondary product', s.second, Object.keys(s.second.q), `${s.name}: `);
+        if (s.discard) stream('Discard', s.discard, Object.keys(s.discard.q), `${s.name}: `);
       }
     }
     gap(); title('WASTE');
@@ -21173,8 +21281,8 @@ const Report = (() => {
       ...(P.qrasters || []).map(e => { const K = typeof Qual !== 'undefined' ? Qual.kind(e.kind) : { name: e.kind, unit: '' }, Ly = P.layers.find(x => x.id === e.layerId), S = e.stats || {};
         return [`Quality raster — ${e.file}`, `${Ly ? Ly.name : '?'} ${K.k === 'other' ? e.label : K.name}: column “${e.col}”, the seam-weighted average over each block; ${S.n || 0} of ${P.blocks.length} blocks${S.n ? `, ${r2(S.lo)} to ${r2(S.hi)}${K.unit === '%' ? '%' : K.unit ? ' ' + K.unit : ''}, average ${r2(S.avg)}` : ''}${e.cmp && e.cmp.n ? `; replaces ${e.cmp.col} (${e.cmp.mean >= 0 ? '+' : ''}${r2(e.cmp.mean)} on average)` : ''}`]; }),
       ...(P.wash && P.wash.cols ? [['Washability', (() => { const W = P.wash, n = W.curves.length;
-        const seams = P.layers.filter(Ly => W.cols[Ly.id]).map(Ly => { const S = W.seams[Ly.id] || {}, st = W.stats[Ly.id] || {}; return `${Ly.name}: ${S.mode === 'ash' ? `to ${S.value}% ash` : S.mode === 'cv' ? `to ${S.value} MJ/kg CV` : `cut at RD ${S.value}`} (${[st.byBlock ? `${st.byBlock} blocks by their own curve` : '', st.byHole ? `${st.byHole} from the nearest of ${st.holes} boreholes` : '', st.bySeam ? `${st.bySeam} from the seam’s curve` : '', st.none ? `${st.none} without` : ''].filter(Boolean).join(', ')}; yield ${st.yAvg != null ? r2(st.yAvg) + '%' : '–'} on average${Object.entries(st.qAvg || {}).filter(([, v]) => v != null).map(([k, v]) => `, ${k} ${r2(v)}`).join('')})`; });
-        return `${W.file}: ${n} curve${n === 1 ? '' : 's'} (${W.keys.join(', ')}); ${seams.join('; ')}. The product = as received coal × the yield of each block; its qualities weighted by product tons`; })()]] : []),
+        const seams = P.layers.filter(Ly => W.cols[Ly.id]).map(Ly => { const S = W.seams[Ly.id] || {}, st = W.stats[Ly.id] || {}; return `${Ly.name}: primary product ${S.mode === 'ash' ? `to ${S.value}% ash` : S.mode === 'cv' ? `to ${S.value} MJ/kg CV` : `cut at RD ${S.value}`}${S.mode2 ? `, secondary product ${S.mode2 === 'ash' ? `to ${S.value2}% ash` : S.mode2 === 'cv' ? `to ${S.value2} MJ/kg CV` : `up to RD ${S.value2}`}${st.y2Avg != null ? ` (yield ${r2(st.y2Avg)}%)` : ''}` : ', no secondary product'}${st.ydAvg != null ? `, discard ${r2(st.ydAvg)}%` : ''} (${[st.byBlock ? `${st.byBlock} blocks by their own curve` : '', st.byHole ? `${st.byHole} from the nearest of ${st.holes} boreholes` : '', st.bySeam ? `${st.bySeam} from the seam’s curve` : '', st.none ? `${st.none} without` : ''].filter(Boolean).join(', ')}; yield ${st.yAvg != null ? r2(st.yAvg) + '%' : '–'} on average${Object.entries(st.qAvg || {}).filter(([, v]) => v != null).map(([k, v]) => `, ${k} ${r2(v)}`).join('')})`; });
+        return `${W.file}: ${n} curve${n === 1 ? '' : 's'} (${W.keys.join(', ')}); ${seams.join('; ')}. The products = as received coal × the yields of each block (the primary product, the secondary product and the discard); their qualities weighted by their tons`; })()]] : []),
       ...(Model.bench(P).on ? [['Benches by strip', `every layer above the lowest coal seam at most ${Model.bench(P).lead} strip${Model.bench(P).lead === 1 ? '' : 's'} ahead of the strips in which that seam is mined out, in each pit` + (res ? ` (held back: ${res.acts.filter(A => A.bench && A.bench.held > 0).map(A => `${A.name} ${A.bench.held} working days`).join(', ') || 'never'})` : '')]] : [['Benches by strip', 'off: the layers run ahead of the coal as far as the teams, the targets and the dumps allow']]),
       ...(P.limits || []).map((z, zi) => { const blks = ws ? Model.zoneBlocks(ws, z) : []; const ly = L[Model.layerIndex(P, z.layerId)]; return [`Depth limit — ${z.name}`, `mined down to ${ly ? ly.name : '?'}; ${blks.length} blocks: ${blks.map(b => P.blocks[b].id).join(', ')}`]; }),
       ...P.activities.filter(a => (a.dep && a.dep.on) || +a.maxRate > 0).map(a => {
@@ -21277,7 +21385,7 @@ const LoM = (() => {
     const pitName = k => (hasPits ? Model.pitName(P, k) : P.name);
     const qc = qualityCols(P), TM = Model.teams(P), QB = Tons.basis(P);
     // the washed product (washability, Geological Data tab): the yield and product qualities of each block and seam
-    const PR = typeof Wash !== 'undefined' ? Wash.product(P) : null, PK = PR ? PR.keys.filter(k => QK.includes(k)) : [];
+    const PR = typeof Wash !== 'undefined' ? Wash.product(P) : null, PK = PR ? PR.keys.filter(k => QK.includes(k)) : [], PK2 = PR && PR.has2 ? PR.keys2.filter(k => QK.includes(k)) : [];
     const qOf = (b, l) => { const o = {}, A = P.blocks[b].attrs || {}; if (qc[l]) for (const k of QK) if (qc[l][k]) { const v = parseFloat(A[qc[l][k]]); if (isFinite(v)) o[k] = v; } return o; };
     // the position of each block in the path of each activity, and its strip
     const seq = res.acts.map(A => { const a = P.activities.find(x => x.id === A.id), m = new Map(); if (a) a.path.forEach((id, k) => { const b = ws.blockIndex.get(id); if (b !== undefined && !m.has(b)) m.set(b, k + 1); }); return m; });
@@ -21299,7 +21407,13 @@ const LoM = (() => {
       return { id: i + 1, m: q.m, pit: pitName(hasPits ? pitOf[q.b] : -1), pitK: hasPits ? pitOf[q.b] : -1, seq: seq[q.a].get(q.b) || null, fid: q.b + 1, strip: strip[q.a].get(q.b) || '', block: P.blocks[q.b].id,
         layer: Ly.name, l, coal, unit: coal ? 't' : 'm3', qty: r2(coal ? q.t : q.v), s: q.s, e: q.e, q: coal ? qOf(q.b, l) : {}, srcRow: q.b + 2, status: inBox[q.b] ? 'Box cut' : 'Strip mining',
         ar: coal ? r2(q.t * arF) : null, adc: coal ? r2(q.t * QB.factor(q.b, l)) : null, bcm: r2(q.v), t: q.t, dest: Object.keys(res.bl[q.b][l].dest).join('; '), act: A.name, b: q.b,
-        ...(coal && PR && PR.seams.get(l) ? (() => { const s = PR.seams.get(l), y = s.y[q.b], pq = {}; for (const k of PK) if (s.q[k]) pq[k] = r2(s.q[k][q.b]); return { yld: Math.round(y * 10000) / 100, prod: r2(q.t * arF * y), pq }; })() : {}) };
+        // (the washed products of the row: the primary product, the secondary product with a second cut, the discard)
+        ...(coal && PR && PR.seams.get(l) ? (() => {
+          const s = PR.seams.get(l), b = q.b, feed = q.t * arF, y = s.y[b], pq = {}, pq2 = {};
+          for (const k of PK) if (s.q[k]) pq[k] = r2(s.q[k][b]);
+          if (s.y2) for (const k of PK2) if (s.q2[k]) pq2[k] = r2(s.q2[k][b]);
+          return { yld: Math.round(y * 10000) / 100, prod: r2(feed * y), pq, ...(s.y2 ? { yld2: Math.round(s.y2[b] * 10000) / 100, prod2: r2(feed * s.y2[b]), pq2 } : {}), disc: r2(feed * s.yd[b]) };
+        })() : {}) };
     });
     // drill and blast (Drill and Blast tab): the drill metres, holes and explosives of each row, at its block and layer's rates
     const BO = typeof Blast !== 'undefined' ? Blast.settings(P) : null, BR = BO && BO.on ? Blast.rates(P, ws, res, BO) : null;
@@ -21328,8 +21442,11 @@ const LoM = (() => {
     // the target basis: calendar or working days, and the days of each month on it
     const T = M.target, base = Array.from(T.basis === 'working' ? M.work : M.days);
     // the columns of the detail that hold the drill and blast (after the washability ones)
-    const DB0 = 25 + (PR ? 2 + PK.length : 0);
-    return { P, ws, res, iso, L, nL, M, nM, rows, expo, qc, QB, TM, T, base, per: T.per, hasPits, pits, pitName, coalIdx, boxes, PR, PK, BO, blast: !!BR, DB0 };
+    /* the columns of the washed products in Schedule Detail (0-based): the primary product's yield, tons and qualities, the
+       secondary product's (with a second cut), the discard tons; drill and blast after them */
+    const PC = PR ? (() => { const o = { y: 25, t: 26, q: 27 }; let c = 27 + PK.length; if (PR.has2) { o.y2 = c; o.t2 = c + 1; o.q2 = c + 2; c += 2 + PK2.length; } o.d = c; o.end = c + 1; return o; })() : null;
+    const DB0 = PC ? PC.end : 25;
+    return { P, ws, res, iso, L, nL, M, nM, rows, expo, qc, QB, TM, T, base, per: T.per, hasPits, pits, pitName, coalIdx, boxes, PR, PK, PK2, PC, BO, blast: !!BR, DB0 };
   }
 
   /* A sheet built cell by cell. set(c, r, value, formula, format): c and r 0-based. */
@@ -21350,7 +21467,7 @@ const LoM = (() => {
   // ---------- Schedule Detail ----------
   function detailSheet(D) {
     // (with washability: the yield, the product tons and the product qualities of each coal row, from column Z)
-    const S = Sheet(), head = ['Event ID', 'Month', 'Pit', 'Seq', 'FID', 'Strip', 'Block', 'Activity', 'Type', 'Unit', 'Quantity', 'Activity Start', 'Activity End', 'CV', 'ASH', 'IM', 'TS', 'VM', 'Layer No.', 'Source Row', 'Mining Status', 'As Received (t)', 'Volume (bcm)', 'Destination', 'Mining activity'].concat(D.PR ? ['Yield (%)', 'Product (t)', ...D.PK.map(k => 'Product ' + k)] : [], D.blast ? ['Drilled and blasted', 'Drill metres (m)', 'Holes', 'Explosives (kg)'] : []);
+    const S = Sheet(), head = ['Event ID', 'Month', 'Pit', 'Seq', 'FID', 'Strip', 'Block', 'Activity', 'Type', 'Unit', 'Quantity', 'Activity Start', 'Activity End', 'CV', 'ASH', 'IM', 'TS', 'VM', 'Layer No.', 'Source Row', 'Mining Status', 'As Received (t)', 'Volume (bcm)', 'Destination', 'Mining activity'].concat(D.PR ? ['Primary yield (%)', 'Primary product (t)', ...D.PK.map(k => 'Primary ' + k)].concat(D.PR.has2 ? ['Secondary yield (%)', 'Secondary product (t)', ...D.PK2.map(k => 'Secondary ' + k)] : [], ['Discard (t)']) : [], D.blast ? ['Drilled and blasted', 'Drill metres (m)', 'Holes', 'Explosives (kg)'] : []);
     head.forEach((h, c) => S.set(c, 0, h));
     D.rows.forEach((q, i) => {
       const r = i + 1;
@@ -21359,10 +21476,14 @@ const LoM = (() => {
       S.set(18, r, q.l + 1); S.set(19, r, q.srcRow); S.set(20, r, q.status);
       if (q.ar != null) S.set(21, r, q.ar, null, '#,##0');
       S.set(22, r, q.bcm, null, '#,##0'); S.set(23, r, q.dest); S.set(24, r, q.act);
-      if (q.prod != null) { S.set(25, r, q.yld, null, '0.00'); S.set(26, r, q.prod, null, '#,##0'); D.PK.forEach((k, j) => { if (q.pq[k] != null) S.set(27 + j, r, q.pq[k], null, '0.00'); }); }
+      if (q.prod != null) {
+        const C = D.PC; S.set(C.y, r, q.yld, null, '0.00'); S.set(C.t, r, q.prod, null, '#,##0'); D.PK.forEach((k, j) => { if (q.pq[k] != null) S.set(C.q + j, r, q.pq[k], null, '0.00'); });
+        if (C.t2 != null && q.prod2 != null) { S.set(C.y2, r, q.yld2, null, '0.00'); S.set(C.t2, r, q.prod2, null, '#,##0'); D.PK2.forEach((k, j) => { if (q.pq2[k] != null) S.set(C.q2 + j, r, q.pq2[k], null, '0.00'); }); }
+        S.set(C.d, r, q.disc, null, '#,##0');
+      }
       if (D.blast) { const c = D.DB0; S.set(c, r, q.db ? (q.db.coal ? 'coal' : 'waste') : 'no'); if (q.db) { S.set(c + 1, r, q.db.m, null, '#,##0'); S.set(c + 2, r, q.db.holes, null, '#,##0'); S.set(c + 3, r, q.db.kg, null, '#,##0'); } }
     });
-    const sh = S.done([9, 10, 16, 6, 7, 10, 12, 24, 7, 6, 13, 13, 13, 8, 8, 8, 8, 8, 9, 10, 14, 14, 13, 13, 26, 28].concat(D.PR ? [10, 12, ...D.PK.map(() => 12)] : [], D.blast ? [12, 14, 10, 14] : []));
+    const sh = S.done([9, 10, 16, 6, 7, 10, 12, 24, 7, 6, 13, 13, 13, 8, 8, 8, 8, 8, 9, 10, 14, 14, 13, 13, 26, 28].concat(D.PR ? [12, 14, ...D.PK.map(() => 12)].concat(D.PR.has2 ? [12, 14, ...D.PK2.map(() => 12)] : [], [12]) : [], D.blast ? [12, 14, 10, 14] : []));
     sh['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { c: 0, r: 0 }, e: { c: head.length - 1, r: 0 } }) };
     return sh;
   }
@@ -21458,51 +21579,68 @@ const LoM = (() => {
           aqRows[key] = ++r;
         }
       }
-      // the washed product of the seam: product tons (Schedule Detail AA; Z is the yield, AB on the product qualities), its yield on the as received tons, its qualities by product tons
-      let pRow = null; const pqRows = {};
-      if (D.PR && D.PR.seams.get(l)) {
-        pRow = sumRow(`${sh} Product Tons`, 't', byM(rows, q => q.prod || 0, q => q.l === l), sumifs('AA', Ly.name));
-        const pv = valsOf([pRow]), av = valsOf([arRow]);
-        set(0, r, '%'); set(1, r, `${sh} Yield (%)`);
-        for (let m = 0; m < nM; m++) set(C0 + m, r, av[m] > 0 ? (pv[m] / av[m]) * 100 : '', `IFERROR(${mc(m)}${pRow}/${mc(m)}${arRow}*100,"")`, '0.00');
-        set(TC, r, M.sum(av) > 0 ? (M.sum(pv) / M.sum(av)) * 100 : '', `IFERROR(${colL(TC)}${pRow}/${colL(TC)}${arRow}*100,"")`, '0.00');
-        r++;
-        D.PK.forEach((k, j) => {
-          if (!D.PR.seams.get(l).q[k]) return;
-          const col = colL(27 + j), cond = m => `(${rg(SD, 'B', NS)}=${mc(m)}$${MR})*(${rg(SD, 'H', NS)}="${xs(Ly.name)}")${pitMul(SD, NS)}`;
-          const num_ = byM(rows, q => (q.pq && q.pq[k] != null ? q.prod * q.pq[k] : 0), q => q.l === l), den = byM(rows, q => (q.pq && q.pq[k] != null ? q.prod : 0), q => q.l === l);
-          set(0, r, QUNIT[k]); set(1, r, `${sh} ${k}_Product`);
-          for (let m = 0; m < nM; m++) set(C0 + m, r, den[m] > 0 ? num_[m] / den[m] : '', `IFERROR(SUMPRODUCT(${cond(m)}*${rg(SD, 'AA', NS)}*${rg(SD, col, NS)})/SUMPRODUCT(${cond(m)}*${rg(SD, 'AA', NS)}*ISNUMBER(${rg(SD, col, NS)})),"")`, '0.00');
-          set(TC, r, M.sum(den) > 0 ? M.sum(num_) / M.sum(den) : '', `IFERROR(SUMPRODUCT(${mc(0)}${pRow}:${mc(nM - 1)}${pRow},${mc(0)}${r + 1}:${mc(nM - 1)}${r + 1})/SUMPRODUCT(${mc(0)}${pRow}:${mc(nM - 1)}${pRow}*(${mc(0)}${r + 1}:${mc(nM - 1)}${r + 1}<>"")),"")`, '0.00');
-          pqRows[k] = ++r;
-        });
+      /* the washed products of the seam (Schedule Detail, the columns D.PC): the primary product, the secondary product (with a
+         second cut) and the discard; their tons, their share of the as received tons, and the products' qualities by their tons */
+      let pRow = null, p2Row = null, dRow = null; const pqRows = {}, pq2Rows = {};
+      const PS = D.PR && D.PR.seams.get(l);
+      if (PS) {
+        const stream = (name, yLab, tcol, tOf, qcol0, qOf, keys, hasQ, qOut) => {
+          const tR = sumRow(`${sh} ${name} Tons`, 't', byM(rows, q => tOf(q) || 0, q => q.l === l), sumifs(colL(tcol), Ly.name));
+          const pv = valsOf([tR]), av = valsOf([arRow]);
+          set(0, r, '%'); set(1, r, `${sh} ${yLab}`);
+          for (let m = 0; m < nM; m++) set(C0 + m, r, av[m] > 0 ? (pv[m] / av[m]) * 100 : '', `IFERROR(${mc(m)}${tR}/${mc(m)}${arRow}*100,"")`, '0.00');
+          set(TC, r, M.sum(av) > 0 ? (M.sum(pv) / M.sum(av)) * 100 : '', `IFERROR(${colL(TC)}${tR}/${colL(TC)}${arRow}*100,"")`, '0.00');
+          r++;
+          if (qcol0 != null) keys.forEach((k, j) => {
+            if (!hasQ(k)) return;
+            const col = colL(qcol0 + j), tc = colL(tcol), cond = m => `(${rg(SD, 'B', NS)}=${mc(m)}$${MR})*(${rg(SD, 'H', NS)}="${xs(Ly.name)}")${pitMul(SD, NS)}`;
+            const qv = q => { const o = qOf(q); return o && o[k] != null ? o[k] : null; };
+            const num_ = byM(rows, q => (qv(q) != null ? (tOf(q) || 0) * qv(q) : 0), q => q.l === l), den = byM(rows, q => (qv(q) != null ? tOf(q) || 0 : 0), q => q.l === l);
+            set(0, r, QUNIT[k]); set(1, r, `${sh} ${k}_${name.split(' ')[0]}`);
+            for (let m = 0; m < nM; m++) set(C0 + m, r, den[m] > 0 ? num_[m] / den[m] : '', `IFERROR(SUMPRODUCT(${cond(m)}*${rg(SD, tc, NS)}*${rg(SD, col, NS)})/SUMPRODUCT(${cond(m)}*${rg(SD, tc, NS)}*ISNUMBER(${rg(SD, col, NS)})),"")`, '0.00');
+            set(TC, r, M.sum(den) > 0 ? M.sum(num_) / M.sum(den) : '', `IFERROR(SUMPRODUCT(${mc(0)}${tR}:${mc(nM - 1)}${tR},${mc(0)}${r + 1}:${mc(nM - 1)}${r + 1})/SUMPRODUCT(${mc(0)}${tR}:${mc(nM - 1)}${tR}*(${mc(0)}${r + 1}:${mc(nM - 1)}${r + 1}<>"")),"")`, '0.00');
+            qOut[k] = ++r;
+          });
+          return tR;
+        };
+        pRow = stream('Primary Product', 'Primary Yield (%)', D.PC.t, q => q.prod, D.PC.q, q => q.pq, D.PK, k => !!PS.q[k], pqRows);
+        if (PS.y2) p2Row = stream('Secondary Product', 'Secondary Yield (%)', D.PC.t2, q => q.prod2, D.PC.q2, q => q.pq2, D.PK2, k => !!PS.q2[k], pq2Rows);
+        dRow = stream('Discard', 'Discard (%)', D.PC.d, q => q.disc, null, null, [], () => false, {});
       }
-      cRows.push({ l, tRow, qRows, arRow, aRow, aqRows, pRow, pqRows }); arRows.push(arRow);
+      cRows.push({ l, tRow, qRows, arRow, aRow, aqRows, pRow, pqRows, p2Row, pq2Rows, dRow }); arRows.push(arRow);
     }
     named.waste = sumRow('Total Waste', 'm³', valsOf(wRows), sumOf(wRows));
     named.coal = sumRow('Total Coal tons (in situ)', 't', valsOf(cRows.map(x => x.tRow)), sumOf(cRows.map(x => x.tRow)));
     named.ar = sumRow('Total As Received tons', 't', valsOf(arRows), sumOf(arRows));
-    // the washed product of all the seams washed: tons, the yield on their as received tons, the blended product qualities
+    // the washed products of all the seams washed: the primary product, the secondary product and the discard; their tons,
+    // their share of the as received tons of the seams washed, the products' blended qualities by their tons
     { const pr = cRows.filter(x => x.pRow);
-      if (pr.length) {
-        const pRows = pr.map(x => x.pRow), feed = pr.map(x => x.arRow);
-        named.prod = sumRow('Total Product tons', 't', valsOf(pRows), sumOf(pRows));
-        const pv = valsOf([named.prod]), fv = valsOf(feed), fSum = m => feed.map(x => `${mc(m)}${x}`).join('+');
-        set(0, r, '%'); set(1, r, 'Plant Yield (%)');
-        for (let m = 0; m < nM; m++) set(C0 + m, r, fv[m] > 0 ? (pv[m] / fv[m]) * 100 : '', `IFERROR(${mc(m)}${named.prod}/(${fSum(m)})*100,"")`, '0.00');
-        set(TC, r, M.sum(fv) > 0 ? (M.sum(pv) / M.sum(fv)) * 100 : '', `IFERROR(${colL(TC)}${named.prod}/(${feed.map(x => `${colL(TC)}${x}`).join('+')})*100,"")`, '0.00');
-        named.yield = ++r;
-        for (const k of D.PK) {
-          const with_ = pr.filter(x => x.pqRows[k]); if (!with_.length) continue;
-          const at = (c, row) => { const v = S.sh[enc(c, row - 1)]; return v && typeof v.v === 'number' ? v.v : NaN; };
-          const vals = new Float64Array(nM).map((_, m) => { let n = 0, d = 0; for (const x of with_) { const t = at(C0 + m, x.pRow), q = at(C0 + m, x.pqRows[k]); if (q === q && t > 0) { n += t * q; d += t; } } return d > 0 ? n / d : NaN; });
-          const f = c => `IFERROR((${with_.map(x => `${c}${x.pRow}*N(${c}${x.pqRows[k]})`).join('+')})/(${with_.map(x => `${c}${x.pRow}*(N(${c}${x.pqRows[k]})>0)`).join('+')}),"")`;
-          set(0, r, QUNIT[k]); set(1, r, `Product ${k}`);
+      const feed = pr.map(x => x.arRow), fv = valsOf(feed), fSum = m => feed.map(x => `${mc(m)}${x}`).join('+');
+      const at = (c, row) => { const v = S.sh[enc(c, row - 1)]; return v && typeof v.v === 'number' ? v.v : NaN; };
+      const total = (label, yLab, list, tKey, qKey, keys, nm) => {
+        const tRows = list.map(x => x[tKey]);
+        const tR = sumRow(label, 't', valsOf(tRows), sumOf(tRows)), pv = valsOf([tR]);
+        set(0, r, '%'); set(1, r, yLab);
+        for (let m = 0; m < nM; m++) set(C0 + m, r, fv[m] > 0 ? (pv[m] / fv[m]) * 100 : '', `IFERROR(${mc(m)}${tR}/(${fSum(m)})*100,"")`, '0.00');
+        set(TC, r, M.sum(fv) > 0 ? (M.sum(pv) / M.sum(fv)) * 100 : '', `IFERROR(${colL(TC)}${tR}/(${feed.map(x => `${colL(TC)}${x}`).join('+')})*100,"")`, '0.00');
+        const yR = ++r;
+        if (qKey) for (const k of keys) {
+          const with_ = list.filter(x => x[qKey][k]); if (!with_.length) continue;
+          const vals = new Float64Array(nM).map((_, m) => { let n = 0, d = 0; for (const x of with_) { const t = at(C0 + m, x[tKey]), q = at(C0 + m, x[qKey][k]); if (q === q && t > 0) { n += t * q; d += t; } } return d > 0 ? n / d : NaN; });
+          const f = c => `IFERROR((${with_.map(x => `${c}${x[tKey]}*N(${c}${x[qKey][k]})`).join('+')})/(${with_.map(x => `${c}${x[tKey]}*(N(${c}${x[qKey][k]})>0)`).join('+')}),"")`;
+          set(0, r, QUNIT[k]); set(1, r, `${nm} ${k}`);
           for (let m = 0; m < nM; m++) set(C0 + m, r, isFinite(vals[m]) ? vals[m] : '', f(mc(m)), '0.00');
-          let tn = 0, td = 0; for (const x of with_) { const t = at(TC, x.pRow), q = at(TC, x.pqRows[k]); if (q === q && t > 0) { tn += t * q; td += t; } }
+          let tn = 0, td = 0; for (const x of with_) { const t = at(TC, x[tKey]), q = at(TC, x[qKey][k]); if (q === q && t > 0) { tn += t * q; td += t; } }
           set(TC, r, td > 0 ? tn / td : '', f(colL(TC)), '0.00');
-          named['p' + k] = ++r;
+          ++r;
         }
+        return [tR, yR];
+      };
+      if (pr.length) {
+        [named.prod, named.yield] = total('Total Primary Product tons', 'Primary Yield (%)', pr, 'pRow', 'pqRows', D.PK, 'Primary');
+        const p2 = pr.filter(x => x.p2Row);
+        if (p2.length) [named.prod2, named.yield2] = total('Total Secondary Product tons', 'Secondary Yield (%)', p2, 'p2Row', 'pq2Rows', D.PK2, 'Secondary');
+        [named.disc, named.discPct] = total('Total Discard tons', 'Discard (%)', pr, 'dRow', null, [], 'Discard');
       }
     }
     // blended qualities over the seams that have them: on the ADC basis (the seams' ADC qualities by their ADC tons), else raw
@@ -21645,7 +21783,10 @@ const LoM = (() => {
     if (named.qCV) { set(0, 6, `LoM Blended ${qb} CV (MJ/kg)`); set(1, 6, S.sh[enc(TC, named.qCV - 1)].v, `${TCl}${named.qCV}`, '0.00'); }
     if (named.qTS) { set(0, 7, `LoM Blended ${qb} TS (%)`); set(1, 7, S.sh[enc(TC, named.qTS - 1)].v, `${TCl}${named.qTS}`, '0.00'); }
     if (named.qASH) { set(0, 8, `LoM Blended ${qb} ASH (%)`); set(1, 8, S.sh[enc(TC, named.qASH - 1)].v, `${TCl}${named.qASH}`, '0.00'); }
-    if (named.prod) { set(0, 9, 'Total Product (t)'); set(1, 9, S.sh[enc(TC, named.prod - 1)].v, `${TCl}${named.prod}`, '#,##0'); if (named.yield) { set(3, 9, 'Plant Yield (%)'); set(4, 9, S.sh[enc(TC, named.yield - 1)].v, `${TCl}${named.yield}`, '0.00'); } }
+    if (named.prod) { set(0, 9, 'Total Primary Product (t)'); set(1, 9, S.sh[enc(TC, named.prod - 1)].v, `${TCl}${named.prod}`, '#,##0'); if (named.yield) { set(3, 9, 'Primary Yield (%)'); set(4, 9, S.sh[enc(TC, named.yield - 1)].v, `${TCl}${named.yield}`, '0.00'); } }
+    // (the secondary product and the discard: labels in column J, values in L, rows 3-6; drill and blast has G3:H6)
+    if (named.prod2) { set(9, 2, 'Secondary Product (t)'); set(11, 2, S.sh[enc(TC, named.prod2 - 1)].v, `${TCl}${named.prod2}`, '#,##0'); set(9, 3, 'Secondary Yield (%)'); set(11, 3, S.sh[enc(TC, named.yield2 - 1)].v, `${TCl}${named.yield2}`, '0.00'); }
+    if (named.disc) { set(9, 4, 'Discard (t)'); set(11, 4, S.sh[enc(TC, named.disc - 1)].v, `${TCl}${named.disc}`, '#,##0'); set(9, 5, 'Discard (%)'); set(11, 5, S.sh[enc(TC, named.discPct - 1)].v, `${TCl}${named.discPct}`, '0.00'); }
     set(3, 2, 'Method'); set(4, 2, `ISAMIQ schedule: ${T.limit && (T.coal || T.waste) ? 'mined to the monthly targets' : 'mined at the capacity of the teams'}, strip by strip along the mining paths`);
     set(3, 3, 'Teams'); set(4, 3, `${U.fmtNum(TM.count, TM.count % 1 ? 1 : 0)} team${TM.count === 1 ? '' : 's'} × ${U.fmtNum(TM.rate, TM.rate % 1 ? 1 : 0)} bcm an operational hour × ${TM.shifts} shift${TM.shifts === 1 ? '' : 's'} of ${U.fmtNum(TM.shiftHours, TM.shiftHours % 1 ? 1 : 0)} operational hours = ${U.fmtNum(TM.day, 0)} bcm a working day`);
     set(3, 4, 'Pit schedule'); set(4, 4, pitOnly ? pitNm : D.hasPits ? 'All pits' : P.name);
