@@ -1,0 +1,80 @@
+{
+ "doctype": "DocType",
+ "name": "Mining Prospect Scoring Criterion",
+ "module": "Production",
+ "engine": "InnoDB",
+ "field_order": [
+  "criterion_code",
+  "criterion",
+  "weight",
+  "score_5",
+  "score_4",
+  "score_3",
+  "score_2",
+  "score_1",
+  "evaluation_method"
+ ],
+ "fields": [
+  {
+   "fieldname": "criterion_code",
+   "label": "Criterion Code",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "description": "Permanent calculation identifier."
+  },
+  {
+   "fieldname": "criterion",
+   "label": "Criterion",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "weight",
+   "label": "Weight (%)",
+   "fieldtype": "Percent",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "score_5",
+   "label": "5 - Very Favourable",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "score_4",
+   "label": "4 - Favourable",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "score_3",
+   "label": "3 - Moderate",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "score_2",
+   "label": "2 - Poor",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "score_1",
+   "label": "1 - Very Poor",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "evaluation_method",
+   "label": "Evaluation Method",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  }
+ ],
+ "istable": 1,
+ "editable_grid": 1,
+ "permissions": []
+}

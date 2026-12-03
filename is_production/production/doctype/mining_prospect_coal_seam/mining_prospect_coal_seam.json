@@ -1,0 +1,44 @@
+{
+ "doctype": "DocType",
+ "name": "Mining Prospect Coal Seam",
+ "module": "Production",
+ "engine": "InnoDB",
+ "field_order": [
+  "seam_number",
+  "seam_name",
+  "present",
+  "thickness"
+ ],
+ "fields": [
+  {
+   "fieldname": "seam_number",
+   "label": "Seam Number",
+   "fieldtype": "Select",
+   "options": "1\n2\n3\n4\n5\n6",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "seam_name",
+   "label": "Seam Name",
+   "fieldtype": "Data",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "present",
+   "label": "Present?",
+   "fieldtype": "Select",
+   "options": "\nYes\nNo",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "thickness",
+   "label": "Thickness (m)",
+   "fieldtype": "Data",
+   "description": "Enter a numeric value. Leave blank if unknown."
+  }
+ ],
+ "istable": 1,
+ "editable_grid": 1,
+ "permissions": []
+}

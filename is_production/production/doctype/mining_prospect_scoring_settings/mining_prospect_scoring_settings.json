@@ -1,0 +1,142 @@
+{
+ "doctype": "DocType",
+ "name": "Mining Prospect Scoring Settings",
+ "module": "Production",
+ "engine": "InnoDB",
+ "field_order": [
+  "scoring_section",
+  "criteria",
+  "total_weight",
+  "calculation_section",
+  "coal_density",
+  "geological_weight",
+  "legal_weight",
+  "fatal_flaw_section",
+  "fatal_flaws"
+ ],
+ "fields": [
+  {
+   "fieldname": "scoring_section",
+   "label": "Scoring Configuration",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "criteria",
+   "label": "Scoring Criteria",
+   "fieldtype": "Table",
+   "options": "Mining Prospect Scoring Criterion",
+   "reqd": 1
+  },
+  {
+   "fieldname": "total_weight",
+   "label": "Total Weight (%)",
+   "fieldtype": "Percent",
+   "read_only": 1
+  },
+  {
+   "fieldname": "calculation_section",
+   "label": "Calculation Settings",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "coal_density",
+   "label": "Coal Density (t/m3)",
+   "fieldtype": "Float",
+   "default": "1.5",
+   "reqd": 1
+  },
+  {
+   "fieldname": "geological_weight",
+   "label": "Geological Weight (%)",
+   "fieldtype": "Percent",
+   "default": "50",
+   "reqd": 1
+  },
+  {
+   "fieldname": "legal_weight",
+   "label": "Legal Weight (%)",
+   "fieldtype": "Percent",
+   "default": "50",
+   "reqd": 1
+  },
+  {
+   "fieldname": "fatal_flaw_section",
+   "label": "Fatal-Flaw Screening",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "fatal_flaws",
+   "label": "Fatal-Flaw Rules",
+   "fieldtype": "Table",
+   "options": "Mining Prospect Fatal Flaw",
+   "reqd": 1
+  }
+ ],
+ "issingle": 1,
+ "track_changes": 1,
+ "permissions": [
+  {
+   "amend": 0,
+   "cancel": 0,
+   "create": 1,
+   "delete": 0,
+   "email": 0,
+   "export": 0,
+   "if_owner": 0,
+   "impersonate": 0,
+   "import": 0,
+   "mask": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "select": 0,
+   "share": 0,
+   "submit": 0,
+   "write": 1,
+   "role": "System Manager",
+   "permlevel": 0
+  },
+  {
+   "amend": 0,
+   "cancel": 0,
+   "create": 1,
+   "delete": 0,
+   "email": 0,
+   "export": 0,
+   "if_owner": 0,
+   "impersonate": 0,
+   "import": 0,
+   "mask": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "select": 0,
+   "share": 0,
+   "submit": 0,
+   "write": 1,
+   "role": "Production Area Manager",
+   "permlevel": 0
+  },
+  {
+   "amend": 0,
+   "cancel": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 0,
+   "export": 0,
+   "if_owner": 0,
+   "impersonate": 0,
+   "import": 0,
+   "mask": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "select": 0,
+   "share": 0,
+   "submit": 0,
+   "write": 0,
+   "role": "Production Manager",
+   "permlevel": 0
+  }
+ ]
+}
