@@ -6322,3 +6322,495 @@ body .hod-performance-dashboard:not(.hod-export-dashboard) {
 .hod-she-graph-sticker-row > .hod-she-focus-area {
     order: 3;
 }
+
+
+/* MINING PROSPECT DECISION REPORT - EXCEL TABLE */
+
+.mpdm-shell .mpdm-report-table {
+    border-collapse: collapse;
+    border: 1px solid #000000;
+    color: #000000;
+    background: #ffffff;
+}
+
+.mpdm-shell .mpdm-report-table > thead > tr > th,
+.mpdm-shell .mpdm-report-table > tbody > tr > th,
+.mpdm-shell .mpdm-report-table > tbody > tr > td {
+    border: 1px solid #000000;
+    padding: 12px 8px;
+    vertical-align: middle;
+}
+
+.mpdm-shell .mpdm-report-table > thead > tr > th {
+    background: #1F4E78;
+    color: #ffffff;
+    font-weight: 600;
+    text-align: center;
+}
+
+.mpdm-shell .mpdm-report-table > tbody > tr > th,
+.mpdm-shell .mpdm-report-table > tbody > tr > td {
+    background: #F8F8F8;
+    color: #000000;
+    font-weight: 400;
+}
+
+.mpdm-shell .mpdm-report-table > tbody > tr > th,
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(2),
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(3) {
+    background: #E8F1F6;
+    color: #0000FF;
+}
+
+.mpdm-shell .mpdm-report-table .mpdm-report-open {
+    color: #0000FF;
+    font-weight: 400;
+    white-space: normal;
+    text-align: left;
+}
+
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(7),
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(8),
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(9) {
+    background: #ffffff;
+}
+
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(2),
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(3),
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(4),
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(6),
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(7) {
+    text-align: right;
+}
+
+.mpdm-shell .mpdm-report-table > tbody > tr > td:nth-child(9) {
+    min-width: 280px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.mpdm-shell .mpdm-report-table > tbody > tr[hidden] {
+    display: none !important;
+}
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-empty {
+    background: #ffffff;
+}
+
+
+/* MINING PROSPECT - REMAINING EXCEL STYLE TABS */
+
+.mpdm-shell .mpdm-excel-title {
+    background: #17365D;
+    color: #ffffff;
+    padding: 12px;
+    font-weight: 600;
+}
+
+.mpdm-shell :is(
+    .mpdm-scoring-table,
+    .mpdm-fatal-guide-table,
+    .mpdm-evaluation-table,
+    .mpdm-checklist-table
+) {
+    border-collapse: collapse;
+    border: 1px solid #000000;
+    background: #ffffff;
+    color: #000000;
+}
+
+.mpdm-shell :is(
+    .mpdm-scoring-table,
+    .mpdm-fatal-guide-table,
+    .mpdm-evaluation-table,
+    .mpdm-checklist-table
+) :is(th, td) {
+    border: 1px solid #000000;
+    padding: 10px 8px;
+    vertical-align: middle;
+    color: #000000;
+}
+
+.mpdm-shell :is(
+    .mpdm-scoring-table,
+    .mpdm-fatal-guide-table,
+    .mpdm-evaluation-table
+) > thead > tr > th {
+    background: #1F4E78;
+    color: #ffffff;
+    font-weight: 600;
+    text-align: center;
+}
+
+/* Scoring Guide */
+
+.mpdm-shell .mpdm-scoring-table > tbody > tr > td {
+    background: #ffffff;
+    white-space: normal;
+    min-width: 160px;
+}
+
+.mpdm-shell .mpdm-scoring-table > tbody > tr > th {
+    background: #ffffff;
+    min-width: 170px;
+    font-weight: 600;
+}
+
+.mpdm-shell .mpdm-scoring-table > tbody > tr > td:nth-child(2) {
+    background: #E8F1F6;
+    color: #0000FF;
+    min-width: 85px;
+    text-align: center;
+}
+
+.mpdm-shell .mpdm-scoring-table > tfoot > tr > th {
+    background: #1F4E78;
+    color: #ffffff;
+}
+
+.mpdm-shell .mpdm-fatal-guide-table > tbody > tr > :is(th, td) {
+    background: #ffffff;
+    white-space: normal;
+}
+
+/* Prospect Evaluation */
+
+.mpdm-shell .mpdm-evaluation-table > thead > tr > th {
+    min-width: 110px;
+    white-space: normal;
+}
+
+.mpdm-shell .mpdm-evaluation-table > thead > tr > th.mpdm-group-project {
+    background: #1F4E78;
+}
+
+.mpdm-shell .mpdm-evaluation-table > thead > tr > th.mpdm-group-seams {
+    background: #17365D;
+}
+
+.mpdm-shell .mpdm-evaluation-table > thead > tr > th.mpdm-group-geology {
+    background: #5B9BD5;
+}
+
+.mpdm-shell .mpdm-evaluation-table > thead > tr > th.mpdm-group-quality {
+    background: #1F4E78;
+}
+
+.mpdm-shell .mpdm-evaluation-table > thead > tr > th.mpdm-group-economics {
+    background: #70AD47;
+}
+
+.mpdm-shell .mpdm-evaluation-table > thead > tr > th.mpdm-group-fatal {
+    background: #C65911;
+}
+
+.mpdm-shell .mpdm-evaluation-table > thead > tr > th.mpdm-group-decision {
+    background: #8064A2;
+}
+
+.mpdm-shell .mpdm-evaluation-table > tbody > tr > :is(th, td) {
+    background: #E8F1F6;
+    color: #0000FF;
+    font-weight: 400;
+}
+
+.mpdm-shell .mpdm-evaluation-table .mpdm-open-prospect {
+    color: #0000FF;
+    text-align: left;
+    white-space: normal;
+}
+
+.mpdm-shell .mpdm-evaluation-table > tbody > tr > th {
+    min-width: 180px;
+}
+
+.mpdm-shell .mpdm-evaluation-table > tbody > tr > td:is(
+    :nth-child(22),
+    :nth-child(23),
+    :nth-child(24),
+    :nth-child(25),
+    :nth-child(27),
+    :nth-child(32),
+    :nth-child(33),
+    :nth-child(38),
+    :nth-child(39),
+    :nth-child(40)
+) {
+    background: #F8F8F8;
+    color: #000000;
+}
+
+.mpdm-shell .mpdm-evaluation-table > tbody > tr > td:is(
+    :nth-child(37),
+    :nth-child(41)
+) {
+    min-width: 250px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Legal and Regulatory Checklist */
+
+.mpdm-shell .mpdm-checklist-table > thead > tr > th {
+    background: #D9D9D9;
+    font-weight: 600;
+    text-align: center;
+    white-space: normal;
+}
+
+.mpdm-shell .mpdm-checklist-table > thead > tr > th.mpdm-checkbox-heading {
+    background: #DEDCC8;
+    min-width: 100px;
+}
+
+.mpdm-shell .mpdm-checklist-table > tbody > tr > :is(th, td) {
+    background: #ffffff;
+    font-weight: 400;
+}
+
+.mpdm-shell .mpdm-checklist-table > tbody > tr > th {
+    min-width: 180px;
+}
+
+.mpdm-shell .mpdm-checklist-table > tbody > tr > td.mpdm-checkbox-unchecked {
+    background: #DEDCC8;
+    text-align: center;
+}
+
+.mpdm-shell .mpdm-checklist-table > tbody > tr > td.mpdm-checkbox-checked {
+    background: #C6EFCE;
+    text-align: center;
+}
+
+.mpdm-shell .mpdm-checklist-table > tbody > tr > td.mpdm-checkbox-missing {
+    background: #ffffff;
+    text-align: center;
+}
+
+.mpdm-shell .mpdm-checklist-table .mpdm-check-indicator {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: #006100;
+    opacity: 1;
+    vertical-align: middle;
+    pointer-events: none;
+}
+
+.mpdm-shell .mpdm-checklist-table > tbody > tr > td:nth-child(3n+4):not(:nth-last-child(-n+3)) {
+    min-width: 220px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.mpdm-shell :is(
+    .mpdm-evaluation-table,
+    .mpdm-checklist-table
+) > tbody > tr[hidden] {
+    display: none !important;
+}
+
+/* Excel-compatible three-colour palette.
+   0 = red, 50 = yellow, 100 = green. */
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-0 { background: #F8696B; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-1 { background: #F86C6C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-2 { background: #F86E6C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-3 { background: #F8716C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-4 { background: #F9736D; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-5 { background: #F9766E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-6 { background: #F9796E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-7 { background: #F97B6E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-8 { background: #F97E6F; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-9 { background: #F98070; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-10 { background: #F98370; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-11 { background: #FA8670; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-12 { background: #FA8871; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-13 { background: #FA8B72; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-14 { background: #FA8D72; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-15 { background: #FA9072; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-16 { background: #FA9373; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-17 { background: #FA9574; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-18 { background: #FB9874; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-19 { background: #FB9A74; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-20 { background: #FB9D75; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-21 { background: #FBA076; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-22 { background: #FBA276; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-23 { background: #FBA576; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-24 { background: #FBA777; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-25 { background: #FCAA78; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-26 { background: #FCAD78; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-27 { background: #FCAF78; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-28 { background: #FCB279; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-29 { background: #FCB47A; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-30 { background: #FCB77A; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-31 { background: #FCBA7A; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-32 { background: #FCBC7B; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-33 { background: #FDBF7C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-34 { background: #FDC17C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-35 { background: #FDC47C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-36 { background: #FDC77D; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-37 { background: #FDC97E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-38 { background: #FDCC7E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-39 { background: #FDCE7E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-40 { background: #FED17F; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-41 { background: #FED480; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-42 { background: #FED680; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-43 { background: #FED980; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-44 { background: #FEDB81; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-45 { background: #FEDE82; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-46 { background: #FEE182; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-47 { background: #FFE382; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-48 { background: #FFE683; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-49 { background: #FFE884; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-50 { background: #FFEB84; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-51 { background: #FCEA84; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-52 { background: #F9E984; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-53 { background: #F6E883; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-54 { background: #F3E783; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-55 { background: #EFE683; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-56 { background: #ECE683; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-57 { background: #E9E583; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-58 { background: #E6E483; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-59 { background: #E3E382; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-60 { background: #E0E282; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-61 { background: #DDE182; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-62 { background: #DAE082; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-63 { background: #D6DF82; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-64 { background: #D3DE81; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-65 { background: #D0DE81; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-66 { background: #CDDD81; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-67 { background: #CADC81; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-68 { background: #C7DB81; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-69 { background: #C4DA81; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-70 { background: #C1D980; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-71 { background: #BDD880; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-72 { background: #BAD780; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-73 { background: #B7D680; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-74 { background: #B4D580; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-75 { background: #B1D480; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-76 { background: #AED47F; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-77 { background: #ABD37F; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-78 { background: #A8D27F; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-79 { background: #A5D17F; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-80 { background: #A1D07F; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-81 { background: #9ECF7E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-82 { background: #9BCE7E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-83 { background: #98CD7E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-84 { background: #95CC7E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-85 { background: #92CC7E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-86 { background: #8FCB7E; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-87 { background: #8CCA7D; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-88 { background: #88C97D; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-89 { background: #85C87D; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-90 { background: #82C77D; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-91 { background: #7FC67D; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-92 { background: #7CC57C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-93 { background: #79C47C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-94 { background: #76C37C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-95 { background: #73C27C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-96 { background: #6FC27C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-97 { background: #6CC17C; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-98 { background: #69C07B; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-99 { background: #66BF7B; }
+
+.mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-100 { background: #63BE7B; }

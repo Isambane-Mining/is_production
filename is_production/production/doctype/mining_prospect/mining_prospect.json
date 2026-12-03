@@ -1,0 +1,236 @@
+{
+ "doctype": "DocType",
+ "name": "Mining Prospect",
+ "module": "Production",
+ "engine": "InnoDB",
+ "field_order": [
+  "project_section",
+  "prospect_name",
+  "infrastructure_risk",
+  "environmental_risk",
+  "seams_section",
+  "coal_seams",
+  "geology_section",
+  "depth_to_coal",
+  "quality_section",
+  "raw_cv",
+  "ash",
+  "estimated_yield",
+  "coal_quality",
+  "economics_section",
+  "strip_ratio_method",
+  "manual_strip_ratio",
+  "strip_ratio_override_reason",
+  "access_to_reserve",
+  "market",
+  "fatal_section",
+  "fatal_flaw",
+  "fatal_flaw_description",
+  "comments"
+ ],
+ "fields": [
+  {
+   "fieldname": "project_section",
+   "label": "Project & Risk",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "prospect_name",
+   "label": "Prospect / Area",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "infrastructure_risk",
+   "label": "Community / Infrastructure Risk Score",
+   "fieldtype": "Select",
+   "options": "\n1\n2\n3\n4\n5"
+  },
+  {
+   "fieldname": "environmental_risk",
+   "label": "Environmental Risk Score",
+   "fieldtype": "Select",
+   "options": "\n1\n2\n3\n4\n5"
+  },
+  {
+   "fieldname": "seams_section",
+   "label": "Coal Seams",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "coal_seams",
+   "label": "Coal Seams",
+   "fieldtype": "Table",
+   "options": "Mining Prospect Coal Seam"
+  },
+  {
+   "fieldname": "geology_section",
+   "label": "Geological Information",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "depth_to_coal",
+   "label": "Depth to Coal (m)",
+   "fieldtype": "Data",
+   "description": "Enter a numeric value. Leave blank if unknown."
+  },
+  {
+   "fieldname": "quality_section",
+   "label": "Coal Quality",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "raw_cv",
+   "label": "Raw CV (MJ/kg)",
+   "fieldtype": "Data",
+   "description": "Enter a numeric value. Leave blank if unknown."
+  },
+  {
+   "fieldname": "ash",
+   "label": "Ash (%)",
+   "fieldtype": "Data",
+   "description": "Enter a numeric value. Leave blank if unknown."
+  },
+  {
+   "fieldname": "estimated_yield",
+   "label": "Estimated Yield (%)",
+   "fieldtype": "Data",
+   "description": "Enter a numeric value. Leave blank if unknown."
+  },
+  {
+   "fieldname": "coal_quality",
+   "label": "Coal Quality Score",
+   "fieldtype": "Select",
+   "options": "\n1\n2\n3\n4\n5"
+  },
+  {
+   "fieldname": "economics_section",
+   "label": "Economics & Access",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "strip_ratio_method",
+   "label": "Strip Ratio Method",
+   "fieldtype": "Select",
+   "options": "Automatic\nManual",
+   "default": "Automatic",
+   "reqd": 1
+  },
+  {
+   "fieldname": "manual_strip_ratio",
+   "label": "Manual Strip Ratio (bcm/t)",
+   "fieldtype": "Data",
+   "description": "Enter a numeric value. Leave blank if unknown."
+  },
+  {
+   "fieldname": "strip_ratio_override_reason",
+   "label": "Manual Strip Ratio Reason",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "access_to_reserve",
+   "label": "Access to Reserve Score",
+   "fieldtype": "Select",
+   "options": "\n1\n2\n3\n4\n5"
+  },
+  {
+   "fieldname": "market",
+   "label": "Market Score",
+   "fieldtype": "Select",
+   "options": "\n1\n2\n3\n4\n5"
+  },
+  {
+   "fieldname": "fatal_section",
+   "label": "Fatal-Flaw Check",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "fatal_flaw",
+   "label": "Fatal Flaw?",
+   "fieldtype": "Select",
+   "options": "Not Assessed\nNo\nYes",
+   "default": "Not Assessed",
+   "reqd": 1
+  },
+  {
+   "fieldname": "fatal_flaw_description",
+   "label": "Fatal Flaw Description",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "comments",
+   "label": "Comments",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "autoname": "format:MP-{#####}",
+ "title_field": "prospect_name",
+ "track_changes": 1,
+ "permissions": [
+  {
+   "amend": 0,
+   "cancel": 0,
+   "create": 1,
+   "delete": 1,
+   "email": 0,
+   "export": 0,
+   "if_owner": 0,
+   "impersonate": 0,
+   "import": 0,
+   "mask": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "select": 0,
+   "share": 0,
+   "submit": 0,
+   "write": 1,
+   "role": "System Manager",
+   "permlevel": 0
+  },
+  {
+   "amend": 0,
+   "cancel": 0,
+   "create": 1,
+   "delete": 1,
+   "email": 0,
+   "export": 0,
+   "if_owner": 0,
+   "impersonate": 0,
+   "import": 0,
+   "mask": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "select": 0,
+   "share": 0,
+   "submit": 0,
+   "write": 1,
+   "role": "Production Area Manager",
+   "permlevel": 0
+  },
+  {
+   "amend": 0,
+   "cancel": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 0,
+   "export": 0,
+   "if_owner": 0,
+   "impersonate": 0,
+   "import": 0,
+   "mask": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "select": 0,
+   "share": 0,
+   "submit": 0,
+   "write": 0,
+   "role": "Production Manager",
+   "permlevel": 0
+  }
+ ]
+}
