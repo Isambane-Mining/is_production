@@ -21322,10 +21322,134 @@ const Report = (() => {
   }
   /* The workbook as bytes. Sheets with a __freeze {x, y} get their first x columns and y rows frozen, as in the LoM
      workbook (SheetJS does not write frozen panes, so they are put into the sheet's XML afterwards). */
+  /* ---------- table sheets (sheet.__table: the LoM sheets): fonts, fills, borders, a dash for zero, the row outline ----------
+     SheetJS writes the values and their number formats only. Here the workbook's XML gets the rest: styles.xml the fonts,
+     fills, borders and cell formats (each keeping the number format the cell had, with a dash for zero in the table body),
+     the sheet's cells their format (the table's empty cells are added, so the grid and the fills run through), its rows
+     their outline level (a section's rows under its heading, a seam's rows under it: Excel's grouping, the button on the
+     row above as summaryBelow is off) and the heading rows their height. */
+  const TS = { navy: '1F3B57', navy2: '3A5F85', ink: '1F2933', grey: '5B6472', line: 'D3D9E0', mid: '9AA8B7', white: 'FFFFFF',
+    fill: { section: 'D6E0EA', seam: 'E4ECF5', total: 'ECEFF3', totCol: 'F4F6F9', p1: 'E5F3E8', p2: 'FFF4D6', disc: 'F9E6E6', meta: 'EEF2F6', target: 'F6F6F8', head: '1F3B57', headTot: '3A5F85' } };
+  const TFILL = { section: 'section', seam: 'seam', total: 'total', p1: 'p1', p1q: 'p1', p1tot: 'p1', p2: 'p2', p2q: 'p2', p2tot: 'p2', disc: 'disc', discq: 'disc', disctot: 'disc', target: 'target' };
+  // the format of a cell of a table sheet (tb: sheet.__table; row: its body row, or undefined): {font, fill, border, al, zero} or null
+  function tableStyle(tb, row, r, c) {
+    const thin = ['thin', TS.line], box = { l: thin, r: thin, t: thin, b: thin };
+    if (r === tb.title) return c === 0 ? { font: { b: 1, sz: 15, color: TS.navy } } : null;
+    if (r >= tb.meta.r0 && r <= tb.meta.r1) {
+      if (tb.meta.labels.includes(c)) return { font: { b: 1, color: TS.navy }, fill: TS.fill.meta, border: box };
+      if (tb.meta.values.includes(c)) return { font: { color: TS.ink }, border: box, al: { h: 'left' } };
+      return null;
+    }
+    if (c > tb.TC) return null;
+    if (r === tb.monthNo) return c >= tb.C0 && c < tb.TC ? { font: { i: 1, sz: 9, color: TS.grey }, al: { h: 'center' } } : null;
+    if (r === tb.head) return { font: { b: 1, color: TS.white }, fill: c === tb.TC ? TS.fill.headTot : TS.fill.head, border: { l: ['thin', TS.navy2], r: ['thin', TS.navy2], t: ['thin', TS.navy2], b: ['medium', TS.navy] }, al: { h: c < tb.C0 ? 'left' : 'center' } };
+    if (!row) return null;
+    const k = row.kind, tot = c === tb.TC, unit = c === 0, label = c === 1;
+    const st = { font: {}, border: { l: tot ? ['medium', TS.navy2] : tb.yearSet.has(c) ? ['thin', TS.mid] : thin, r: thin, t: thin, b: thin }, al: {}, zero: c >= tb.C0 };
+    st.fill = TFILL[k] ? TS.fill[TFILL[k]] : tot ? TS.fill.totCol : null;
+    if (k === 'section') { st.font = { b: 1, sz: 11, color: TS.navy }; st.border.t = ['medium', TS.navy2]; st.border.b = ['thin', TS.mid]; }
+    if (k === 'seam' || k === 'total' || k === 'bold' || /tot$/.test(k) || tot) st.font.b = 1;
+    if (k === 'seam') st.border.t = ['thin', TS.mid];
+    if (k === 'q' || /q$/.test(k)) st.font.color = TS.grey;
+    if (k === 'target') st.font.i = 1;
+    if (unit) { st.font.color = TS.grey; st.font.sz = 10; st.al.h = 'center'; st.zero = false; }
+    if (label) { st.al.h = 'left'; st.al.indent = k === 'section' || k === 'target' ? 0 : row.level >= 2 ? 2 : 1; st.zero = false; }
+    return st;
+  }
+  function formatTables(cfb, wb) {
+    const T = wb.SheetNames.map((n, i) => ({ i, tb: wb.Sheets[n].__table })).filter(q => q.tb);
+    if (!T.length) return;
+    const find = p => cfb.FullPaths.findIndex(x => x.endsWith(p));
+    const dec = e => new TextDecoder().decode(e.content), put = (e, x) => { e.content = new TextEncoder().encode(x); e.size = e.content.length; };
+    const sk = find('xl/styles.xml'); if (sk < 0) return;
+    const se = cfb.FileIndex[sk]; let sx = dec(se);
+    // what styles.xml has: the cell formats (their number formats), the custom number formats, the counts
+    const xfs = ((/<cellXfs count="\d+">([\s\S]*?)<\/cellXfs>/.exec(sx) || [, ''])[1].match(/<xf [^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g)) || [];
+    const baseFmt = xfs.map(x => +((/numFmtId="(\d+)"/.exec(x) || [, 0])[1]));
+    const fmts = new Map(); for (const x of sx.match(/<numFmt [^>]*\/>/g) || []) fmts.set(+(/numFmtId="(\d+)"/.exec(x) || [, 0])[1], x);
+    const cnt = name => +((new RegExp(`<${name} count="(\\d+)"`).exec(sx) || [, 0])[1]);
+    const n0 = { font: cnt('fonts'), fill: cnt('fills'), border: cnt('borders') };
+    let nextFmt = Math.max(163, ...fmts.keys()) + 1;
+    const add = { fonts: [], fills: [], borders: [], cellXfs: [], numFmts: [] }, ids = { font: new Map(), fill: new Map(), border: new Map(), xf: new Map(), fmt: new Map() };
+    const once = (kind, list, x) => { if (!ids[kind].has(x)) { ids[kind].set(x, n0[kind] + list.length); list.push(x); } return ids[kind].get(x); };
+    const fontOf = f => once('font', add.fonts, `<font>${f.b ? '<b/>' : ''}${f.i ? '<i/>' : ''}<sz val="${f.sz || 11}"/><color rgb="FF${f.color || TS.ink}"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>`);
+    const fillOf = rgb => (rgb ? once('fill', add.fills, `<fill><patternFill patternType="solid"><fgColor rgb="FF${rgb}"/><bgColor indexed="64"/></patternFill></fill>`) : 0);
+    const side = (n, v) => (v ? `<${n} style="${v[0]}"><color rgb="FF${v[1]}"/></${n}>` : `<${n}/>`);
+    const borderOf = b => (b ? once('border', add.borders, `<border>${side('left', b.l)}${side('right', b.r)}${side('top', b.t)}${side('bottom', b.b)}<diagonal/></border>`) : 0);
+    // a number format with a dash for zero (built in: 1 "0", 2 "0.00", 3 "#,##0", 4 "#,##0.00"; custom: a plain number format)
+    const BUILT = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00' };
+    const dashFmt = id => {
+      let fc = BUILT[id];
+      if (!fc) { const x = fmts.get(id); fc = x ? ((/formatCode="([^"]*)"/.exec(x) || [])[1] || '') : ''; }
+      if (!fc || !/^[#,0.]+$/.test(fc)) return id;
+      const code = `${fc};-${fc};"–"`;
+      if (!ids.fmt.has(code)) { ids.fmt.set(code, nextFmt); add.numFmts.push(`<numFmt numFmtId="${nextFmt}" formatCode="${code.replace(/"/g, '&quot;')}"/>`); nextFmt++; }
+      return ids.fmt.get(code);
+    };
+    const xfOf = (base, st) => {
+      const key = base + '|' + JSON.stringify(st);
+      if (!ids.xf.has(key)) {
+        const nf = st.zero ? dashFmt(baseFmt[base] || 0) : baseFmt[base] || 0, al = st.al || {};
+        ids.xf.set(key, xfs.length + add.cellXfs.length);
+        add.cellXfs.push(`<xf numFmtId="${nf}" fontId="${fontOf(st.font || {})}" fillId="${fillOf(st.fill)}" borderId="${borderOf(st.border)}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment${al.h ? ` horizontal="${al.h}"` : ''} vertical="center"${al.indent ? ` indent="${al.indent}"` : ''}/></xf>`);
+      }
+      return ids.xf.get(key);
+    };
+    for (const { i, tb } of T) {
+      const k = find('xl/worksheets/sheet' + (i + 1) + '.xml'); if (k < 0) continue;
+      const e = cfb.FileIndex[k]; let x = dec(e);
+      const m = /<sheetData>([\s\S]*)<\/sheetData>/.exec(x); if (!m) continue;
+      tb.yearSet = new Set(tb.years || []);
+      const byRow = new Map(tb.rows.map(q => [q.r, q])), rowsX = new Map();
+      for (const rm of m[1].matchAll(/<row r="(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+        const cells = new Map();
+        if (rm[3]) for (const cm of rm[3].matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) cells.set(XLSX.utils.decode_col(cm[1]), { attrs: cm[2], body: cm[3] == null ? null : cm[3] });
+        rowsX.set(+rm[1] - 1, { attrs: rm[2], cells });
+      }
+      const last = Math.max(0, ...rowsX.keys(), ...tb.rows.map(q => q.r));
+      let maxLevel = 0; const out = [];
+      for (let r = 0; r <= last; r++) {
+        const R = rowsX.get(r), row = byRow.get(r);
+        const styled = r === tb.title || (r >= tb.meta.r0 && r <= tb.meta.r1) || r === tb.monthNo || r === tb.head || !!row;
+        if (!R && !styled) continue;
+        const cells = R ? R.cells : new Map();
+        if (styled) {
+          const cols = new Set(cells.keys());
+          if (r === tb.head || row) for (let c = 0; c <= tb.TC; c++) cols.add(c);
+          for (const c of cols) {
+            const st = tableStyle(tb, row, r, c); if (!st) continue;
+            const cell = cells.get(c) || { attrs: '', body: null }, base = +((/\ss="(\d+)"/.exec(cell.attrs) || [, 0])[1]), sid = xfOf(base, st);
+            cell.attrs = /\ss="\d+"/.test(cell.attrs) ? cell.attrs.replace(/\ss="\d+"/, ` s="${sid}"`) : cell.attrs + ` s="${sid}"`;
+            cells.set(c, cell);
+          }
+        }
+        let attrs = R ? R.attrs : '';
+        if (row && row.level > 0) { attrs = attrs.replace(/\soutlineLevel="\d+"/, '') + ` outlineLevel="${row.level}"`; maxLevel = Math.max(maxLevel, row.level); }
+        const ht = r === tb.head ? 22 : row && row.kind === 'section' ? 19 : 0;
+        if (ht) attrs = attrs.replace(/\s(ht|customHeight)="[^"]*"/g, '') + ` ht="${ht}" customHeight="1"`;
+        const cx = Array.from(cells.entries()).sort((a, b) => a[0] - b[0]).map(([c, q]) => { const ref = XLSX.utils.encode_col(c) + (r + 1); return q.body == null ? `<c r="${ref}"${q.attrs}/>` : `<c r="${ref}"${q.attrs}>${q.body}</c>`; }).join('');
+        out.push(`<row r="${r + 1}"${attrs}>${cx}</row>`);
+      }
+      const data = `<sheetData>${out.join('')}</sheetData>`;
+      x = x.replace(/<sheetData>[\s\S]*<\/sheetData>/, () => data); // (a function: the formulas hold $)
+      if (maxLevel) {
+        x = x.replace(/<sheetFormatPr[^>]*\/>/, '').replace(/<\/sheetViews>/, () => `</sheetViews><sheetFormatPr defaultRowHeight="16" outlineLevelRow="${maxLevel}"/>`);
+        if (/<sheetPr[^>]*\/>/.test(x)) x = x.replace(/<sheetPr([^>]*)\/>/, (_, a) => `<sheetPr${a}><outlinePr summaryBelow="0"/></sheetPr>`);
+        else if (/<sheetPr[^>]*>/.test(x)) x = x.replace(/(<sheetPr[^>]*>(?:<tabColor[^>]*\/>)?)/, (_, a) => `${a}<outlinePr summaryBelow="0"/>`);
+        else x = x.replace(/(<worksheet[^>]*>)/, (_, a) => `${a}<sheetPr><outlinePr summaryBelow="0"/></sheetPr>`);
+      }
+      put(e, x);
+    }
+    // styles.xml: the new fonts, fills, borders, cell formats and number formats after the ones SheetJS wrote
+    const grow = (name, list) => { if (!list.length) return; sx = sx.replace(new RegExp(`<${name} count="(\\d+)">([\\s\\S]*?)</${name}>`), (_, n, body) => `<${name} count="${+n + list.length}">${body}${list.join('')}</${name}>`); };
+    if (add.numFmts.length) { if (/<numFmts count=/.test(sx)) grow('numFmts', add.numFmts); else sx = sx.replace(/(<styleSheet[^>]*>)/, (_, a) => `${a}<numFmts count="${add.numFmts.length}">${add.numFmts.join('')}</numFmts>`); }
+    grow('fonts', add.fonts); grow('fills', add.fills); grow('borders', add.borders); grow('cellXfs', add.cellXfs);
+    put(se, sx);
+  }
   function toBytes(wb) {
     const u8 = new Uint8Array(XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true }));
-    const fz = wb.SheetNames.map((n, i) => ({ i, z: wb.Sheets[n].__freeze })).filter(q => q.z);
-    if (!fz.length || !XLSX.CFB) return u8;
+    const fz = wb.SheetNames.map((n, i) => ({ i, z: wb.Sheets[n].__freeze })).filter(q => q.z), tables = wb.SheetNames.some(n => wb.Sheets[n].__table);
+    if ((!fz.length && !tables) || !XLSX.CFB) return u8;
     try {
       const cfb = XLSX.CFB.read(u8, { type: 'array' });
       for (const q of fz) {
@@ -21335,6 +21459,7 @@ const Report = (() => {
         const y = x.replace(/<sheetView workbookViewId="0"\/>/, `<sheetView workbookViewId="0"><pane xSplit="${q.z.x}" ySplit="${q.z.y}" topLeftCell="${tl}" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="${tl}" sqref="${tl}"/></sheetView>`);
         if (y !== x) { e.content = new TextEncoder().encode(y); e.size = e.content.length; }
       }
+      if (tables) { try { formatTables(cfb, wb); } catch (e) { console.warn('Table formatting left out:', e); } }
       return new Uint8Array(XLSX.CFB.write(cfb, { type: 'array', fileType: 'zip', compression: true }));
     } catch (e) { return u8; }
   }
@@ -21524,7 +21649,7 @@ const LoM = (() => {
     r = 10;
     for (let m = 0; m < nM; m++) set(C0 + m, r, m + 1);
     r = 11;
-    set(0, r, pitOnly ? `${pitNm} LoM Schedule` : 'LoM Schedule');
+    set(0, r, 'Unit'); set(1, r, pitOnly ? `${pitNm} — item` : 'Item');
     for (let m = 0; m < nM; m++) set(C0 + m, r, M.date(m), null, 'mmm-yy');
     set(TC, r, 'Total');
     const MR = 12; // the row of the month dates, 1-based
@@ -21533,6 +21658,9 @@ const LoM = (() => {
     if (T.coal) { for (let m = 0; m < nM; m++) set(C0 + m, r, Math.round(T.coal[m]), null, '#,##0'); set(TC, r, Math.round(M.sum(T.coal)), `SUM(${mc(0)}${r + 1}:${mc(nM - 1)}${r + 1})`, '#,##0'); }
     named.target = r + 1;
     r = 13;
+    // a section of the table: a heading row (Report.toBytes formats it and groups the rows under it)
+    const sections = new Set(), section = title => { set(1, r, title); sections.add(r); r++; };
+    section('Mining by layer — waste (m³) and coal (t)');
     const sumRow = (label, unit, vals, f, z = '#,##0', totalF) => {
       set(0, r, unit); set(1, r, label);
       for (let m = 0; m < nM; m++) set(C0 + m, r, num(vals[m]), f ? f(m) : null, z);
@@ -21609,6 +21737,7 @@ const LoM = (() => {
       }
       cRows.push({ l, tRow, qRows, arRow, aRow, aqRows, pRow, pqRows, p2Row, pq2Rows, dRow }); arRows.push(arRow);
     }
+    section('Totals');
     named.waste = sumRow('Total Waste', 'm³', valsOf(wRows), sumOf(wRows));
     named.coal = sumRow('Total Coal tons (in situ)', 't', valsOf(cRows.map(x => x.tRow)), sumOf(cRows.map(x => x.tRow)));
     named.ar = sumRow('Total As Received tons', 't', valsOf(arRows), sumOf(arRows));
@@ -21644,6 +21773,7 @@ const LoM = (() => {
       }
     }
     // blended qualities over the seams that have them: on the ADC basis (the seams' ADC qualities by their ADC tons), else raw
+    section('Blended quality and strip ratio');
     const QA = D.QB.on, wR = x => (QA ? x.aRow : x.tRow), qR = x => (QA ? x.aqRows : x.qRows);
     for (const key of ['CV', 'TS', 'ASH', 'IM', 'VM']) {
       const with_ = cRows.filter(x => qR(x)[key]).map(x => ({ tRow: wR(x), qRows: qR(x) }));
@@ -21656,12 +21786,18 @@ const LoM = (() => {
       set(TC, r, td > 0 ? tn / td : '', `IFERROR((${with_.map(x => `${colL(TC)}${x.tRow}*N(${colL(TC)}${x.qRows[key]})`).join('+')})/(${with_.map(x => `${colL(TC)}${x.tRow}*(N(${colL(TC)}${x.qRows[key]})>0)`).join('+')}),"")`, '0.00');
       named['q' + key] = ++r;
     }
+    if (named.qCV) { // (the blended CV in kcal/kg)
+      set(0, r, 'kcal/kg'); set(1, r, 'Kcal (from the blended CV)');
+      for (let m = 0; m < nM; m++) { const c = S.sh[enc(C0 + m, named.qCV - 1)].v; set(C0 + m, r, typeof c === 'number' ? (c / 4.186) * 1000 : '', `IFERROR(${mc(m)}${named.qCV}/4.186*1000,"")`, '#,##0'); }
+      named.kcal = ++r;
+    }
     { const w = valsOf([named.waste]), c = valsOf([named.coal]);
       set(0, r, 'm³/t'); set(1, r, 'Strip Ratio');
       for (let m = 0; m < nM; m++) set(C0 + m, r, c[m] > 0 ? w[m] / c[m] : 0, `IFERROR(${mc(m)}${named.waste}/${mc(m)}${named.coal},0)`, '0.00');
       set(TC, r, M.sum(c) > 0 ? M.sum(w) / M.sum(c) : 0, `IFERROR(${colL(TC)}${named.waste}/${colL(TC)}${named.coal},0)`, '0.00');
       named.ratio = ++r; }
     // the exposed coal balance (block by block: a seam is exposed in a block once every layer above it there is mined out)
+    section('Exposed coal');
     { const ex = byM(expo, q => q.t), mined = valsOf([named.coal]);
       const open = new Float64Array(nM), close = new Float64Array(nM);
       for (let m = 0; m < nM; m++) { open[m] = m ? close[m - 1] : 0; close[m] = Math.max(0, open[m] + ex[m] - mined[m]); }
@@ -21687,6 +21823,7 @@ const LoM = (() => {
        target and extra coal: the coal mined less what went over the target plus what the stockpile made up (its target
        tons × the month's ADC ÷ target tons); otherwise the coal is sold as it is mined. The whole mine only. */
     if (!pitOnly) {
+      section('ROM stockpile');
       const RS = D.res.romStock, adc = D.QB.on, aRows = cRows.map(x => (adc ? x.aRow : x.arRow)).filter(Boolean), added = valsOf(aRows), sold = new Float64Array(nM), k0 = D.M.k0;
       let open0 = 0;
       if (RS && RS.mode === 'all') {
@@ -21720,6 +21857,7 @@ const LoM = (() => {
       named.romOpen = ro; named.romAdd = ra; named.romSold = rs; named.romClose = rc;
     }
     // volume moved and the teams it takes (bcm; a team moves Team Assumptions B9 a working day: its bcm an hour × the hours of a shift × the shifts)
+    section('Volume and teams');
     named.bcm = sumRow('Total Volume (bcm, waste + coal)', 'bcm', byM(rows, q => q.bcm), m => `SUMIFS(${rg(SD, 'W', NS)},${rg(SD, 'B', NS)},${mc(m)}$${MR}${pitCrit(SD, NS)})`);
     const movedParts = [named.bcm];
     if (!pitOnly) {
@@ -21745,7 +21883,7 @@ const LoM = (() => {
       const c = D.DB0, cKind = colL(c), cM = colL(c + 1), cH = colL(c + 2), cK = colL(c + 3), BO = D.BO;
       const dbf = (col, kind, k = 1) => m => `SUMIFS(${rg(SD, col, NS)},${rg(SD, 'B', NS)},${mc(m)}$${MR},${rg(SD, cKind, NS)},"${kind}"${pitCrit(SD, NS)})${k !== 1 ? '/' + 1 / k : ''}`;
       const of = (kind, key, k = 1) => byM(rows, q => (q.db && (q.db.coal ? 'coal' : 'waste') === kind ? q.db[key] * k : 0));
-      r++; set(1, r, 'Drill and Blast'); r++;
+      section('Drill and blast');
       named.dbWm = sumRow('Waste Drill Metres', 'm', of('waste', 'm'), dbf(cM, 'waste'));
       named.dbCm = sumRow('Coal Drill Metres', 'm', of('coal', 'm'), dbf(cM, 'coal'));
       named.dbM = sumRow('Total Drill Metres', 'm', valsOf([named.dbWm, named.dbCm]), sumOf([named.dbWm, named.dbCm]));
@@ -21767,11 +21905,6 @@ const LoM = (() => {
         for (let m = 0; m < nM; m++) set(C0 + m, r, M.work[m] > 0 ? mv[m] / (Dk.rate * Dk.hours * M.work[m]) : 0, `IFERROR(${mc(m)}${row}/(${Dk.rate}*${Dk.hours}*${M.work[m]}),0)`, '0.00');
         r++;
       }
-    }
-    if (named.qCV) {
-      set(0, r, 'kcal/kg'); set(1, r, 'Kcal (from the blended CV)');
-      for (let m = 0; m < nM; m++) { const c = S.sh[enc(C0 + m, named.qCV - 1)].v; set(C0 + m, r, typeof c === 'number' ? (c / 4.186) * 1000 : '', `IFERROR(${mc(m)}${named.qCV}/4.186*1000,"")`, '#,##0'); }
-      named.kcal = ++r;
     }
     // the header block, now that the rows are known
     const TCl = colL(TC);
@@ -21801,6 +21934,28 @@ const LoM = (() => {
       set(6, 5, 'Total Presplit (m²)'); set(7, 5, S.sh[enc(TC, named.dbPs - 1)].v, `${TCl}${named.dbPs}`, '#,##0');
     }
     const sh = S.done([26, 36, ...Array.from({ length: nM }, () => 12), 14], [{ s: { c: 0, r: 0 }, e: { c: 9, r: 0 } }]);
+    /* the table's formatting (Report.toBytes): the kind and outline level of each row of the body — a section heading (level
+       0, the rows under it level 1), a waste layer, a seam with its rows (level 2: its qualities, as received and ADC tons,
+       the primary product, the secondary product, the discard), the totals (the products' yields and qualities level 2) —
+       the month and total columns, the first month of each year, and the header block */
+    { const seamRow = new Set(L.filter(x => x.type === 'coal').map(x => `${x.name} Tons`)), rowsF = [{ r: 12, kind: 'target', level: 0 }];
+      let sect = '', inSeam = false, grp = '';
+      for (let rr = 13; rr < r; rr++) {
+        const lab = String((S.sh[enc(1, rr)] || {}).v || '');
+        let kind = 'row', level = 1;
+        if (sections.has(rr)) { kind = 'section'; level = 0; sect = lab; inSeam = false; grp = ''; }
+        else if (sect.startsWith('Mining') && seamRow.has(lab)) { kind = 'seam'; inSeam = true; }
+        else if (sect.startsWith('Mining') && / Vol$/.test(lab)) { kind = 'waste'; inSeam = false; }
+        else if (inSeam) { level = 2; kind = /Primary Product Tons$/.test(lab) ? 'p1' : /Secondary Product Tons$/.test(lab) ? 'p2' : /Discard Tons$/.test(lab) ? 'disc' : /Primary Yield|_Primary$/.test(lab) ? 'p1q' : /Secondary Yield|_Secondary$/.test(lab) ? 'p2q' : /Discard \(%\)$/.test(lab) ? 'discq' : /_(Raw|ADC)$/.test(lab) ? 'q' : 'seamT'; }
+        else if (sect === 'Totals') {
+          if (/^Total Primary/.test(lab)) { kind = 'p1tot'; grp = 'p1'; } else if (/^Total Secondary/.test(lab)) { kind = 'p2tot'; grp = 'p2'; } else if (/^Total Discard/.test(lab)) { kind = 'disctot'; grp = 'disc'; }
+          else if (/^Total /.test(lab)) { kind = 'total'; grp = ''; } else if (grp) { kind = grp + 'q'; level = 2; }
+        } else if (/^(Total |Closing |Moved by the teams)/.test(lab)) kind = 'bold';
+        rowsF.push({ r: rr, kind, level });
+      }
+      const years = []; for (let m = 1; m < nM; m++) if (M.date(m).getMonth() === 0) years.push(C0 + m);
+      sh.__table = { title: 0, meta: { r0: 2, r1: 9, labels: [0, 3, 6, 9], values: [1, 4, 7, 11] }, monthNo: 10, head: 11, C0, TC, years, rows: rowsF };
+    }
     sh.__freeze = { x: 2, y: 13 };
     return sh;
   }
