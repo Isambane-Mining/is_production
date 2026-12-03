@@ -21458,10 +21458,10 @@ const LoM = (() => {
           aqRows[key] = ++r;
         }
       }
-      // the washed product of the seam: product tons (Schedule Detail AB), its yield on the as received tons, its qualities by product tons
+      // the washed product of the seam: product tons (Schedule Detail AA; Z is the yield, AB on the product qualities), its yield on the as received tons, its qualities by product tons
       let pRow = null; const pqRows = {};
       if (D.PR && D.PR.seams.get(l)) {
-        pRow = sumRow(`${sh} Product Tons`, 't', byM(rows, q => q.prod || 0, q => q.l === l), sumifs('AB', Ly.name));
+        pRow = sumRow(`${sh} Product Tons`, 't', byM(rows, q => q.prod || 0, q => q.l === l), sumifs('AA', Ly.name));
         const pv = valsOf([pRow]), av = valsOf([arRow]);
         set(0, r, '%'); set(1, r, `${sh} Yield (%)`);
         for (let m = 0; m < nM; m++) set(C0 + m, r, av[m] > 0 ? (pv[m] / av[m]) * 100 : '', `IFERROR(${mc(m)}${pRow}/${mc(m)}${arRow}*100,"")`, '0.00');
