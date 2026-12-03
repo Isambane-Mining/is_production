@@ -20755,7 +20755,42 @@ const Report = (() => {
     for (const G of Fin.GROUPS) for (const q of G.fields) { if (q.when && !q.when(o)) continue; const v = o[q.k]; aoa.push([`${G.title}: ${q.label}`, Fin.unitOf(q, cur) || (q.kind === 'chk' ? '' : ''), q.kind === 'chk' ? (v ? 'yes' : 'no') : q.kind === 'sel' ? (q.opts.find(x => x[0] === v) || [, v])[1] : v]); }
     aoa.push(['Product from', '', F.prodFrom === 'wash' ? 'the washability data (Geological Data tab)' : F.prodFrom === 'fixed' ? 'a fixed yield' : 'not washed: sold as mined']);
     const sh = sheet(aoa, [46, 16, 16, ...Array.from({ length: N }, () => 13)]);
-    sh.__freeze = { x: 3, y: 1 };
+    sh.__freeze = { x: 3, y: 2 };
+    /* the table's formatting (Report.toBytes, the 'fin' table): each row's kind, number format and outline level. The
+       subtotals sit below their items, so the items are grouped under them (level 2, the button on the subtotal: revenue,
+       mining costs, processing costs, what comes off the EBITDA before the free cash flow, the profit and loss steps); a
+       section's rows are level 1; the inputs are banded by their group (Economics, Coal sales …). */
+    { const SUB = /^(Revenue|Mining costs|Processing costs)$/, KEY = /^(EBITDA|Free cash flow|Profit \/ \(loss\) before tax|Net profit \/ \(loss\) after tax)$/, CUM = /^(Cumulative |Present value$)/;
+      const ITEM = /^(Exported|Sold at home|Waste drilled and blasted|Coal drilled and blasted)$/, GREY = /^(Royalty rate|Taxable income)/;
+      const fmtOf = unit => (unit === cur ? 'money' : unit === `${cur}/t` ? 'moneyDp' : ['MJ/kg', 'teams', '%', '% a year'].includes(unit) ? 'dp' : 'int');
+      const rowsF = []; let sect = '', grp = false, cat = null, band = 0;
+      aoa.forEach((a, r) => {
+        const lab = String(a[0] == null ? '' : a[0]), unit = String(a[1] == null ? '' : a[1]);
+        if (r === 0) return rowsF.push({ r, kind: 'head', level: 0 });
+        if (r === 1) return rowsF.push({ r, kind: 'phase', level: 0 });
+        if (!a.length) return rowsF.push({ r, kind: 'gap', level: 0 });
+        if (a.length === 1) { sect = lab; grp = false; return rowsF.push({ r, kind: 'section', level: 0 }); }
+        if (r === 2) return rowsF.push({ r, kind: 'days', level: 0, fmt: 'int' });
+        if (/^INPUTS/.test(sect)) { const c = lab.includes(': ') ? lab.split(': ')[0] : ''; const start = c !== cat; if (start && cat !== null) band ^= 1; cat = c; return rowsF.push({ r, kind: 'input', level: 1, band, start, fmt: 'keep' }); }
+        if (/^MEASURES/.test(sect)) return rowsF.push({ r, kind: 'measure', level: 1, fmt: unit === cur ? 'money' : unit === `${cur}/t` ? 'moneyDp' : unit === '% a year' ? 'dp' : 'keep' });
+        if (/^PROFIT AND LOSS/.test(sect)) return rowsF.push({ r, kind: KEY.test(lab) ? 'key' : CUM.test(lab) ? 'cum' : 'row', level: KEY.test(lab) || CUM.test(lab) ? 1 : 2, fmt: fmtOf(unit) });
+        if (/^CASH FLOW/.test(sect)) {
+          let kind = 'row', level = 1;
+          if (/^Revenue, /.test(lab)) level = 2;
+          else if (SUB.test(lab)) { kind = 'sub'; grp = false; }
+          else if (KEY.test(lab)) { kind = 'key'; grp = false; }
+          else if (CUM.test(lab)) kind = 'cum';
+          else if (grp) level = 2;
+          if (GREY.test(lab)) kind = 'grey';
+          rowsF.push({ r, kind, level, fmt: fmtOf(unit) });
+          if (/^(Marketing and commission|Mining costs|EBITDA)$/.test(lab)) grp = true; // (the items of the next subtotal follow)
+          return;
+        }
+        rowsF.push({ r, kind: ITEM.test(lab) ? 'item' : 'row', level: 1, fmt: fmtOf(unit) });
+      });
+      const years = [], phase = {}; for (let t = 0; t < N; t++) { if (t > 0 && /^Jan\//.test(F.label(t))) years.push(3 + t); phase[3 + t] = t < F.np ? 'before' : t < F.np + F.nM ? 'mining' : 'closure'; }
+      sh.__table = { type: 'fin', head: 0, lastCol: 2 + N, years, phase, rows: rowsF, summaryBelow: true };
+    }
     return sh;
   }
   /* The water balance of every month (Hydro): what reaches the open pit and is pumped, the groundwater balance, and the
@@ -21356,6 +21391,31 @@ const Report = (() => {
     if (label) { st.al.h = 'left'; st.al.indent = k === 'section' || k === 'target' ? 0 : row.level >= 2 ? 2 : 1; st.zero = false; }
     return st;
   }
+  /* the format of a cell of the financial model (tb: sheet.__table of type 'fin'; columns: the item, the unit, the total, the
+     months): the header, the phase row tinted by phase, sections, subtotals and key lines, money in red brackets when
+     negative, a dash for zero, the inputs banded by their group */
+  const FINFMT = { int: '#,##0;-#,##0;"–"', dp: '#,##0.00;-#,##0.00;"–"', money: '#,##0;[Red](#,##0);"–"', moneyDp: '#,##0.00;[Red](#,##0.00);"–"' };
+  const PHASE = { before: 'F1F3F6', mining: 'E5F3E8', closure: 'F9E6E6' };
+  function finStyle(tb, row, r, c) {
+    if (!row || c > tb.lastCol || row.kind === 'gap') return null;
+    const thin = ['thin', TS.line], k = row.kind, label = c === 0, unit = c === 1, tot = c === 2, num = c >= 2;
+    if (k === 'head') return { font: { b: 1, color: TS.white }, fill: tot ? TS.fill.headTot : TS.fill.head, border: { l: ['thin', TS.navy2], r: ['thin', TS.navy2], t: ['thin', TS.navy2], b: ['medium', TS.navy] }, al: { h: c < 2 ? 'left' : 'center' } };
+    const st = { font: {}, border: { l: tot ? ['medium', TS.navy2] : c >= 3 && tb.yearSet.has(c) ? ['thin', TS.mid] : thin, r: tot ? ['medium', TS.navy2] : thin, t: thin, b: thin }, al: {} };
+    if (k === 'phase') return Object.assign(st, { font: { i: 1, sz: 9, color: TS.grey }, fill: c >= 3 ? PHASE[tb.phase[c]] : null, al: { h: label ? 'left' : 'center' } });
+    if (k === 'section') { st.font = { b: 1, sz: 11, color: TS.navy }; st.fill = TS.fill.section; st.border.t = ['medium', TS.navy2]; st.border.b = ['thin', TS.mid]; }
+    else if (k === 'sub') { st.font.b = 1; st.fill = TS.fill.total; st.border.t = ['thin', TS.mid]; }
+    else if (k === 'key') { st.font.b = 1; st.fill = TS.fill.seam; st.border.t = ['thin', TS.navy2]; st.border.b = ['thin', TS.navy2]; }
+    else if (k === 'cum') st.font.i = 1;
+    else if (k === 'grey' || k === 'days') st.font.color = TS.grey;
+    else if (k === 'input') { st.fill = row.band ? 'F6F8FA' : null; if (row.start) st.border.t = ['thin', TS.mid]; }
+    if (k === 'measure' && tot) { st.font.b = 1; st.fill = TS.fill.totCol; }
+    if (tot && !st.fill) st.fill = TS.fill.totCol;
+    if (tot && k !== 'input' && k !== 'measure') st.font.b = 1;
+    if (unit) { st.font = Object.assign({}, st.font, { color: TS.grey, sz: 10 }); st.al.h = 'center'; }
+    if (label) { st.al.h = 'left'; st.al.indent = k === 'section' ? 0 : k === 'item' || row.level >= 2 ? 2 : 1; }
+    if (num && row.fmt && row.fmt !== 'keep') st.code = FINFMT[row.fmt];
+    return st;
+  }
   function formatTables(cfb, wb) {
     const T = wb.SheetNames.map((n, i) => ({ i, tb: wb.Sheets[n].__table })).filter(q => q.tb);
     if (!T.length) return;
@@ -21382,14 +21442,17 @@ const Report = (() => {
       let fc = BUILT[id];
       if (!fc) { const x = fmts.get(id); fc = x ? ((/formatCode="([^"]*)"/.exec(x) || [])[1] || '') : ''; }
       if (!fc || !/^[#,0.]+$/.test(fc)) return id;
-      const code = `${fc};-${fc};"–"`;
+      return codeId(`${fc};-${fc};"–"`);
+    };
+    // the id of a number format code (a new custom format the first time)
+    function codeId(code) {
       if (!ids.fmt.has(code)) { ids.fmt.set(code, nextFmt); add.numFmts.push(`<numFmt numFmtId="${nextFmt}" formatCode="${code.replace(/"/g, '&quot;')}"/>`); nextFmt++; }
       return ids.fmt.get(code);
-    };
+    }
     const xfOf = (base, st) => {
       const key = base + '|' + JSON.stringify(st);
       if (!ids.xf.has(key)) {
-        const nf = st.zero ? dashFmt(baseFmt[base] || 0) : baseFmt[base] || 0, al = st.al || {};
+        const nf = st.code ? codeId(st.code) : st.zero ? dashFmt(baseFmt[base] || 0) : baseFmt[base] || 0, al = st.al || {};
         ids.xf.set(key, xfs.length + add.cellXfs.length);
         add.cellXfs.push(`<xf numFmtId="${nf}" fontId="${fontOf(st.font || {})}" fillId="${fillOf(st.fill)}" borderId="${borderOf(st.border)}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment${al.h ? ` horizontal="${al.h}"` : ''} vertical="center"${al.indent ? ` indent="${al.indent}"` : ''}/></xf>`);
       }
@@ -21407,17 +21470,18 @@ const Report = (() => {
         rowsX.set(+rm[1] - 1, { attrs: rm[2], cells });
       }
       const last = Math.max(0, ...rowsX.keys(), ...tb.rows.map(q => q.r));
+      const fin = tb.type === 'fin', styleOf = fin ? finStyle : tableStyle, lastCol = fin ? tb.lastCol : tb.TC;
       let maxLevel = 0; const out = [];
       for (let r = 0; r <= last; r++) {
         const R = rowsX.get(r), row = byRow.get(r);
-        const styled = r === tb.title || (r >= tb.meta.r0 && r <= tb.meta.r1) || r === tb.monthNo || r === tb.head || !!row;
+        const styled = fin ? !!row && row.kind !== 'gap' : r === tb.title || (r >= tb.meta.r0 && r <= tb.meta.r1) || r === tb.monthNo || r === tb.head || !!row;
         if (!R && !styled) continue;
         const cells = R ? R.cells : new Map();
         if (styled) {
           const cols = new Set(cells.keys());
-          if (r === tb.head || row) for (let c = 0; c <= tb.TC; c++) cols.add(c);
+          if (r === tb.head || row) for (let c = 0; c <= lastCol; c++) cols.add(c);
           for (const c of cols) {
-            const st = tableStyle(tb, row, r, c); if (!st) continue;
+            const st = styleOf(tb, row, r, c); if (!st) continue;
             const cell = cells.get(c) || { attrs: '', body: null }, base = +((/\ss="(\d+)"/.exec(cell.attrs) || [, 0])[1]), sid = xfOf(base, st);
             cell.attrs = /\ss="\d+"/.test(cell.attrs) ? cell.attrs.replace(/\ss="\d+"/, ` s="${sid}"`) : cell.attrs + ` s="${sid}"`;
             cells.set(c, cell);
@@ -21434,9 +21498,10 @@ const Report = (() => {
       x = x.replace(/<sheetData>[\s\S]*<\/sheetData>/, () => data); // (a function: the formulas hold $)
       if (maxLevel) {
         x = x.replace(/<sheetFormatPr[^>]*\/>/, '').replace(/<\/sheetViews>/, () => `</sheetViews><sheetFormatPr defaultRowHeight="16" outlineLevelRow="${maxLevel}"/>`);
-        if (/<sheetPr[^>]*\/>/.test(x)) x = x.replace(/<sheetPr([^>]*)\/>/, (_, a) => `<sheetPr${a}><outlinePr summaryBelow="0"/></sheetPr>`);
-        else if (/<sheetPr[^>]*>/.test(x)) x = x.replace(/(<sheetPr[^>]*>(?:<tabColor[^>]*\/>)?)/, (_, a) => `${a}<outlinePr summaryBelow="0"/>`);
-        else x = x.replace(/(<worksheet[^>]*>)/, (_, a) => `${a}<sheetPr><outlinePr summaryBelow="0"/></sheetPr>`);
+        const op = `<outlinePr summaryBelow="${tb.summaryBelow ? 1 : 0}"/>`; // (the group's button: on the row below it, or above it)
+        if (/<sheetPr[^>]*\/>/.test(x)) x = x.replace(/<sheetPr([^>]*)\/>/, (_, a) => `<sheetPr${a}>${op}</sheetPr>`);
+        else if (/<sheetPr[^>]*>/.test(x)) x = x.replace(/(<sheetPr[^>]*>(?:<tabColor[^>]*\/>)?)/, (_, a) => `${a}${op}`);
+        else x = x.replace(/(<worksheet[^>]*>)/, (_, a) => `${a}<sheetPr>${op}</sheetPr>`);
       }
       put(e, x);
     }
