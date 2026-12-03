@@ -179,7 +179,7 @@
    "export": 0,
    "if_owner": 0,
    "impersonate": 0,
-   "import": 0,
+   "import": 1,
    "mask": 0,
    "print": 0,
    "read": 1,
