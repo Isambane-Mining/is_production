@@ -10016,6 +10016,101 @@ const Blast = (() => {
    the capital (before production, sustaining, closure), working capital, the mineral royalty and the company tax.
    Out of it: EBITDA, free cash flow, NPV, IRR, payback, peak funding and unit costs, month by month and year by year.
    All money is in the project's currency (the export price in US$, at the exchange rate). */
+/* ===== CV test (Block Margin Rank tab): selective mining at a CV cutoff, and blending to a target CV (DOM-free) =====
+   The coal of the reserve as parcels — a seam in a block inside the reserve boundary — with its tons and CV as the block
+   margin reads them (the seams' CV columns; ADC tons and CV on the ADC basis), or as the washed primary product (as
+   received × yield, at the product's CV: washability, Geological Data tab).
+   Selective mining at a cutoff: seam by seam (a seam whose CV is below the cutoff is not sold: dug as waste where a seam
+   kept lies below it in the block, left in the ground below the deepest seam kept; a block with no seam kept is not
+   mined), or whole blocks (a block is mined when its blended CV is at least the cutoff). Mining stops at the floor of the
+   deepest seam kept in each block. A parcel without a CV is kept, as the schedule's quality cut-off keeps it.
+   Blending to a target: the coal averages its blended CV; the most coal that averages the target takes every parcel at or
+   above it, then the lower ones from the highest down (the last in part) while the average stays at the target.
+   P.cvTest = {cut, target, mode ('seam' | 'block'), basis ('mined' | 'product')} */
+const CvTest = (() => {
+  function settings(P) {
+    const o = Object.assign({}, P.cvTest || {});
+    return { mode: o.mode === 'block' ? 'block' : 'seam', basis: o.basis === 'product' ? 'product' : 'mined', cut: +o.cut > 0 ? +o.cut : null, target: +o.target > 0 ? +o.target : null };
+  }
+  // the parcels: {blocks: [{b, id, layers (the block margin's byLayer: v, t, coal), ps: [{b, l, t, cv}]}], product}
+  function parcels(P, ws, R, basis) {
+    const PR = basis === 'product' && typeof Wash !== 'undefined' ? Wash.product(P) : null, ck = PR ? PR.keys.find(k => /^cv/i.test(k)) : null, blocks = [];
+    for (const r of R.rows) {
+      if (!r.inside) continue;
+      const ps = [];
+      R.seams.forEach((sm, i) => {
+        const q = r.bySeam[i]; if (!q || !(q.t > 0)) return;
+        let t = q.w, cv = q.cv == null ? NaN : q.cv;
+        if (PR) { const S = PR.seams.get(sm.l), ar = q.t * Model.arFactor(P, P.layers[sm.l]); if (S) { t = ar * S.y[r.b]; cv = ck && S.q[ck] ? S.q[ck][r.b] : NaN; } else t = ar; }
+        if (t > 0) ps.push({ b: r.b, l: sm.l, t, cv });
+      });
+      if (ps.length) blocks.push({ b: r.b, id: r.id, layers: r.byLayer, ps });
+    }
+    return { blocks, product: !!PR };
+  }
+  const blockCV = B => { let n = 0, d = 0; for (const p of B.ps) if (p.cv === p.cv) { n += p.t * p.cv; d += p.t; } return d > 0 ? n / d : NaN; };
+  // the totals when the blocks keepBlock(B) are mined and the parcels keep(p) of them are sold
+  function scenario(PC, keepBlock, keep) {
+    let blocks = 0, coal = 0, cvN = 0, cvD = 0, waste = 0, wasted = 0, left = 0;
+    for (const B of PC.blocks) {
+      const kept = keepBlock(B) ? B.ps.filter(keep) : [];
+      if (!kept.length) { for (const p of B.ps) left += p.t; continue; }
+      blocks++;
+      const keptL = new Set(kept.map(p => p.l)), Ld = Math.max(...keptL);
+      for (let l = 0; l <= Ld; l++) { const q = B.layers[l]; if (q && q.v > 0 && !(q.coal && keptL.has(l))) waste += q.v; }
+      for (const p of B.ps) { if (keptL.has(p.l)) { coal += p.t; if (p.cv === p.cv) { cvN += p.t * p.cv; cvD += p.t; } } else if (p.l < Ld) wasted += p.t; else left += p.t; }
+    }
+    return { blocks, coal, cv: cvD > 0 ? cvN / cvD : NaN, waste, sr: coal > 0 ? waste / coal : NaN, wasted, left };
+  }
+  // selective mining at a cutoff (−Infinity: every seam of every block), seam by seam or whole blocks
+  function at(PC, mode, cut) {
+    const ok = v => !(v === v) || v >= cut - 1e-9;
+    return mode === 'block' ? scenario(PC, B => ok(blockCV(B)), () => true) : scenario(PC, () => true, p => ok(p.cv));
+  }
+  // the CVs the cutoffs run over: the parcels' (seam by seam) or the blocks' (whole blocks)
+  const cvsOf = (PC, mode) => (mode === 'block' ? PC.blocks.map(blockCV) : PC.blocks.flatMap(B => B.ps.map(p => p.cv))).filter(v => v === v).sort((a, b) => a - b);
+  // cutoffs across the range, a round step (at most about ten), with the one asked for
+  function cutoffs(lo, hi, extra) {
+    const step = [0.25, 0.5, 1, 2, 5].find(st => (hi - lo) / st <= 10) || 5, out = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 100) / 100);
+    if (extra != null && !out.some(v => Math.abs(v - extra) < 1e-9)) out.push(extra);
+    return out.sort((a, b) => a - b);
+  }
+  // blending all the coal (the parcels with a CV) to a target CV
+  function blend(PC, target) {
+    const ps = PC.blocks.flatMap(B => B.ps).filter(p => p.cv === p.cv && p.t > 0).sort((a, b) => b.cv - a.cv), noCV = PC.blocks.reduce((a, B) => a + B.ps.filter(p => !(p.cv === p.cv)).reduce((x, p) => x + p.t, 0), 0);
+    let T = 0, N = 0; for (const p of ps) { T += p.t; N += p.t * p.cv; }
+    if (!(T > 0)) return null;
+    const avg = N / T;
+    if (avg >= target - 1e-9) return { avg, total: T, met: true, tons: T, cv: avg, low: ps[ps.length - 1].cv, rest: 0, noCV };
+    let W = 0, S = 0, low = NaN;
+    for (const p of ps) {
+      if ((S + p.t * p.cv) / (W + p.t) >= target - 1e-9) { W += p.t; S += p.t * p.cv; low = p.cv; continue; }
+      if (p.cv < target && S - target * W > 1e-9) { const f = (S - target * W) / (p.t * (target - p.cv)); if (f > 0) { W += f * p.t; S += f * p.t * p.cv; low = p.cv; } }
+      break;
+    }
+    return { avg, total: T, met: false, tons: W, cv: W > 0 ? S / W : NaN, low, rest: T - W, restCv: T - W > 0 ? (N - S) / (T - W) : NaN, top: ps[0].cv, noCV };
+  }
+  // the schedule month by month: [{m, date, label, t, cv}] (the washed primary product, or the coal mined on the margin's basis)
+  function months(P, ws, res, basis) {
+    const mo = Monthly.build(P, ws, res);
+    let t = null, cv = null;
+    if (basis === 'product' && mo.prod) { const ck = mo.prod.keys.find(k => /^cv/i.test(k)); if (ck) { t = mo.prod.T; cv = mo.prod.q[ck]; } }
+    if (!cv) {
+      const R = Margin.compute(P, ws), by = new Map(R.seams.map(sm => [sm.l, sm])), QB = Tons.basis(P), n = new Float64Array(mo.nM), d = new Float64Array(mo.nM), tt = new Float64Array(mo.nM);
+      for (const r of res.records) {
+        const A = res.acts[r.a], sm = by.get(A.layer); if (!sm || !(r.t > 0)) continue;
+        const w = r.t * QB.factor(r.b, A.layer), m = mo.mOf[r.d]; tt[m] += w;
+        if (!sm.cvCol) continue; const v = sm.cv[r.b] === sm.cv[r.b] ? sm.cv[r.b] : sm.cvAvg; if (!(v === v)) continue;
+        n[m] += QB.q(A.layer, 'cv', v) * w; d[m] += w;
+      }
+      t = tt; cv = Float64Array.from(n, (x, m) => (d[m] > 0 ? x / d[m] : NaN));
+    }
+    return Array.from({ length: mo.nM }, (_, m) => ({ m, date: mo.date(m), label: mo.label(m), t: t[m], cv: cv[m] }));
+  }
+  return { settings, parcels, blockCV, at, cvsOf, cutoffs, blend, months };
+})();
+
 const Fin = (() => {
   const f = (k, label, unit, def, o = {}) => Object.assign({ k, label, unit, def }, o);
   /* The inputs, group by group: {k, label, unit, def, step, kind ('num' | 'sel' | 'chk'), opts, when (shown when), keep (a
@@ -17094,6 +17189,7 @@ const Tabs = (() => {
     if (part === 'rank') {
       if (!R.ready) body.append(sec('Margin rank', null, msg('warn', R.fin ? 'Enter the coal price in the Finance tab (Coal sales) to work out the margin of every block.' : 'Type the coal price (and the costs) above to work out the margin of every block.')));
       else marginRank(body, R, cur, kp);
+      cvTestSection(body, R, kp);
       reserveSummarySec(body, R, kp);
       reserveBoundary(body, R, cur, kp);
     }
@@ -17416,6 +17512,69 @@ const Tabs = (() => {
       hint(`Waste layers in bcm, seams counted as coal in tons (${Margin.tonsWord(R.M)}): from the 3D model (the surfaces), not the attribute file, as the schedule mines each block (the seam cut-off, depth limits and keep-out zones taken off); tons are bcm × the density of the layer (the RD column where one is set). A seam counted as waste shows its bcm and is part of the waste. The blended CV, ASH and TS are those of the block's seams counted as coal (attribute file), weighted by their tons. ${R.ready ? 'The blocks are in the order of the margin rank; ' : ''}the foot row adds up all the blocks (the qualities weighted by tons); greyed rows lie outside the reserve boundary.`)));
   }
   // the blocks ranked by margin, with the scale and the colouring
+  /* ---------- CV test (Block Margin Rank tab): selective mining at a CV cutoff, blending to a target CV (CvTest) ---------- */
+  function cvTestSection(body, R, kp) {
+    const V = App.rv(), P = V.P, ws = V.ws, title = 'CV test: selective mining and blending';
+    if (!R || !R.seams.length || !ws) return;
+    const o = CvTest.settings(App.P), hasProd = !!(typeof Wash !== 'undefined' && Wash.product(P)), basis = o.basis === 'product' && hasProd ? 'product' : 'mined';
+    const PC = CvTest.parcels(P, ws, R, basis), cvs = CvTest.cvsOf(PC, o.mode);
+    if (!cvs.length) { body.append(sec(title, null, msg('warn', 'No coal in the reserve has a CV: choose the CV column of each seam in the block margin above.'))); return; }
+    const f1 = v => (v === v ? U.fmtNum(v, 2) : '–'), t0 = v => U.fmtBig(v, 't'), b0 = v => U.fmtBig(v, 'bcm'), pc = (a, b) => (b > 0 ? U.fmtNum((a / b) * 100, 0) + '%' : '–');
+    const base = CvTest.at(PC, o.mode, -Infinity), med = cvs[cvs.length >> 1];
+    const cut = o.cut != null ? o.cut : Math.round(med * 10) / 10, target = o.target != null ? o.target : Math.round(base.cv * 10) / 10;
+    const save = patch => { App.P.cvTest = Object.assign({}, App.P.cvTest || {}, patch); App.changed('view'); UI.renderTab(); }; // (kept with the project)
+    const ci = num(cut, v => { if (v > 0) save({ cut: v }); }, { min: 0, step: 0.1 }); ci.setAttribute('aria-label', 'CV cutoff for selective mining'); ci.disabled = !edit();
+    const ti = num(target, v => { if (v > 0) save({ target: v }); }, { min: 0, step: 0.1 }); ti.setAttribute('aria-label', 'Target CV for blending'); ti.disabled = !edit();
+    const ms = sel([['seam', 'Seam by seam (a seam below the cutoff is not sold)'], ['block', 'Whole blocks (a block below the cutoff is not mined)']], o.mode, v => save({ mode: v })); ms.setAttribute('aria-label', 'Selective mining by'); ms.disabled = !edit();
+    const bs = hasProd ? sel([['mined', `The coal mined (${R.qBasis} CV)`], ['product', 'The washed primary product (its CV)']], basis, v => save({ basis: v })) : null;
+    if (bs) { bs.setAttribute('aria-label', 'CV of'); bs.disabled = !edit(); }
+    const S = CvTest.at(PC, o.mode, cut), parts = [];
+    parts.push(h('div', { class: 'grid2' }, fld('CV cutoff (MJ/kg)', ci), fld('Target CV for blending (MJ/kg)', ti)), h('div', { class: 'grid2' }, fld('Selective mining by', ms), bs ? fld('CV of', bs) : h('span')));
+    // ---- selective mining at the cutoff, against mining every seam
+    const unit = basis === 'product' ? 't of product' : R.qBasis === 'ADC' ? 'ADC t' : 't';
+    parts.push(h('div', { class: 'kpis' },
+      kp(`Coal at a CV of ${f1(cut)} or more`, `${t0(S.coal)} · ${pc(S.coal, base.coal)}`), kp('Its CV', `${f1(S.cv)} MJ/kg (all: ${f1(base.cv)})`),
+      kp('Waste', `${b0(S.waste)} (all: ${b0(base.waste)})`), kp('Strip ratio', `${f1(S.sr)} bcm/t (all: ${f1(base.sr)})`),
+      kp('Blocks mined', `${S.blocks} of ${base.blocks}`), kp(o.mode === 'block' ? 'Coal left in the blocks not mined' : 'Coal not sold', o.mode === 'block' ? t0(S.left) : `${t0(S.wasted)} dug as waste · ${t0(S.left)} left`)));
+    // ---- the cutoffs across the range (grade and tonnage)
+    { const lst = CvTest.cutoffs(cvs[0], cvs[cvs.length - 1], cut), rows = [{ c: null, r: base }].concat(lst.map(c => ({ c, r: CvTest.at(PC, o.mode, c) })));
+      parts.push(h('div', { class: 'tbl-wrap', style: { maxHeight: '320px', overflowY: 'auto' } }, h('table', { class: 'tbl', 'aria-label': 'Selective mining at CV cutoffs' },
+        h('thead', null, h('tr', null, h('th', null, 'CV cutoff'), h('th', { class: 'r' }, 'Blocks'), h('th', { class: 'r' }, `Coal (${unit})`), h('th', { class: 'r' }, 'Of all'), h('th', { class: 'r' }, 'CV (MJ/kg)'), h('th', { class: 'r' }, 'Waste (bcm)'), h('th', { class: 'r' }, 'Strip ratio'))),
+        h('tbody', null, rows.map(({ c, r }) => h('tr', { class: c != null && Math.abs(c - cut) < 1e-9 ? 'on' : '' }, h('td', null, c == null ? 'None (every seam)' : `${f1(c)} MJ/kg`), h('td', { class: 'r num' }, String(r.blocks)), h('td', { class: 'r num' }, U.fmtBig(r.coal)), h('td', { class: 'r num' }, pc(r.coal, base.coal)), h('td', { class: 'r num' }, f1(r.cv)), h('td', { class: 'r num' }, U.fmtBig(r.waste)), h('td', { class: 'r num' }, f1(r.sr)))))))); }
+    // ---- blending to the target
+    { const B = CvTest.blend(PC, target);
+      if (B) parts.push(msg(B.met ? 'info' : B.tons > 0 ? 'warn' : 'error', (B.met ? `Blended, all the coal (${t0(B.total)}) averages ${f1(B.avg)} MJ/kg: at or above the target of ${f1(target)} MJ/kg, so the target can be met over the reserve${B.low < target ? `, blending its coal from ${f1(B.low)} MJ/kg up` : ''}.`
+        : B.tons > 0 ? `Blended, all the coal (${t0(B.total)}) averages ${f1(B.avg)} MJ/kg, below the target of ${f1(target)} MJ/kg. The most coal that averages the target is ${t0(B.tons)} (${pc(B.tons, B.total)}): every parcel down to ${f1(B.low)} MJ/kg; the other ${t0(B.rest)} average ${f1(B.restCv)} MJ/kg and would go to a lower-grade market or the discard.`
+        : `No coal reaches the target of ${f1(target)} MJ/kg: the best parcel is ${f1(B.top)} MJ/kg.`) + (B.noCV > 0 ? ` (${t0(B.noCV)} without a CV left out.)` : '')));
+      if (S.coal > 0 && S.cv === S.cv) parts.push(h('div', { class: 'dt', style: { whiteSpace: 'normal' } }, `With selective mining at ${f1(cut)} MJ/kg, the coal sold averages ${f1(S.cv)} MJ/kg: ${S.cv >= target ? 'at or above' : 'below'} the target.`)); }
+    // ---- the schedule month by month: how often the coal mined meets the target
+    if (App.res && !App.stale) {
+      const ms_ = CvTest.months(App.P, App.ws, App.res, basis).filter(q => q.t > 0 && q.cv === q.cv);
+      if (ms_.length) {
+        const below = ms_.filter(q => q.cv < target), worst = ms_.reduce((a, q) => (q.cv < a.cv ? q : a)), tt = ms_.reduce((a, q) => a + q.t, 0), avg = ms_.reduce((a, q) => a + q.t * q.cv, 0) / tt;
+        const years = new Map(); for (const q of ms_) { const y = q.date.getFullYear(); const Y = years.get(y) || { y, t: 0, n: 0, m: 0, below: 0 }; Y.t += q.t; Y.n += q.t * q.cv; Y.m++; if (q.cv < target) Y.below++; years.set(y, Y); }
+        parts.push(msg(below.length ? 'warn' : 'info', `The last run, month by month: the ${basis === 'product' ? 'washed product' : 'coal mined'} averages ${f1(target)} MJ/kg or more in ${ms_.length - below.length} of ${ms_.length} months${below.length ? ` (the lowest: ${worst.label}, ${f1(worst.cv)} MJ/kg)` : ''}; over the life it averages ${f1(avg)} MJ/kg, so ${avg >= target ? 'blending on a ROM stockpile over time can meet the target' : 'even blending over the whole life misses the target'}.`));
+        parts.push(h('div', { class: 'tbl-wrap', style: { maxHeight: '260px', overflowY: 'auto' } }, h('table', { class: 'tbl', 'aria-label': 'CV of the coal by year' },
+          h('thead', null, h('tr', null, h('th', null, 'Year'), h('th', { class: 'r' }, `Coal (${unit})`), h('th', { class: 'r' }, 'CV (MJ/kg)'), h('th', { class: 'r' }, 'Months below the target'))),
+          h('tbody', null, Array.from(years.values()).map(Y => h('tr', null, h('td', null, String(Y.y)), h('td', { class: 'r num' }, U.fmtBig(Y.t)), h('td', { class: 'r num', style: Y.n / Y.t < target ? { color: 'var(--bad, #c0392b)' } : null }, f1(Y.n / Y.t)), h('td', { class: 'r num' }, `${Y.below} of ${Y.m}`)))))));
+      }
+    } else parts.push(h('div', { class: 'dt', style: { whiteSpace: 'normal' } }, 'Run the schedule to see month by month how often the coal mined meets the target.'));
+    // ---- colour the blocks by the cutoff; use it in the schedule (each seam's quality cut-off)
+    const btns = [];
+    if (basis === 'mined') btns.push(btn('Colour the blocks by this cutoff', () => { App.P.view = App.P.view || {}; App.P.view.qcut = { src: 'cv', cut, dir: 'ge' }; App.colorBy = 'qcut'; App.changed('view'); UI.renderColorBy(); App.refreshTint(); }, 'sm', 'The blended CV of each block: green at or above the cutoff, red below'));
+    const QB = Tons.basis(P), coalL = P.layers.filter((L, l) => R.seams.some(sm => sm.l === l));
+    if (basis === 'mined' && o.mode === 'seam' && edit()) btns.push(btn('Use the cutoff in the schedule (each seam)', async () => {
+      // (the schedule's cut-off reads the seam's CV column as it is: on the ADC basis the cutoff is turned back into that CV)
+      const raw = L => { const l = P.layers.indexOf(L), f = QB.f(l); return QB.on ? Math.round((cut * (1 + f) - f * QB.cont.cv) * 100) / 100 : cut; };
+      if (!(await UI.confirmBox('Use the CV cutoff in the schedule', `Set the quality cut-off “CV at least” of ${coalL.map(L => `${L.name} to ${U.fmtNum(raw(L), 2)} MJ/kg`).join(', ')}? A seam below it in a block is then taken as waste there, in the schedule, the reports and the block margin. Run the schedule again afterwards.`, 'Use it'))) return;
+      for (const L of coalL) L.qcut = Object.assign({}, L.qcut || {}, { cv: raw(L) });
+      App.changed('cutoff'); UI.renderTab(); UI.toast('The CV cut-off is set on every seam (Quality cut-offs, above). Run the schedule again.', 6000);
+    }, 'sm primary', 'Sets each seam’s quality cut-off “CV at least” (above), so the schedule mines seam by seam'));
+    if (coalL.some(L => L.qcut && L.qcut.cv != null) && edit()) btns.push(btn('Clear the CV cut-offs', () => { for (const L of coalL) if (L.qcut) { delete L.qcut.cv; if (!Object.keys(L.qcut).length) delete L.qcut; } App.changed('cutoff'); UI.renderTab(); }, 'sm ghost'));
+    if (btns.length) parts.push(h('div', { class: 'row' }, ...btns));
+    parts.push(hint(`A test on the reserve (the blocks inside the reserve boundary) that changes nothing. Its coal is taken seam by seam in each block, at the CV the block margin reads (${R.qBasis === 'ADC' ? 'the ADC CV of the seams, by their ADC tons' : 'the seams’ CV columns, by their tons'})${hasProd ? ', or the washed primary product’s CV and tons (washability, Geological Data tab)' : ''}. Seam by seam, a seam below the cutoff is not sold: it is dug as waste where a seam kept lies below it, and left in the ground below the deepest seam kept, where mining stops; a block with no seam kept is not mined. Whole blocks: a block is mined when its blended CV is at least the cutoff. A seam without a CV is kept. Blending: the most coal that averages the target takes every parcel at or above it and the lower ones from the highest down while the average stays at the target. “Use the cutoff in the schedule” sets each seam’s quality cut-off (above), so the schedule mines seam by seam; whole blocks are left out with the reserve boundary (below).`));
+    body.append(sec(title, h('span', { class: 'chip' }, `${f1(cut)} MJ/kg · target ${f1(target)}`), ...parts));
+  }
   function marginRank(body, R, cur, kp) {
     const S = R.stats, m0 = v => `${cur} ${U.fmtNum(v, Math.abs(v) < 100 ? 1 : 0)}`, mt = v => m0(v) + '/t';
     const G = Margin.gradient(S.lo, S.hi);
