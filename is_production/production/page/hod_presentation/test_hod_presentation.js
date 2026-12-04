@@ -194,10 +194,17 @@ test('export includes only the unchanged dashboard for each selected site', asyn
     assert.equal(removed,2);
 });
 
-test('Safety slide is exported first when selected', async () => {
+test('Export includes only the selected presentation type', async () => {
     const sites = ['Uitgevallen', 'Klipfontein'];
 
-    for (const includeSafety of [false, true]) {
+    for (const presentationType of [
+        'Production',
+        'Engineering',
+        'Production and Engineering',
+        'Safety',
+        'Mining Prospect'
+    ]) {
+        const includeSafety = presentationType === 'Safety';
         const context = load();
 
         const makeClone = kind => ({
@@ -301,9 +308,11 @@ test('Safety slide is exported first when selected', async () => {
                 }
             },
             get_filter_value: name => (
-                name === 'include_safety'
-                    ? includeSafety ? 'Include Safety' : 'Exclude Safety'
-                    : ''
+                name === 'presentation_type'
+                    ? presentationType
+                    : name === 'site'
+                        ? sites
+                        : ''
             )
         };
 
@@ -314,17 +323,26 @@ test('Safety slide is exported first when selected', async () => {
 
         assert.equal(error, undefined);
 
-        const expectedTitles = [
-            ...(includeSafety ? ['Isambane SHE Performance'] : []),
-            'Uitgevallen · Production Performance',
-            'Klipfontein · Production Performance'
-        ];
+        if (presentationType === 'Mining Prospect') {
+            assert.equal(exported, undefined);
+            assert.equal(removed, 0);
+            continue;
+        }
 
-        const expectedImages = [
-            ...(includeSafety ? ['safety'] : []),
-            'dashboard-Uitgevallen',
-            'dashboard-Klipfontein'
-        ];
+        const performanceTitle =
+            presentationType === 'Engineering'
+                ? 'Engineering Performance'
+                : 'Production Performance';
+
+        const expectedTitles = includeSafety
+            ? ['Isambane SHE Performance']
+            : sites.map(site =>
+                `${site} · ${performanceTitle}`
+            );
+
+        const expectedImages = includeSafety
+            ? ['safety']
+            : sites.map(site => `dashboard-${site}`);
 
         assert.deepEqual(
             exported.map(slide => slide.title),
@@ -344,7 +362,7 @@ test('Safety slide is exported first when selected', async () => {
 
         assert.equal(
             removed,
-            includeSafety ? 3 : 2
+            includeSafety ? 1 : 2
         );
     }
 });
