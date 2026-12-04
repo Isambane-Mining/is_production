@@ -367,6 +367,11 @@ canvas.chart { width: 100%; display: block; }
 .legend3d .t button { border: 0; background: none; color: var(--view-muted); cursor: pointer; font: inherit; padding: 0; }
 .legend3d .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; }
 .legend3d .cols.one { grid-template-columns: 1fr; }
+.legend3d .qcut { display: grid; gap: 4px; margin-top: 4px; }
+.legend3d .qcut select, .legend3d .qcut input { font: inherit; font-size: 11px; background: rgba(255, 255, 255, .08); color: var(--view-ink); border: 1px solid rgba(255, 255, 255, .24); border-radius: 4px; padding: 2px 4px; min-width: 0; width: 100%; box-sizing: border-box; }
+.legend3d .qcut option, .legend3d .qcut optgroup { color: #111; background: #fff; }
+.legend3d .qcut .qr { display: grid; grid-template-columns: 1fr 88px; gap: 4px; }
+.legend3d.min .qcut { display: none; }
 .legend3d.min .cols, .legend3d.min .ramp, .legend3d.min .rl { display: none; }
 .legend3d .li { display: flex; align-items: center; gap: 7px; }
 .legend3d .ramp { height: 8px; border-radius: 2px; width: 160px; }
@@ -13119,6 +13124,8 @@ const UI = (() => {
       if (P && App.ws && P.layers.some(L => L.type === 'coal')) opts.push([Q.k, `Blended ${Q.name} (${Tons.basis(P).label})`]);
       else if (App.colorBy === Q.k) App.colorBy = 'status';
     }
+    if (P && App.ws && App.qcutSources().length) opts.push(['qcut', 'Quality cutoff (pass / fail)']);
+    else if (App.colorBy === 'qcut') App.colorBy = 'status';
     if (App.res) opts.push(['inventory', 'Exposed coal']);
     else if (App.colorBy === 'inventory') App.colorBy = 'status';
     if (App.res && App.res.rehab && App.res.rehab.on) opts.push(['rehab', 'Backfill & topsoil']);
@@ -13436,6 +13443,20 @@ const UI = (() => {
       el.append(h('div', { class: 'cols', style: { marginTop: '4px' } }, h('div', { class: 't', style: { gridColumn: '1 / -1' } }, 'Being mined'), App.res.acts.map(A => h('div', { class: 'li' }, h('span', { class: 'sw', style: { background: A.color } }), A.name.replace(/ \(dozer rollover\)/, ' (dozer)')))));
     } else if (lg && lg.type === 'list') {
       el.append(h('div', { class: 'cols', style: { marginTop: '4px' } }, h('div', { class: 't', style: { gridColumn: '1 / -1' } }, lg.title), lg.items.map(([c, t]) => h('div', { class: 'li', title: t }, h('span', { class: 'sw', style: { background: c } }), t))));
+    } else if (lg && lg.type === 'qcut') {
+      // the quality cutoff: choose the quality, the side that passes and the cutoff here (kept with the project's view)
+      const VP = App.P, set = patch => { VP.view = VP.view || {}; VP.view.qcut = Object.assign({ src: lg.src, cut: lg.cut, dir: lg.dir }, patch); App.changed('view'); App.refreshTint(); };
+      const groups = []; for (const q of lg.sources || []) { let g = groups.find(x => x.label === q.group); if (!g) groups.push(g = { label: q.group, items: [] }); g.items.push(q); }
+      const src = h('select', { 'aria-label': 'Quality to colour the blocks by', title: 'The quality' }, groups.map(g => h('optgroup', { label: g.label }, g.items.map(q => h('option', { value: q.v }, q.label)))));
+      src.value = lg.src || ''; src.disabled = !groups.length;
+      src.addEventListener('change', () => { VP.view = VP.view || {}; VP.view.qcut = { src: src.value }; App.changed('view'); App.refreshTint(); }); // (a new quality: its own side and its median as the cutoff to start with)
+      const dir = h('select', { 'aria-label': 'Which blocks pass the cutoff', title: 'The blocks that pass' }, h('option', { value: 'ge' }, 'Pass at or above'), h('option', { value: 'le' }, 'Pass at or below'));
+      dir.value = lg.dir; dir.addEventListener('change', () => set({ dir: dir.value }));
+      const cut = h('input', { type: 'number', step: 'any', value: lg.cut, 'aria-label': 'Quality cutoff', title: 'The cutoff' });
+      cut.addEventListener('change', () => { const v = parseFloat(String(cut.value).replace(',', '.')); if (isFinite(v)) set({ cut: v }); });
+      el.append(h('div', { class: 'qcut' }, h('div', { class: 't' }, lg.title), src, h('div', { class: 'qr' }, dir, cut),
+        h('div', { class: 'cols one' }, lg.items.map(([c, t]) => h('div', { class: 'li', title: t }, h('span', { class: 'sw', style: { background: c } }), t))),
+        lg.note ? h('div', { class: 'li', style: { color: 'var(--view-muted)' } }, lg.note) : null));
     } else if (lg && lg.type === 'diverge') {
       // a diverging scale: red below zero, green above, with zero marked
       el.append(h('div', { class: 'cols', style: { marginTop: '4px' } }, h('div', { class: 't', style: { gridColumn: '1 / -1' } }, lg.title)), h('div', { class: 'ramp', style: { background: lg.css } }),
@@ -22426,9 +22447,9 @@ const App = {
     if (kind === 'meta') UI.setProjectName(this.P.name, this.P.isDemo);
     // the block depth follows the paths, the depth limits and the cut-offs
     if (this.colorBy === 'depth' && ['paths', 'limits', 'cutoff', 'layers', 'blocks', 'pits', 'margin', 'quality'].includes(kind)) this.refreshTint();
-    if (kind === 'margin' || kind === 'reserve') { UI.renderColorBy(); if (this.colorBy === 'margin' || this.colorBy === 'sr' || this.colorBy === 'cv' || this.colorBy === 'ash' || this.colorBy === 'ts') this.refreshTint(); else if (kind === 'reserve') UI.renderLegend(); if (this.selBlock >= 0) UI.renderInspector(); }
+    if (kind === 'margin' || kind === 'reserve') { UI.renderColorBy(); if (['margin', 'sr', 'cv', 'ash', 'ts', 'qcut'].includes(this.colorBy)) this.refreshTint(); else if (kind === 'reserve') UI.renderLegend(); if (this.selBlock >= 0) UI.renderInspector(); }
     if (kind === 'wash' && this.res) Timeline.renderAcc(); // the Product column of the running totals
-    if (kind === 'quality' || kind === 'wash') { UI.renderColorBy(); if (['margin', 'sr', 'cv', 'ash', 'ts', 'attr'].includes(this.colorBy)) this.refreshTint(); if (this.selBlock >= 0) UI.renderInspector(); }
+    if (kind === 'quality' || kind === 'wash') { UI.renderColorBy(); if (['margin', 'sr', 'cv', 'ash', 'ts', 'attr', 'qcut'].includes(this.colorBy)) this.refreshTint(); if (this.selBlock >= 0) UI.renderInspector(); }
     if (this.P.isDemo && kind !== 'view') { /* editing the demo turns it into your own project */ }
     this.scheduleSave(opts.now);
   },
@@ -22656,6 +22677,65 @@ const App = {
     try { K = Keep.compute(ws); } catch (e) { console.error(e); }
     View.setKeepOut(K);
   },
+  /* ---------- colour by a quality cutoff (P.view.qcut = {src, cut, dir}) ----------
+     src: 'cv' | 'ash' | 'ts' (the blended quality of each block's seams counted as coal, as the Block Margin Rank tab
+     blends it) or 'attr:<column>' (a block attribute: a seam's quality, a washed product's, a yield …); cut: the cutoff;
+     dir: 'ge' (a block passes at or above it) or 'le' (at or below). */
+  qcutSources() {
+    const V = this.rv(), P = V.P, ws = V.ws; if (!P || !ws) return [];
+    const out = [], R = P.layers.some(L => L.type === 'coal') ? this.margin() : null;
+    if (R) for (const Q of Margin.QUAL) { const S = R.stats[Q.k]; if (S && S.lo === S.lo) out.push({ v: Q.k, label: `Blended ${Q.name} (${R.qBasis})`, group: 'Blended, each block' }); }
+    const q = [], o = [];
+    for (const c of P.attrColumns || []) {
+      if (c === P.idColumn || !P.blocks.some(b => b.attrs && isFinite(parseFloat(b.attrs[c])))) continue;
+      (Tons.kindOf(c) || /yield/i.test(c) ? q : o).push({ v: 'attr:' + c, label: c, group: Tons.kindOf(c) || /yield/i.test(c) ? 'Qualities and yields (block attributes)' : 'Other block attributes' });
+    }
+    return out.concat(q, o);
+  },
+  // the way a quality passes: ash, sulphur and moisture at or below the cutoff; CV, volatiles, yields and the rest at or above
+  qcutDir(src) { const k = /^attr:/.test(src) ? Tons.kindOf(src.slice(5)) : src; return k === 'ash' || k === 'ts' || k === 'im' ? 'le' : 'ge'; },
+  qcutSettings() {
+    const P = this.P, Q = (P && P.view && P.view.qcut) || {}, src = this.qcutSources(), pick = src.some(x => x.v === Q.src) ? Q.src : src.length ? src[0].v : null;
+    const D = pick ? this.qcutData(pick) : null, med = D && D.vals.length ? D.vals.slice().sort((a, b) => a - b)[D.vals.length >> 1] : 0;
+    const cut = pick === Q.src && isFinite(+Q.cut) && Q.cut !== '' && Q.cut != null ? +Q.cut : Math.round(med * 100) / 100;
+    return { src: pick, cut, dir: pick === Q.src && (Q.dir === 'ge' || Q.dir === 'le') ? Q.dir : this.qcutDir(pick || ''), sources: src };
+  },
+  // the seam a block attribute column belongs to (its quality fields, density, quality rasters, washed product columns, margin columns, its name), or -1
+  colSeam(P, col) {
+    const W = P.wash, M = P.margin || {};
+    for (const [l, L] of P.layers.entries()) {
+      if (L.type !== 'coal') continue;
+      if ((L.qualityFields || []).includes(col) || L.densityField === col) return l;
+      if ((P.qrasters || []).some(q => q.col === col && q.layerId === L.id)) return l;
+      if (W && W.cols && W.cols[L.id] && JSON.stringify(W.cols[L.id]).includes(JSON.stringify(col))) return l;
+      if (['cv', 'ash', 'ts', 'yield'].some(k => M[k] && M[k][L.id] === col)) return l;
+    }
+    let best = -1, n = 0; P.layers.forEach((L, l) => { if (L.type === 'coal' && col.startsWith(L.name + ' ') && L.name.length > n) { best = l; n = L.name.length; } });
+    return best;
+  },
+  /* the values of a quality source on the resource layout: {name, unit, d, val (each block; NaN without), t (its tons: the
+     seam's for a seam's column, else the coal), inside (in the reserve), vals (the values there are)} */
+  qcutData(src) {
+    const V = this.rv(), P = V.P, ws = V.ws; if (!P || !ws || !src) return null;
+    const nB = P.blocks.length, R = P.layers.some(L => L.type === 'coal') ? this.margin() : null, rowOf = new Array(nB).fill(null);
+    if (R) for (const r of R.rows) rowOf[r.b] = r;
+    const val = new Float64Array(nB).fill(NaN), t = new Float64Array(nB).fill(NaN);
+    let name, unit, d;
+    if (!/^attr:/.test(src)) {
+      const Q = Margin.QUAL.find(q => q.k === src); name = `Blended ${Q.name}${R ? ' (' + R.qBasis + ')' : ''}`; unit = Q.unit; d = Q.d;
+      for (let b = 0; b < nB; b++) { const r = rowOf[b]; if (!r) continue; t[b] = r.coalT; if (r.coalT > 0 && r[src] === r[src]) val[b] = r[src]; }
+    } else {
+      const col = src.slice(5), k = Tons.kindOf(col), l = this.colSeam(P, col);
+      name = col; unit = k === 'cv' ? 'MJ/kg' : k || /yield/i.test(col) ? '%' : ''; d = 2;
+      const vol = l >= 0 && !R ? Model.blockVolumes(ws) : null;
+      for (let b = 0; b < nB; b++) {
+        const v = parseFloat((P.blocks[b].attrs || {})[col]); if (isFinite(v)) val[b] = v;
+        const r = rowOf[b]; t[b] = l >= 0 ? (r ? r.byLayer[l].t : vol[b][l] * Model.blockDensity(P, b, l)) : r ? r.coalT : NaN;
+      }
+    }
+    const inside = R ? Array.from(rowOf, r => (r ? r.inside : true)) : null;
+    return { name, unit, d, val, t, inside, vals: Array.from(val).filter(v => v === v), resv: R && R.resv ? R.resv : null };
+  },
   refreshTint() {
     let ws = this.ws, P = this.P;
     if (!ws) return;
@@ -22706,7 +22786,7 @@ const App = {
       return;
     }
     // the colours of the resource stage (margin, strip ratio, qualities, depth, attributes, seam thickness): the resource layout
-    if (['margin', 'sr', 'depth', 'cv', 'ash', 'ts', 'attr', 'thick'].includes(mode)) { const V = this.rv(); ws = V.ws; P = V.P; }
+    if (['margin', 'sr', 'depth', 'cv', 'ash', 'ts', 'attr', 'thick', 'qcut'].includes(mode)) { const V = this.rv(); ws = V.ws; P = V.P; }
     const cellColor = new Array(ws.blockCells.length).fill(null);
     let legend = null;
     if (mode === 'status') {
@@ -22768,6 +22848,26 @@ const App = {
         const ex = (none ? [['#8a8f98', `No coal or ${Q.name}: ${none}`]] : []).concat(R.resv ? [['rgba(160,160,160,.45)', `Faded: outside the reserve boundary (${R.resv.outside.n})`]] : []);
         legend = { type: 'ramp', title: `Blended ${Q.name}, ${R.qBasis} (${Q.unit}) · average ${U.fmtNum(S.avg, Q.d)}`, lo: U.fmtNum(S.lo, Q.d), hi: U.fmtNum(S.hi, Q.d), extra: ex.length ? ex : null };
       } else legend = { type: 'list', title: `Blended ${Q.name}`, items: [['#8a8f98', `Choose the ${Q.name} column of the seams in the Block Margin Rank tab`]] };
+    } else if (mode === 'qcut') {
+      // a quality and a cutoff: green where a block passes, red where it fails, grey without the value; faded outside the reserve boundary
+      const QS = this.qcutSettings(), D = QS.src ? this.qcutData(QS.src) : null;
+      if (D && D.vals.length) {
+        const pass = v => (QS.dir === 'le' ? v <= QS.cut + 1e-12 : v >= QS.cut - 1e-12), n = { p: 0, f: 0, x: 0 }, tn = { p: 0, f: 0 };
+        for (let b = 0; b < ws.blockCells.length; b++) {
+          const v = D.val[b], inn = !D.inside || D.inside[b];
+          if (!(v === v)) { n.x++; cellColor[b] = [138, 143, 152, 110]; continue; }
+          const ok = pass(v), c = ok ? [46, 170, 98] : [222, 66, 62];
+          cellColor[b] = [c[0], c[1], c[2], inn ? 220 : 80];
+          if (inn) { n[ok ? 'p' : 'f']++; if (D.t[b] > 0) tn[ok ? 'p' : 'f'] += D.t[b]; } else n.out = (n.out || 0) + 1;
+        }
+        const u = D.unit ? (D.unit === '%' ? '%' : ' ' + D.unit) : '', cutS = U.fmtNum(QS.cut, D.d) + u, sumT = tn.p + tn.f;
+        const share = x => (sumT > 0 ? ` (${U.fmtNum((x / sumT) * 100, 0)}%)` : '');
+        legend = { type: 'qcut', title: `${D.name} — cutoff ${cutS}`, src: QS.src, cut: QS.cut, dir: QS.dir, sources: QS.sources,
+          items: [['#2eaa62', `Passes, ${QS.dir === 'le' ? 'at or below' : 'at or above'} ${cutS}: ${n.p} block${n.p === 1 ? '' : 's'}${sumT > 0 ? `, ${U.fmtBig(tn.p, 't')}${share(tn.p)}` : ''}`],
+            ['#de423e', `Fails, ${QS.dir === 'le' ? 'above' : 'below'} ${cutS}: ${n.f} block${n.f === 1 ? '' : 's'}${sumT > 0 ? `, ${U.fmtBig(tn.f, 't')}${share(tn.f)}` : ''}`]]
+            .concat(n.x ? [['#8a8f98', `No value: ${n.x} block${n.x === 1 ? '' : 's'}`]] : [], n.out ? [['rgba(160,160,160,.45)', `Faded: outside the reserve boundary (${n.out})`]] : []),
+          note: `${D.vals.length} blocks from ${U.fmtNum(Math.min(...D.vals), D.d)} to ${U.fmtNum(Math.max(...D.vals), D.d)}${u}` };
+      } else legend = { type: 'qcut', title: 'Quality cutoff', src: QS.src, cut: QS.cut, dir: QS.dir, sources: QS.sources, items: [['#8a8f98', QS.src ? 'No block has this quality' : 'No quality to colour by: the blocks have no numeric attributes or blended qualities']] };
     } else if (mode === 'pit') {
       const pitOf = Model.blockPits(P, ws), pits = P.pits || [];
       let rest = 0;
