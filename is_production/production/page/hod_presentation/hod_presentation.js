@@ -110,15 +110,18 @@ const HOD_PRESENTATION_FILTERS = [
             default: "85% A & U"
         },
         {
-            fieldname: "include_safety",
-            label: __("Safety Presentation"),
+            fieldname: "presentation_type",
+            label: __("Presentation Type"),
             fieldtype: "Select",
             options: [
-                "Include Safety",
-                "Exclude Safety"
+                "Production",
+                "Engineering",
+                "Production and Engineering",
+                "Safety",
+                "Mining Prospect"
             ],
             reqd: 1,
-            default: "Exclude Safety"
+            default: "Production and Engineering"
         }
     ];
 
@@ -210,37 +213,90 @@ class HodPresentationPage {
         this.view.data = [];
         this.$status.text(__("Loading HOD Presentation…"));
         try {
-            const response = await frappe.call({
-                method: "is_production.production.page.hod_presentation.hod_presentation.get_data",
-                args: {filters: JSON.stringify(filters)}, freeze: false
-            });
-            if (sequence !== this.sequence) return;
-            this.view.data = response.message?.result || [];
-            if (!filters.end_date || !normaliseHodSites(filters.site).length) {
-                this.$status.text(__("Select at least one site and an End Date."));
+            const presentationType =
+                filters.presentation_type ||
+                "Production and Engineering";
+
+            if (presentationType === "Mining Prospect") {
+                this.$status.text(__(
+                    "Mining Prospect presentation is not yet available."
+                ));
                 return;
             }
-            this.$status.text(this.view.data.length ? "" : __("No data matches the selected filters."));
+
+            if (!filters.end_date ||
+                !normaliseHodSites(filters.site).length) {
+                this.$status.text(__(
+                    "Select at least one site and an End Date."
+                ));
+                return;
+            }
+
             let safetyData = null;
 
-            if (filters.include_safety === "Include Safety") {
-                const safetyResponse = await frappe.call({
+            if (presentationType === "Safety") {
+                const response = await frappe.call({
                     method: "is_production.production.page.hod_presentation.hod_presentation.get_hod_safety_data",
                     args: {
-                        sites: JSON.stringify(normaliseHodSites(filters.site)),
-                        end_date: filters.end_date
+                        sites: JSON.stringify(
+                            normaliseHodSites(filters.site)
+                        ),
+                        end_date: filters.end_date,
+                        selected_sites_only: 1
                     },
                     freeze: false
                 });
 
                 if (sequence !== this.sequence) return;
-                safetyData = safetyResponse.message;
+
+                safetyData = response.message;
+            } else {
+                const response = await frappe.call({
+                    method: "is_production.production.page.hod_presentation.hod_presentation.get_data",
+                    args: {
+                        filters: JSON.stringify(filters)
+                    },
+                    freeze: false
+                });
+
+                if (sequence !== this.sequence) return;
+
+                this.view.data =
+                    response.message?.result || [];
             }
 
-            await renderHodPresentationLayout(this.view, safetyData);
+            await renderHodPresentationLayout(
+                this.view, safetyData
+            );
+
             if (sequence !== this.sequence) return;
-            const complete = this.view.data.length > 0 &&
-                this.$content.find(".hod-performance-dashboard").length === this.view.data.length;
+
+            const complete = presentationType === "Safety"
+                ? Boolean(safetyData) &&
+                    this.$content.find(
+                        ".hod-safety-first-slide"
+                    ).length === 1
+                : presentationType === "Production"
+                    ? this.view.data.length > 0 &&
+                        this.$content.find(
+                            ".hod-production-grouped"
+                        ).length ===
+                            hodGroupRowsByComplex(
+                                this.view.data
+                            ).length &&
+                        this.$content.find(
+                            ".hod-production-site"
+                        ).length === this.view.data.length
+                    : this.view.data.length > 0 &&
+                        this.$content.find(
+                            ".hod-performance-dashboard"
+                        ).length === this.view.data.length;
+
+            this.$status.text(
+                complete ? "" :
+                    __("No data matches the selected filters.")
+            );
+
             this.$download.prop("disabled", !complete);
         } catch (error) {
             if (sequence !== this.sequence) return;
@@ -382,7 +438,7 @@ function hodAveragePair(averages, metric) {
 }
 function hodGauge(category, metric, averages, swingAverages) {
     // HOD_GAUGE_MAX_SCOPE_V1
-    // Display the higher Month End Production or Overall percentage.
+    // Display the higher Production or Overall (Production + Swing) percentage.
     // Keep underlying A&U calculations unchanged.
     const productionValue = hodValue(averages?.excluding?.[metric]);
     const overallValue = hodValue(averages?.including?.[metric]);
@@ -1585,7 +1641,14 @@ function hodHrStats(row) {
     `;
 }
 
-function hodDashboard(row) {
+function hodDashboard(
+    row,
+    presentationType = "Production and Engineering"
+) {
+    const engineeringOnly =
+        presentationType === "Engineering";
+    const productionOnly =
+        presentationType === "Production";
     const engineering = row.engineering;
 
     const averageBcm = hodValue(row.average_bcm_h);
@@ -1597,10 +1660,17 @@ function hodDashboard(row) {
                 ? "hod-production-kpi-orange"
                 : "hod-production-kpi-red";
 
-    return `<article class="hod-performance-dashboard" data-site="${hodEscape(row.site)}">
-        <header class="hod-brand"><img src="/files/ISAMBANE-WHITE.png" alt="Isambane Mining"><h2>${hodEscape(hodGetComplexName(row.site))} · Production Performance</h2></header>
+    return `<article class="hod-performance-dashboard${productionOnly
+            ? ' hod-production-only'
+            : engineeringOnly
+                ? ' hod-engineering-only'
+                : ''}" data-site="${hodEscape(row.site)}">
+        <header class="hod-brand"><img src="/files/ISAMBANE-WHITE.png" alt="Isambane Mining"><h2>${hodEscape(hodGetComplexName(row.site))} · ${engineeringOnly
+            ? "Engineering Performance"
+            : "Production Performance"}</h2></header>
         <div class="hod-period"><strong>${hodEscape(row.site)}</strong><span>${hodEscape(row.period)}</span></div>
         <div class="hod-columns">
+            ${productionOnly ? '' : `
             <section class="hod-domain-panel hod-engineering-panel">
 
                 <!-- HOD_SUMMARY_LARGE_NUMBERS_V1 -->
@@ -1671,7 +1741,12 @@ function hodDashboard(row) {
                     ${['avail','util'].map(metric=>`<div class="hod-gauge-row"><strong class="hod-gauge-label">${metric==='avail'?'Availability':'Utilisation'}</strong>${['Excavator','Dozer','ADT'].map(category=>hodGauge(category,metric,engineering.month_end_category_averages?.[category],engineering.category_averages?.[category])).join('')}</div>`).join('')}
                     </div>
 ${hodProblemMachinesPanel(engineering)}
-            </section>
+            </section>`}
+            ${engineeringOnly ? `
+                <section class="hod-domain-panel">
+                    ${hodDowntimeContributorsPanel(engineering)}
+                </section>
+            ` : `
             <section class="hod-domain-panel hod-production-panel">
                 ${hodHrStats(row)}
                 <!-- HOD_PRODUCTION_HEADER_KPIS_V1 -->
@@ -1692,8 +1767,10 @@ ${hodProblemMachinesPanel(engineering)}
                     </div>
                 </div>
                 <div class="hod-domain-main hod-production-main">${hodProduction(row)}</div>
-                ${hodDowntimeContributorsPanel(engineering)}
-            </section>
+                ${productionOnly
+                    ? ''
+                    : hodDowntimeContributorsPanel(engineering)}
+            </section>`}
         </div>
 
     </article>`;
@@ -2414,6 +2491,221 @@ function hodSheGraphSvg(graph, width) {
     </svg>`;
 }
 
+
+function hodSheKpiGraphSvg(graph, width) {
+    const height = 180;
+
+    const series = [
+        {
+            key: "fatal", label: "FATAL",
+            bar: "#17688b", line: "#ed782c",
+            cumulativeLabel: "Cumm Fatal"
+        },
+        {
+            key: "lti", label: "LTI",
+            bar: "#287638", line: "#109ac5",
+            cumulativeLabel: "Cumm LTI"
+        },
+        {
+            key: "mtc", label: "MTC",
+            bar: "#a02a91", line: "#74a943",
+            cumulativeLabel: "Cumm MTC"
+        },
+        {
+            key: "fa", label: "FA",
+            bar: "#173b50", line: "#943e13",
+            cumulativeLabel: "Cumm FA"
+        }
+    ];
+
+    const points = Array.isArray(graph?.annual)
+        ? graph.annual
+        : [];
+
+    const validCount = value =>
+        Number.isSafeInteger(value) && value >= 0;
+
+    const valid = points.length > 0 && points.every(row =>
+        row && Number.isInteger(row.year) &&
+        series.every(s =>
+            validCount(row.counts?.[s.key]) &&
+            validCount(row.cumulative?.[s.key])
+        )
+    );
+
+    if (!valid) {
+        const message = hodEscape(
+            graph?.message || "Safety KPI data unavailable."
+        );
+
+        return `<svg viewBox="0 0 ${width} ${height}"
+            role="img" aria-label="${message}">
+            <text x="${width / 2}" y="90"
+                text-anchor="middle" font-size="13"
+                fill="#64748b">${message}</text>
+        </svg>`;
+    }
+
+    const left = 48;
+    const right = width - 48;
+    const top = 20;
+    const bottom = 116;
+
+    const span = right - left;
+    const range = bottom - top;
+    const band = span / points.length;
+
+    const axisMax = values =>
+        Math.max(1, Math.ceil(Math.max(0, ...values) / 4)) * 4;
+
+    const annualMax = axisMax(
+        points.flatMap(row =>
+            series.map(s => row.counts[s.key])
+        )
+    );
+
+    const cumulativeMax = axisMax(
+        points.flatMap(row =>
+            series.map(s => row.cumulative[s.key])
+        )
+    );
+
+    const x = i => left + (i + 0.5) * band;
+
+    const annualY = value =>
+        bottom - value / annualMax * range;
+
+    const cumulativeY = value =>
+        bottom - value / cumulativeMax * range;
+
+    const ticks = Array.from({length: 5}, (_, i) => {
+        const y = bottom - i / 4 * range;
+
+        return `
+            <line x1="${left}" y1="${y}"
+                x2="${right}" y2="${y}"
+                stroke="#dce3eb"/>
+            <text x="${left - 7}" y="${y + 3}"
+                text-anchor="end" font-size="12"
+                fill="#475569">${annualMax * i / 4}</text>
+            <text x="${right + 7}" y="${y + 3}"
+                text-anchor="start" font-size="12"
+                fill="#475569">${cumulativeMax * i / 4}</text>
+        `;
+    }).join("");
+
+    const barWidth = Math.min(24, band / 5.5);
+
+    const bars = points.map((row, i) =>
+        series.map((s, j) => {
+            const count = row.counts[s.key];
+
+            if (!count) return "";
+
+            const center = x(i) +
+                (j - 1.5) * (barWidth + 2);
+
+            const y = annualY(count);
+
+            return `
+                <rect x="${center - barWidth / 2}"
+                    y="${y}" width="${barWidth}"
+                    height="${bottom - y}" fill="${s.bar}">
+                    <title>${row.year} ${s.label}: ${count}</title>
+                </rect>
+                <text x="${center}"
+                    y="${Math.max(top + 8, y - 3)}"
+                    text-anchor="middle" font-size="12"
+                    fill="#334155">${count}</text>
+            `;
+        }).join("")
+    ).join("");
+
+    const lines = series.map(s => {
+        const coordinates = points.map((row, i) =>
+            `${x(i)},${cumulativeY(row.cumulative[s.key])}`
+        ).join(" ");
+
+        const line = points.length > 1
+            ? `<polyline points="${coordinates}"
+                fill="none" stroke="${s.line}"
+                stroke-width="3"
+                stroke-linejoin="round"/>`
+            : "";
+
+        const markers = points.map((row, i) => `
+            <circle cx="${x(i)}"
+                cy="${cumulativeY(row.cumulative[s.key])}"
+                r="3" fill="${s.line}"
+                stroke="#ffffff" stroke-width="0.6">
+                <title>${row.year} ${s.cumulativeLabel}: ${row.cumulative[s.key]}</title>
+            </circle>
+        `).join("");
+
+        return line + markers;
+    }).join("");
+
+    const labels = points.map((row, i) => {
+        const label = `${row.year}` +
+            (row.is_ytd ? " YTD" : "") +
+            (row.record_count === 0 ? "*" : "");
+
+        return `<text x="${x(i)}" y="130"
+            text-anchor="middle" font-size="12"
+            fill="#475569">${hodEscape(label)}</text>`;
+    }).join("");
+
+    const last = points[points.length - 1];
+    const legend = series.map((s, i) => {
+        const lx = 12 + i * (width - 24) / 4;
+
+        return `
+            <rect x="${lx}" y="138" width="15"
+                height="9" fill="${s.bar}"/>
+            <text x="${lx + 20}" y="147"
+                font-size="12" fill="#334155">${s.label}</text>
+
+            <line x1="${lx}" y1="156"
+                x2="${lx + 15}" y2="156"
+                stroke="${s.line}" stroke-width="3"/>
+            <text x="${lx + 20}" y="160"
+                font-size="11" fill="#334155">${s.cumulativeLabel}: ${last.cumulative[s.key]}</text>
+        `;
+    }).join("");
+
+    const notes = ["Completeness unverified"];
+
+    if (points.some(row => row.record_count === 0)) {
+        notes.push("* No incident reports for year");
+    }
+
+    if (validCount(graph.unclassified_count)) {
+        notes.push(`Unclassified: ${graph.unclassified_count}`);
+    }
+
+    return `<svg viewBox="0 0 ${width} ${height}"
+        role="img"
+        aria-label="Annual and cumulative recorded Safety incidents">
+
+
+
+
+        ${ticks}
+        ${bars}
+        ${lines}
+        ${labels}
+        ${legend}
+        ${points.some(row => row.record_count === 0)
+            ? `<text x="${width / 2}" y="175"
+                text-anchor="middle" font-size="10"
+                fill="#64748b">* No reports recorded.</text>`
+            : ""}
+
+
+    </svg>`;
+}
+
+
 function hodSheDaysTable(data, field, title) {
     const days = data?.safe_days || {};
 
@@ -2617,7 +2909,12 @@ function hodSafetyPlaceholder(view, safetyData) {
                     <div class="hod-she-graphs-bottom">
                         <div class="hod-she-chart">
                             <div class="hod-she-chart-title">LTIFR Performance Mining & Workshop</div>
-                            ${hodSheGraphSvg(safetyData?.graphs?.combined, 800)}
+                            ${hodSheGraphSvg(safetyData?.graphs?.combined, 560)}
+                        </div>
+
+                        <div class="hod-she-chart">
+                            <div class="hod-she-chart-title">ISAMBANE'S SAFETY KPI's</div>
+                            ${hodSheKpiGraphSvg(safetyData?.safety_kpis, 560)}
                         </div>
                     </div>
 
@@ -2650,15 +2947,102 @@ function hodSafetyPlaceholder(view, safetyData) {
 }
 // END HOD_SAFETY_PLACEHOLDER_SLIDE_V1
 
+
+function hodGroupRowsByComplex(rows) {
+    const groups = new Map();
+
+    for (const row of rows) {
+        const complex = hodGetComplexName(row.site);
+
+        if (!groups.has(complex)) {
+            groups.set(complex, []);
+        }
+
+        groups.get(complex).push(row);
+    }
+
+    return Array.from(groups.values());
+}
+
+function renderHodGroupedProduction(rows) {
+    if (!rows.length) return "";
+
+    const template = document.createElement("template");
+
+    template.innerHTML = hodDashboard(
+        rows[0], "Production"
+    ).trim();
+
+    const board = template.content.firstElementChild;
+
+    board.classList.add("hod-production-grouped");
+
+    board.dataset.site = rows.map(
+        row => row.site
+    ).join(" / ");
+
+    const complexes = [...new Set(
+        rows.map(row => hodGetComplexName(row.site))
+    )];
+
+    board.querySelector(".hod-brand h2").textContent =
+        complexes.length === 1
+            ? complexes[0] + " · Production Performance"
+            : "Isambane Mining · Production Performance";
+
+    board.querySelector(":scope > .hod-period")?.remove();
+
+    const columns = board.querySelector(".hod-columns");
+
+    columns.replaceChildren();
+
+    for (const row of rows) {
+        const siteTemplate = document.createElement("template");
+
+        siteTemplate.innerHTML = hodDashboard(
+            row, "Production"
+        ).trim();
+
+        const siteBoard = siteTemplate.content.firstElementChild;
+
+        const sitePanel = document.createElement("section");
+        sitePanel.classList.add("hod-production-site");
+
+        const period = siteBoard.querySelector(".hod-period");
+
+        if (period) {
+            period.querySelector("strong")?.remove();
+        }
+
+        sitePanel.appendChild(period);
+
+        sitePanel.appendChild(
+            siteBoard.querySelector(".hod-production-panel")
+        );
+
+        columns.appendChild(sitePanel);
+    }
+
+    return board.outerHTML;
+}
+
 async function renderHodPresentationLayout(view, safetyData = null) {
-    const safetyHtml =
-        view.get_filter_value('include_safety') === 'Include Safety'
-            ? hodSafetyPlaceholder(view, safetyData)
-            : '';
+    const presentationType =
+        view.get_filter_value("presentation_type") ||
+        "Production and Engineering";
 
     view.page.main.html(
-        safetyHtml + view.data.map(hodDashboard).join('')
+        presentationType === "Safety"
+            ? hodSafetyPlaceholder(view, safetyData)
+            : presentationType === "Production"
+                ? hodGroupRowsByComplex(view.data)
+                    .map(renderHodGroupedProduction)
+                    .join('')
+                : view.data.map(row =>
+                    hodDashboard(row, presentationType)
+                ).join('')
     );
+
     bindHodDetailButtons(view);
     alignHodDomainHeadings(view.page.main);
     alignHodMainPanels(view.page.main);
@@ -2666,18 +3050,30 @@ async function renderHodPresentationLayout(view, safetyData = null) {
     alignHodDowntimeSections(view.page.main);
     alignHodDowntimePanelHeights(view.page.main);
     fillHodDowntimeGraphSpace(view.page.main);
+
+
+
 }
 async function downloadHodPresentation(view) {
-    const boards = view.page.main.find('.hod-performance-dashboard').toArray();
-    if (!boards.length) return;
+    const presentationType =
+        view.get_filter_value("presentation_type") ||
+        "Production and Engineering";
+
+    if (presentationType === "Mining Prospect") return;
+
+    const boards = presentationType === "Safety"
+        ? []
+        : view.page.main
+            .find('.hod-performance-dashboard').toArray();
+
+    if (!boards.length &&
+        presentationType !== "Safety") return;
     frappe.dom.freeze(__('Generating presentation…'));
     try {
         await frappe.require('/assets/is_production/js/html-to-image.js');
         const slides = [];
-        if (
-            view.get_filter_value('include_safety') ===
-            'Include Safety'
-        ) {
+
+        if (presentationType === "Safety") {
             const safetyBoard = view.page.main
                 .find('.hod-safety-first-slide')
                 .get(0);
@@ -2725,10 +3121,12 @@ async function downloadHodPresentation(view) {
 
         for (const board of boards) {
             const root = document.createElement('div');
+            root.classList.add('hod-export-root');
             root.style.cssText = 'position:fixed;left:-20000px;top:0;width:1600px;background:white';
             const clone = board.cloneNode(true);
             clone.style.width = '1600px';
             clone.classList.add('hod-export-dashboard');
+
 
             // HOD_EXPORT_REMOVE_HIDDEN_DETAILS_V1
             // These large drill-down tables are not visible
@@ -2846,21 +3244,46 @@ async function downloadHodPresentation(view) {
                 alignHodDowntimePanelHeights($(root));
                 fillHodDowntimeGraphSpace($(root));
 
-                const siteRow = (view.data || []).find(
-                    row => row.site === board.dataset.site
+                const boardSites = board.dataset.site
+                    .split(" / ")
+                    .map(site => site.trim())
+                    .filter(Boolean);
+
+                const siteRows = (view.data || []).filter(
+                    row => boardSites.includes(row.site)
                 );
 
-                slides.push({title:`${board.dataset.site} · Production Performance`, heading_style:'dashboard',
+                const startDates = siteRows
+                    .map(row => row.start_date)
+                    .filter(Boolean)
+                    .sort();
+
+                const endDates = siteRows
+                    .map(row => row.end_date)
+                    .filter(Boolean)
+                    .sort();
+
+                slides.push({title:`${board.dataset.site} · ${
+                    presentationType === "Engineering"
+                        ? "Engineering Performance"
+                        : "Production Performance"
+                }`, heading_style:'dashboard',
                     site:board.dataset.site,
-                    start_date:siteRow?.start_date || '',
-                    end_date:siteRow?.end_date || '',
+                    start_date:startDates[0] || '',
+                    end_date:endDates[endDates.length - 1] || '',
 
                     image_data:await captureHodSection(clone,{pixelRatio:1.0})});
             } finally { root.remove(); }
         }
         const response = await frappe.call({
             method:'is_production.production.report.hod_presentation.hod_presentation.download_captured_presentation',
-            args:{captured_slides:JSON.stringify(slides),site:boards.map(b=>b.dataset.site).join(' / '),
+            args:{captured_slides:JSON.stringify(slides),site:(
+                    presentationType === "Safety"
+                        ? normaliseHodSites(
+                            view.get_filter_value("site")
+                        )
+                        : boards.map(b => b.dataset.site)
+                ).join(' / '),
                 start_date:view.get_filter_value('start_date'),end_date:view.get_filter_value('end_date')},freeze:false
         });
         downloadHodBase64File(response.message.content,response.message.filename);

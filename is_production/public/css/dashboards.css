@@ -6135,7 +6135,8 @@ body .hod-performance-dashboard:not(.hod-export-dashboard) {
 
 .hod-safety-first-slide .hod-she-graph-sticker-row
 .hod-she-graphs-bottom {
-    display: block;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     min-width: 0;
     width: 100%;
     margin: 0;
@@ -6814,3 +6815,155 @@ body .hod-performance-dashboard:not(.hod-export-dashboard) {
 .mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-99 { background: #66BF7B; }
 
 .mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-100 { background: #63BE7B; }
+
+
+/* HOD PRESENTATION TYPE LAYOUT */
+.hod-performance-dashboard.hod-production-only .hod-columns {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.hod-performance-dashboard.hod-production-only .hod-production-panel {
+    grid-column: 1;
+}
+
+/* HOD GROUPED PRODUCTION LAYOUT */
+.hod-performance-dashboard.hod-production-grouped .hod-columns {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+}
+
+.hod-performance-dashboard.hod-production-grouped .hod-production-site {
+    min-width: 0;
+}
+
+.hod-performance-dashboard.hod-production-grouped .hod-period {
+    padding: 6px 4px;
+}
+
+.hod-performance-dashboard.hod-production-grouped .hod-production-main {
+    height: auto;
+    min-height: 0;
+}
+
+/* HOD ENGINEERING ONLY LAYOUT */
+.hod-engineering-only .hod-period {
+    background: #ffffff;
+    color: #17365d;
+}
+
+.hod-engineering-only .hod-period strong {
+    color: #17365d;
+}
+
+.hod-performance-dashboard.hod-engineering-only .hod-columns {
+display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto auto auto;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.hod-engineering-only .hod-columns > .hod-engineering-panel {
+display: contents;
+}
+
+.hod-engineering-only .hod-machine-summary {
+grid-column: 1 / -1;
+    grid-row: 1;
+}
+
+.hod-engineering-only .hod-engineering-panel >
+.hod-domain-heading:not(.hod-machine-summary) {
+grid-column: 1;
+    grid-row: 2;
+}
+
+.hod-performance-dashboard.hod-engineering-only
+.hod-engineering-main {
+grid-column: 1;
+    grid-row: 3;
+    height: auto;
+    min-height: min-content;
+}
+
+.hod-engineering-only .hod-engineering-panel >
+.hod-problem-machines {
+grid-column: 1;
+    grid-row: 4;
+}
+
+.hod-engineering-only .hod-columns >
+.hod-domain-panel:not(.hod-engineering-panel) {
+grid-column: 2;
+    grid-row: 2 / 5;
+    min-width: 0;
+}
+
+.hod-engineering-only .hod-downtime-contributors {
+flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.hod-engineering-only .hod-contributors-chart {
+flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.hod-performance-dashboard.hod-engineering-only
+.hod-breakdown-bars {
+flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none !important;
+    grid-auto-flow: row;
+    grid-auto-rows: minmax(24px, 1fr);
+    align-items: center;
+    gap: 5px;
+}
+
+.hod-performance-dashboard.hod-engineering-only
+.hod-engineering-main > .hod-gauge-row {
+flex: 0 0 auto;
+    min-height: min-content;
+}
+
+.hod-performance-dashboard.hod-engineering-only
+.hod-engineering-main > .hod-gauge-row .hod-gauge {
+min-height: min-content;
+}
+
+.hod-engineering-only .hod-new-summary-title {
+    background: #075d90;
+    color: #ffffff;
+}
+
+.hod-performance-dashboard.hod-engineering-only
+.hod-breakdown-bar-row {
+grid-template-columns:
+        minmax(0, 40%) minmax(0, 1fr) 48px;
+    min-height: 24px;
+}
+
+.hod-performance-dashboard.hod-engineering-only
+.hod-breakdown-class-text {
+font-size: 11px;
+    line-height: 1.3;
+}
+
+/* Preserve Engineering export Swing/Spare highlighting. */
+.hod-export-root .hod-engineering-only
+.hod-new-problem-table tbody tr td.hod-spare-highlight,
+.hod-export-root .hod-engineering-only
+.hod-new-problem-table tbody tr:nth-child(even)
+td.hod-spare-highlight {
+    background: #e9d5ff !important;
+    color: #42306d !important;
+    box-shadow: none;
+}
