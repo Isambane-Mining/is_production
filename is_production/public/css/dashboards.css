@@ -6814,3 +6814,9 @@ body .hod-performance-dashboard:not(.hod-export-dashboard) {
 .mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-99 { background: #66BF7B; }
 
 .mpdm-shell :is(.mpdm-report-table, .mpdm-evaluation-table) > tbody > tr > td.mpdm-heat-100 { background: #63BE7B; }
+
+/* HOD_INCIDENT_BORDER_V1 */
+.hod-performance-dashboard .hod-new-problem-table tr.hod-incident-row {
+    outline: 2px solid #e00000;
+    outline-offset: -2px;
+}
