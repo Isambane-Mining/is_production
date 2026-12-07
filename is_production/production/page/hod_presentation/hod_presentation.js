@@ -1173,7 +1173,7 @@ function hodProblemMachinesPanel(engineering) {
                         </thead>
                         <tbody>
                             ${machines.length ? machines.map((item, index) => `
-                                <tr>
+                                <tr class="${/\bincident\b/i.test(String(item.reason || '')) ? 'hod-incident-row' : ''}">
                                     <td>${index + 1}</td>
                                     <td class="${item.is_spare ? 'hod-spare-highlight' : ''}">${hodEscape(item.fleet)}</td>
                                     <td class="${item.is_spare ? 'hod-spare-highlight' : ''}">${hodEscape(item.category)}</td>
