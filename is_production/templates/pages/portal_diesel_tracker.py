@@ -7,7 +7,7 @@ from urllib.parse import quote
 import frappe
 from frappe.website.utils import abs_url
 
-from is_production.production.diesel_tracker import ENTRY
+from is_production.production.controllers.diesel_tracker import ENTRY
 
 no_cache = 1
 
@@ -24,7 +24,7 @@ def asset_version():
 
 def get_context(context):
 	"""The Diesel L/BCM Tracker (portal_diesel_tracker.html): full screen, outside the desk, for users who may
-	read Diesel Tracker Entries. Its data comes from is_production.production.diesel_tracker."""
+	read Diesel Tracker Entries. Its data comes from is_production.production.controllers.diesel_tracker."""
 	if frappe.session.user == "Guest":
 		frappe.local.flags.redirect_location = "/login?redirect-to=" + quote(frappe.request.full_path)
 		raise frappe.Redirect

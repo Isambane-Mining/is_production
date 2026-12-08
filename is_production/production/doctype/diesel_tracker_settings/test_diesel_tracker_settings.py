@@ -2,4 +2,4 @@
 # See license.txt
 
 # The Diesel Tracker doctypes are tested together, through the page's service: see
-# is_production/production/test_diesel_tracker.py
+# is_production/production/controllers/test_diesel_tracker.py

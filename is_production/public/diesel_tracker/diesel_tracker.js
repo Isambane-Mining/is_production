@@ -1,7 +1,7 @@
 /* The Diesel L/BCM Tracker (templates/pages/portal_diesel_tracker.html).
 
    Everything comes in every hour from the production records (the submitted Daily Diesel Sheets and Hourly
-   Production), through is_production.production.diesel_tracker; nothing is typed here. The page asks for one
+   Production), through is_production.production.controllers.diesel_tracker; nothing is typed here. The page asks for one
    period (and site) at a time: the server sends each machine's sums over it ("summary"), the site's actual volume
    ("actual"), the burn rates ("burn") and the latest entries. It looks again every two minutes while it is shown.
    What the user may change (the data's "can": the gauge's bands, bringing the records in now) decides which
@@ -14,7 +14,7 @@
 (function () {
   "use strict";
   const CFG = window.DIESEL_TRACKER || {};
-  const API = "/api/method/is_production.production.diesel_tracker.";
+  const API = "/api/method/is_production.production.controllers.diesel_tracker.";
   const DEFAULTS = { density: 1.5, green: 0.8, amber: 1.2, max: 2 };
   const LIST = 40, EQ_LIST = 50, BARS = 30; // the entries and machines listed, the bars drawn, before "show all"
   const FLEETS = ["adt", "excavator", "dozer"]; // the burn rate graphs

@@ -143,10 +143,10 @@ scheduler_events = {
         # Diesel L/BCM Tracker: entries from the Daily Diesel Sheets and Hourly Production
         # (the last week every hour; the last three months every night).
         "14 * * * *": [
-            "is_production.production.diesel_tracker.scheduled_sync",
+            "is_production.production.controllers.diesel_tracker.scheduled_sync",
         ],
         "56 2 * * *": [
-            "is_production.production.diesel_tracker.scheduled_resync",
+            "is_production.production.controllers.diesel_tracker.scheduled_resync",
         ],
         # DAILY 05:55 - CEO Dashboard 1 PDF snapshot email
         "55 5 * * *": [

@@ -1,8 +1,9 @@
 <!doctype html>
 <html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
-<!-- The Diesel L/BCM Tracker. Context: portal_diesel_tracker.py; data: is_production/production/diesel_tracker.py;
-     style and script: public/diesel_tracker/. Chart.js 4.4.1 (MIT) is vendored from cdnjs in public/diesel_tracker/vendor. -->
+<!-- The Diesel L/BCM Tracker. Context: portal_diesel_tracker.py; data: is_production/production/controllers/diesel_tracker.py;
+     style: public/css/dashboards.css (scoped to body.diesel-tracker-page); script: public/diesel_tracker/.
+     Chart.js 4.4.1 (MIT) is vendored from cdnjs in public/diesel_tracker/vendor. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Diesel L/BCM Tracker</title>
@@ -10,10 +11,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="/assets/is_production/diesel_tracker/diesel_tracker.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/assets/is_production/css/dashboards.css?v={{ asset_version }}">
 <script>window.DIESEL_TRACKER = {{ diesel_tracker | tojson }};</script>
 </head>
-<body>
+<body class="diesel-tracker-page">
 <div class="app">
   <header class="top">
     <div class="brand">

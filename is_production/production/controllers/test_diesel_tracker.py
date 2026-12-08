@@ -1,13 +1,13 @@
 # Copyright (c) 2026, Isambane Mining (Pty) Ltd and Contributors
 # See license.txt
 
-"""The Diesel L/BCM Tracker's service (is_production.production.diesel_tracker) and its doctypes."""
+"""The Diesel L/BCM Tracker's service (is_production.production.controllers.diesel_tracker) and its doctypes."""
 
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime
 
-from is_production.production import diesel_tracker as svc
+from is_production.production.controllers import diesel_tracker as svc
 
 USER = "diesel.tracker.user@example.com"
 MANAGER = "diesel.tracker.manager@example.com"
