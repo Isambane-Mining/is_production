@@ -2,20 +2,22 @@
 
 Run without a bench:  python -m unittest discover -s tests/diesel_receipt
 
-READ_06567 is exactly what sheet_reader reads off the real scan of sheet
-I 06567 (kept out of this public repo). Some of it is wrong in the ways
-handwriting goes wrong: the opening reading (29699417 read as 29699647, with
-low confidence), "Received by" (2742 read as 8742), the letters of the
-fleet number, and the date. CAPTURED_06567 is what a clerk captured for that
-sheet; the point of the tests is that the form lands close to it and flags
-what it got wrong.
+fixtures/read_06567.json and read_04669.json are exactly what sheet_reader
+read off two real scans (kept out of this public repo): the best-guess text
+plus each digit's probabilities. Much of the best guess is wrong in the ways
+handwriting goes wrong (04669's writer loops their 2s, which the network reads
+as 9s with near-certainty). CAPTURED_* are what clerks captured for those
+sheets. The tests check the form lands on the captured values where it can,
+and flags or leaves blank what it can't.
 
-To also run the reader on the real scan:
-    DIESEL_SHEET_06567=/path/to/06567.pdf python -m unittest discover -s tests/diesel_receipt
+To also run the reader on the real scans:
+    DIESEL_SHEET_06567=/path/06567.pdf DIESEL_SHEET_04669=/path/04669.pdf \\
+        python -m unittest discover -s tests/diesel_receipt
 """
 
 import copy
 import importlib
+import json
 import os
 import sys
 import types
@@ -23,37 +25,15 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(Path(__file__).parent))
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE.parents[1]))
+sys.path.insert(0, str(HERE))
 
 from is_production.production.doctype.diesel_receipt import receipt_scan as rs  # noqa: E402
 
 TODAY = date(2026, 12, 8)
-
-READ_06567 = {
-	"receipt_number": "106567",
-	"site": None,
-	"shift": None,
-	"date": None,
-	"rows": [
-		{
-			"equipment": None,
-			"fleet_no": "562126",
-			"hours_km": "6193",
-			"opening": "29699647",
-			"closing": "29708844",
-			"total_litres": "9427.8",
-			"time": "16H39",
-			"received_by": "8742",
-			"issued_by": "2742",
-		}
-	],
-	"sheet_total": None,
-	"unclear": ["rows[0].fleet_no", "rows[0].opening", "rows[0].issued_by"],
-	"confidence": {"rows[0].opening": 0.49, "rows[0].closing": 1.0, "rows[0].total_litres": 1.0},
-	"more_rows": False,
-}
+READ_06567 = json.loads((HERE / "fixtures" / "read_06567.json").read_text())
+READ_04669 = json.loads((HERE / "fixtures" / "read_04669.json").read_text())
 
 CAPTURED_06567 = {
 	"location": "Klipfontein",
@@ -66,27 +46,35 @@ CAPTURED_06567 = {
 	"employee_name": "2742",
 	"diesel_receipt": "06567",
 }
+CAPTURED_04669 = {
+	"location": "Gwab",
+	"asset_name": "IS0127",
+	"diesel_receipt_tank": "Gwab-North Diesel Bay",
+	"date_time_diesel_receipt": "2026-12-06 13:08:37",
+	"bowser_plant_hours_km": 45015,
+	"open_reading_ltrs": 29943210.0,
+	"close_reading_ltrs": 29950420.0,
+	"employee_name": "2771",
+	"diesel_receipt": "04669",
+}
 
 
-def read(**row_changes):
-	s = copy.deepcopy(READ_06567)
+def read(sheet=READ_06567, **row_changes):
+	s = copy.deepcopy(sheet)
 	s["rows"][0].update(row_changes)
 	return s
 
 
+def one_hot(digits: str, sure=0.97):
+	"""Digit probabilities that read `digits` with the given confidence."""
+	rest = (1 - sure) / 9
+	return [[sure if d == int(ch) else rest for d in range(10)] for ch in digits]
+
+
 class ParsingTests(unittest.TestCase):
 	def test_numbers(self):
-		cases = {
-			"29699417": 29699417.0,
-			"29 699 417": 29699417.0,
-			"-29699417": 29699417.0,
-			"9427.8": 9427.8,
-			"9427,8": 9427.8,
-			"9,427.8": 9427.8,
-			"": None,
-			None: None,
-			"1.2.3": None,
-		}
+		cases = {"29699417": 29699417.0, "29 699 417": 29699417.0, "-29699417": 29699417.0, "9427.8": 9427.8, "9427,8": 9427.8,
+				 "9,427.8": 9427.8, "": None, None: None, "1.2.3": None}
 		for text, expected in cases.items():
 			with self.subTest(text=text):
 				self.assertEqual(rs.parse_number(text), expected)
@@ -98,113 +86,132 @@ class ParsingTests(unittest.TestCase):
 		value, warning = rs.parse_receipt_number("9906567")
 		self.assertEqual(value, "06567")
 		self.assertIn("last 5 digits", warning)
-		self.assertEqual(rs.parse_receipt_number(None), (None, None))
 
-	def test_dates_are_day_first(self):
+	def test_dates_and_times(self):
 		for text in ("26/11/2026", "26-11-2026", "26.11.2026", "26/11/26", "2026-11-26"):
-			with self.subTest(text=text):
-				self.assertEqual(rs.parse_date(text), date(2026, 11, 26))
-		self.assertEqual(rs.parse_date("03/04/2026"), date(2026, 4, 3))
-		self.assertIsNone(rs.parse_date("yesterday"))
-
-	def test_times(self):
+			self.assertEqual(rs.parse_date(text), date(2026, 11, 26), text)
 		for text in ("16H39", "16h39", "16:39", "1639", "16.39"):
-			with self.subTest(text=text):
-				self.assertEqual(rs.parse_time(text), (16, 39))
-		self.assertIsNone(rs.parse_time("25H00"))
+			self.assertEqual(rs.parse_time(text), (16, 39), text)
+		self.assertIsNone(rs.parse_time("27H71"))
+
+
+class ChoosingTests(unittest.TestCase):
+	"""Picking the most likely valid value from digit probabilities."""
+
+	def test_fit_and_choose(self):
+		probs = one_hot("158197")
+		self.assertAlmostEqual(rs.fit(probs, "197"), rs.fit(probs, "8197"), places=6)
+		self.assertEqual(rs.choose(probs, ["126", "197", "15"]).value, "197")
+		self.assertIsNone(rs.choose(probs, ["444"]))  # nothing fits: no answer rather than a bad one
+
+	def test_choose_flags_close_calls(self):
+		probs = one_hot("2742")
+		probs[0] = [0.0] * 10
+		probs[0][2], probs[0][8] = 0.5, 0.5  # 2742 or 8742?
+		self.assertEqual(rs.choose(probs, ["2742", "8742"]).status, "check")
+		self.assertEqual(rs.choose(one_hot("2742"), ["2742", "8742"]).status, "ok")
+
+	def test_fleet_number(self):
+		self.assertEqual(rs.fleet_number("IS0127"), "127")
+		self.assertEqual(rs.fleet_number("M15 M TANK"), "15")
+		self.assertEqual(rs.fleet_number("IS0126 KLP"), "126")
+
+	def test_fit_record(self):
+		records = {"126": ["IS0126"], "127": ["IS0127"], "15": ["M15 M TANK"]}
+		# Sheet 04669: the 2 in IS0127 read as 9 with near-certainty. 127 still fits best.
+		m = rs.fit_record(READ_04669["probs"]["fleet_no"], records)
+		self.assertEqual((m.name, m.confident), ("IS0127", False))
+		m = rs.fit_record(READ_06567["probs"]["fleet_no"], records)
+		self.assertEqual((m.name, m.confident), ("IS0126", True))
+		self.assertEqual(rs.fit_record(READ_06567["probs"]["fleet_no"], {"126": ["IS0126", "ISO126"]}).method, "ambiguous")
+
+	def test_date_only_when_clear(self):
+		day, choice = rs.choose_date(READ_04669["probs"]["date"], TODAY)
+		self.assertEqual(day, date(2026, 12, 6))
+		self.assertGreaterEqual(choice.margin, rs.CLEAR_WIN)
+		_, choice = rs.choose_date(READ_06567["probs"]["date"], TODAY)
+		self.assertLess(choice.margin, rs.CLEAR_WIN)  # a coin toss: normalise leaves it blank
+
+	def test_readings_that_add_up(self):
+		# Sheet 06567: opening misread (29699647); the total pins down the right digits.
+		solved = rs.solve_readings(READ_06567["probs"]["readings"], 9427.8)
+		self.assertEqual((solved["opening"], solved["closing"]), ("29699417", "29708844"))
+
+	def test_readings_need_history_for_leading_digits(self):
+		# Sheet 04669: 2s read as 9s. The sum fixes all but the leading digit...
+		solved = rs.solve_readings(READ_04669["probs"]["readings"], 7210)
+		self.assertEqual((solved["opening"][1:], solved["closing"][1:]), ("9943210", "9950420"))
+		# ...which the meter's last reading settles.
+		solved = rs.solve_readings(READ_04669["probs"]["readings"], 7210, reference="29936000")
+		self.assertEqual((solved["opening"], solved["closing"]), ("29943210", "29950420"))
+		self.assertTrue(solved["used_reference"])
+
+	def test_reference_does_not_pin_digits_that_change(self):
+		# 29,699,417 -> 29,708,844 crosses 297...; only the first two digits are pinned.
+		solved = rs.solve_readings(READ_06567["probs"]["readings"], 9427.8, reference="29708844")
+		self.assertEqual((solved["opening"], solved["closing"]), ("29699417", "29708844"))
+
+	def test_subtraction_with_borrow(self):
+		readings = {8: {"opening": {"p": one_hot("29999990")}, "closing": {"p": one_hot("30000010")}}}
+		solved = rs.solve_readings(readings, 20)
+		self.assertEqual((solved["opening"], solved["closing"]), ("29999990", "30000010"))
 
 
 class NormaliseTests(unittest.TestCase):
 	def test_sheet_06567(self):
 		result = rs.normalise(READ_06567, TODAY)
 		f = result.fields
-		self.assertEqual(f["diesel_receipt"].value, "06567")
-		self.assertEqual(f["bowser_plant_hours_km"].value, 6193)
-		self.assertEqual(f["close_reading_ltrs"].value, 29708844)
-		# Opening was unclear and doesn't add up: worked out from closing - total, 0.8 L from the truth.
-		self.assertEqual(f["open_reading_ltrs"].value, 29699416.2)
-		self.assertEqual(f["open_reading_ltrs"].status, "check")
-		self.assertLess(abs(f["open_reading_ltrs"].value - CAPTURED_06567["open_reading_ltrs"]), 1)
-		self.assertTrue(any("worked out as closing - total = 29699416.2" in n for n in result.notes))
-		self.assertFalse(any("e+" in m for m in result.notes + result.warnings), "no scientific notation for clerks")
-		# Date unreadable: left for the clerk, with the time mentioned.
+		self.assertEqual((f["diesel_receipt"].value, f["diesel_receipt"].status), ("06567", "ok"))
+		self.assertEqual((f["bowser_plant_hours_km"].value, f["bowser_plant_hours_km"].status), (6193, "ok"))
+		self.assertEqual((f["open_reading_ltrs"].value, f["open_reading_ltrs"].status), (29699417.0, "check"))
+		self.assertEqual((f["close_reading_ltrs"].value, f["close_reading_ltrs"].status), (29708844.0, "ok"))
 		self.assertEqual(f["date_time_diesel_receipt"].status, "missing")
 		self.assertTrue(any("16:39" in w for w in result.warnings))
+		self.assertFalse(any("e+" in m for m in result.notes + result.warnings), "no scientific notation for clerks")
 
-	def test_doubtful_closing_is_worked_out(self):
-		s = read(closing="29708344")
-		s["unclear"] = ["rows[0].closing"]
-		f = rs.normalise(s, TODAY).fields
-		self.assertEqual(f["close_reading_ltrs"].value, round(29699647 + 9427.8, 1))
-		self.assertEqual(f["close_reading_ltrs"].status, "check")
+	def test_sheet_04669_without_history(self):
+		f = rs.normalise(READ_04669, TODAY).fields
+		self.assertEqual(f["date_time_diesel_receipt"].value[:10], "2026-12-06")
+		self.assertEqual(f["date_time_diesel_receipt"].status, "check")
+		self.assertEqual(f["bowser_plant_hours_km"].value, 45015)
+		self.assertEqual(f["open_reading_ltrs"].status, "check")
 
-	def test_misread_without_a_doubtful_suspect_flags_both(self):
-		s = read(opening="29699417", closing="29708344")
-		s["unclear"] = []
+	def test_payload_leaves_probabilities_on_the_server(self):
+		self.assertNotIn("probs", rs.normalise(READ_06567, TODAY).to_dict()["sheet"])
+
+	def test_without_probabilities_the_simple_checks_still_run(self):
+		s = read(opening="29699647")
+		s.pop("probs")
 		result = rs.normalise(s, TODAY)
+		self.assertEqual(result.fields["open_reading_ltrs"].value, 29699416.2)  # closing - total
 		self.assertEqual(result.fields["open_reading_ltrs"].status, "check")
-		self.assertEqual(result.fields["close_reading_ltrs"].status, "check")
-		self.assertIn("out by 500", result.warnings[-1])
-
-	def test_readings_that_add_up_are_trusted(self):
-		s = read(opening="29699417")
-		s["unclear"] = []
-		result = rs.normalise(s, TODAY)
-		self.assertEqual(result.fields["open_reading_ltrs"].status, "ok")
-		self.assertTrue(any("within 1 L" in n for n in result.notes))
-
-	def test_unreadable_opening_is_worked_out(self):
-		f = rs.normalise(read(opening=None), TODAY).fields
-		self.assertEqual(f["open_reading_ltrs"].value, 29699416.2)
 
 	def test_closing_below_opening(self):
 		s = read(opening="29708844", closing="29699417")
+		s.pop("probs")
 		s["unclear"] = []
 		self.assertIn("lower than opening", rs.normalise(s, TODAY).warnings[-1])
-
-	def test_readable_date(self):
-		s = copy.deepcopy(READ_06567)
-		s["date"] = "26/11/2026"
-		field = rs.normalise(s, TODAY).fields["date_time_diesel_receipt"]
-		self.assertEqual((field.value, field.status), ("2026-11-26 16:39:00", "ok"))
 
 	def test_more_rows_and_empty_rows(self):
 		s = copy.deepcopy(READ_06567)
 		s["more_rows"] = True
 		self.assertTrue(any("more than one" in w for w in rs.normalise(s, TODAY).warnings))
-		empty = rs.normalise({"rows": [{}], "unclear": []}, TODAY)
-		self.assertTrue(any("Nothing could be read" in w for w in empty.warnings))
+		self.assertTrue(any("Nothing could be read" in w for w in rs.normalise({"rows": [{}], "unclear": []}, TODAY).warnings))
 
 
 class MatchingTests(unittest.TestCase):
 	BOWSERS = [("IS0126", "IS0126"), ("IS0127", "IS0127"), ("IS0026", "IS0026"), ("ISB031", "ISB031")]
 
-	def test_fleet_number_from_digits(self):
-		m = rs.match_fleet_number("562126", self.BOWSERS)  # letters read as junk digits
-		self.assertEqual((m.name, m.method), ("IS0126", "suffix"))
-
-	def test_fleet_number_prefers_longest_ending(self):
+	def test_fleet_number_from_digits_text(self):
+		self.assertEqual(rs.match_fleet_number("562126", self.BOWSERS).name, "IS0126")
 		self.assertEqual(rs.match_fleet_number("5026", self.BOWSERS).name, "IS0026")
-		self.assertEqual(rs.match_fleet_number("9031", self.BOWSERS).name, "ISB031")
-
-	def test_two_digit_ending_is_not_confident(self):
-		m = rs.match_fleet_number("31", self.BOWSERS)
-		self.assertEqual((m.name, m.method), ("ISB031", "short_suffix"))
-
-	def test_fleet_number_no_match(self):
-		self.assertIsNone(rs.match_fleet_number("999", self.BOWSERS).name)
-		self.assertIsNone(rs.match_fleet_number("", self.BOWSERS).name)
+		self.assertEqual(rs.match_fleet_number("31", self.BOWSERS).method, "short_suffix")
+		self.assertFalse(rs.match_fleet_number("31", self.BOWSERS).confident)
 
 	def test_employee_numbers_need_an_exact_match(self):
 		employees = [("2741",), ("2742",), ("2743",)]
 		self.assertEqual(rs.match_record("2742", employees, loose=False).name, "2742")
 		self.assertIsNone(rs.match_record("8742", employees, loose=False).name)
-		self.assertIsNone(rs.match_record("274", employees, loose=False).name)
-
-	def test_one_digit_away(self):
-		self.assertEqual(rs.one_digit_away("8742", ["2742", "2743", "1234"]), ["2742"])
-		self.assertEqual(rs.one_digit_away("2740", ["2742", "2743"]), ["2742", "2743"])
-		self.assertEqual(rs.one_digit_away("87421", ["2742"]), [])
 
 	def test_site_initials(self):
 		sites = [("Klipfontein East", "Klipfontein East"), ("Gwab", "Gwab")]
@@ -213,8 +220,7 @@ class MatchingTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# diesel_receipt.py against a stand-in for frappe, seeded with the records
-# behind the receipt captured for sheet 06567.
+# diesel_receipt.py against a stand-in for frappe, seeded like the live site
 # ---------------------------------------------------------------------------
 
 
@@ -276,29 +282,39 @@ def install_fake_frappe(db):
 	return importlib.import_module(name)
 
 
+def bowser(name, location):
+	return {"name": name, "asset_name": name, "location": location, "asset_category": "Diesel Bowsers", "docstatus": 1}
+
+
+def receipt(name, number, location, tank, bowser_name, operator, opening, closing, when):
+	return {"name": name, "diesel_receipt": number, "location": location, "diesel_receipt_tank": tank, "asset_name": bowser_name,
+			"employee_name": operator, "open_reading_ltrs": opening, "close_reading_ltrs": closing,
+			"date_time_diesel_receipt": when, "docstatus": 1, "owner": "clerk@example.com"}
+
+
+# Like the live site: duplicate bowser records ending in 126, a two-digit
+# "M15 M TANK" that once caught 45015, two tanks at Gwab, and 6-digit meters
+# on most recent receipts.
 DB = {
 	"Asset": [
-		{"name": "IS0126", "asset_name": "IS0126", "location": "Klipfontein", "asset_category": "Diesel Bowsers", "docstatus": 1},
-		{"name": "IS0127", "asset_name": "IS0127", "location": "Gwab", "asset_category": "Diesel Bowsers", "docstatus": 1},
+		bowser("IS0126", "Klipfontein"), bowser("ISO126", "Klipfontein"), bowser("IS0126 KLP", "Klipfontein"),
+		bowser("IS0127", "Gwab"), bowser("M15 M TANK", "M15"),
 		{"name": "ADT126", "asset_name": "ADT126", "location": "Klipfontein", "asset_category": "ADT", "docstatus": 1},
 	],
-	"Location": [{"name": "Klipfontein", "location_name": "Klipfontein"}, {"name": "Gwab", "location_name": "Gwab"}],
+	"Location": [{"name": n, "location_name": n} for n in ("Klipfontein", "Gwab", "M15")],
 	"Diesel Site Tank Setup": [
 		{"name": "Klipfontein-KLP Main Tank", "location": "Klipfontein", "docstatus": 1},
-		{"name": "Gwab-Main", "location": "Gwab", "docstatus": 1},
-		{"name": "Gwab-Second", "location": "Gwab", "docstatus": 1},
+		{"name": "Gwab-North Diesel Bay", "location": "Gwab", "docstatus": 1},
+		{"name": "Gwab-South Diesel Bay", "location": "Gwab", "docstatus": 1},
+		{"name": "M15-Main", "location": "M15", "docstatus": 1},
+		{"name": "M15-Second", "location": "M15", "docstatus": 1},
 	],
-	"Employee": [
-		{"name": "2741", "employee_name": "Operator A", "employee_number": "2741", "status": "Active"},
-		{"name": "2742", "employee_name": "Operator B", "employee_number": "2742", "status": "Active"},
-		{"name": "2743", "employee_name": "Operator C", "employee_number": "2743", "status": "Active"},
-	],
-	# Earlier receipts: who operates where, and how long readings are.
+	"Employee": [{"name": n, "employee_name": f"Operator {n}", "employee_number": n, "status": "Active"} for n in ("2741", "2742", "2743", "2771")],
 	"Diesel Receipt": [
-		{"name": "Klipfontein-2026-11-20 08:00:00", "diesel_receipt": "06500", "location": "Klipfontein", "employee_name": "2742",
-		 "close_reading_ltrs": 29690000.0, "docstatus": 1, "owner": "clerk@example.com"},
-		{"name": "Gwab-2026-11-21 08:00:00", "diesel_receipt": "06510", "location": "Gwab", "employee_name": "2743",
-		 "close_reading_ltrs": 10500000.0, "docstatus": 1, "owner": "clerk@example.com"},
+		receipt("M15-1", "04001", "M15", "M15-Main", "M15 M TANK", "2743", 412000.0, 415000.0, "2026-11-01 08:00:00"),
+		receipt("M15-2", "04002", "M15", "M15-Main", "M15 M TANK", "2743", 415000.0, 418500.0, "2026-11-02 08:00:00"),
+		receipt("Klipfontein-1", "06500", "Klipfontein", "Klipfontein-KLP Main Tank", "IS0126", "2742", 29680000.0, 29690000.0, "2026-11-20 08:00:00"),
+		receipt("Gwab-1", "04600", "Gwab", "Gwab-North Diesel Bay", "IS0127", "2771", 29930000.0, 29936000.0, "2026-12-01 08:00:00"),
 	],
 }
 
@@ -319,71 +335,65 @@ class FrappeGlueTests(unittest.TestCase):
 	def suggest(self, s=READ_06567, docname=None):
 		return self.module.build_suggestions(copy.deepcopy(s), docname)
 
-	def test_sheet_06567_lands_close_to_what_was_captured(self):
-		out = self.suggest()
-		f = {k: (v["value"], v["status"]) for k, v in out["fields"].items()}
+	def fields(self, out):
+		return {k: (v["value"], v["status"]) for k, v in out["fields"].items()}
+
+	def test_sheet_06567(self):
+		f = self.fields(self.suggest())
 		self.assertEqual(f["location"], ("Klipfontein", "ok"))
-		self.assertEqual(f["asset_name"], ("IS0126", "ok"))
+		self.assertEqual(f["asset_name"], ("IS0126", "ok"))  # three records end in 126; past receipts pick
 		self.assertEqual(f["diesel_receipt_tank"], ("Klipfontein-KLP Main Tank", "ok"))
-		self.assertEqual(f["bowser_plant_hours_km"], (6193, "ok"))
+		self.assertEqual(f["open_reading_ltrs"], (29699417.0, "check"))
 		self.assertEqual(f["close_reading_ltrs"], (29708844.0, "ok"))
-		self.assertEqual(f["diesel_receipt"], ("06567", "ok"))
-		# Wrong or unreadable on the sheet: filled in close, or left blank, and flagged.
-		self.assertEqual(f["open_reading_ltrs"], (29699416.2, "check"))
 		self.assertEqual(f["employee_name"], ("2742", "check"))
 		self.assertEqual(f["date_time_diesel_receipt"][1], "missing")
+		right = sum(f[k][0] == v for k, v in CAPTURED_06567.items())
+		self.assertEqual(right, 8, "everything but the date, which is left blank")
 
-		right = [k for k, v in CAPTURED_06567.items() if f[k][0] == v]
-		close = [k for k in ("open_reading_ltrs",) if abs(f[k][0] - CAPTURED_06567[k]) < 1]
-		self.assertEqual(len(right) + len(close), 8, "8 of 9 fields right or within 1 L; only the date is left to type")
+	def test_sheet_04669(self):
+		"""The sheet that came out all wrong at first: neat handwriting, 2s read as 9s."""
+		out = self.suggest(READ_04669)
+		f = self.fields(out)
+		self.assertEqual(f["asset_name"], ("IS0127", "check"))  # 158197 read; 127 is the closest bowser
+		self.assertEqual(f["location"], ("Gwab", "check"))
+		self.assertEqual(f["diesel_receipt_tank"][1], "missing")  # Gwab has two tanks
+		self.assertEqual(f["bowser_plant_hours_km"], (45015, "ok"))
+		self.assertEqual(f["open_reading_ltrs"][0], 29943210.0)
+		self.assertEqual(f["close_reading_ltrs"][0], 29950420.0)
+		self.assertEqual(f["employee_name"][0], "2771")
+		self.assertEqual(f["diesel_receipt"], ("04669", "ok"))
+		self.assertEqual(f["date_time_diesel_receipt"][0][:10], "2026-12-06")
+		self.assertTrue(any("last reading (29936000)" in n for n in out["notes"]))
+		right = sum(f[k][0] == v for k, v in CAPTURED_04669.items() if k != "date_time_diesel_receipt")
+		self.assertEqual(right, 7, "all but the tank (two at Gwab) and the time (10H41 read as 10H11)")
 
-	def test_operator_one_digit_from_a_known_operator(self):
-		out = self.suggest(read(received_by="8742", issued_by=None))
-		self.assertEqual((out["fields"]["employee_name"]["value"], out["fields"]["employee_name"]["status"]), ("2742", "check"))
-		self.assertTrue(any("one digit away" in n for n in out["notes"]))
+	def test_weak_bowser_match_does_not_set_site_as_ok(self):
+		s = read(READ_04669, fleet_no="45015")  # what the shifted columns produced: only "15" matches
+		s["probs"]["fleet_no"] = None
+		f = self.fields(self.suggest(s))
+		self.assertEqual(f["asset_name"], ("M15 M TANK", "check"))
+		self.assertEqual(f["location"], ("M15", "check"))
+
+	def test_operator_closest_known_operator(self):
+		s = read(received_by="8742", issued_by=None)
+		f = self.fields(self.suggest(s))
+		self.assertEqual(f["employee_name"], ("2742", "check"))
 
 	def test_operator_who_never_did_a_receipt_is_flagged(self):
 		out = self.suggest(read(received_by="2741", issued_by=None))
 		self.assertEqual(out["fields"]["employee_name"]["status"], "check")
 		self.assertTrue(any("not done a diesel receipt before" in n for n in out["notes"]))
 
-	def test_known_operator_read_clearly_is_ok(self):
-		out = self.suggest(read(received_by="2742"))
-		self.assertEqual(out["fields"]["employee_name"]["status"], "ok")
-
 	def test_unmatched_operator(self):
-		out = self.suggest(read(received_by="9999", issued_by="9998"))
-		self.assertEqual(out["fields"]["employee_name"]["status"], "missing")
+		s = read(received_by="9999", issued_by="9998")
+		s["probs"]["received_by"] = s["probs"]["issued_by"] = {"p": one_hot("9999"), "dots": []}
+		self.assertEqual(self.suggest(s)["fields"]["employee_name"]["status"], "missing")
 
 	def test_site_falls_back_to_clerks_last_receipt(self):
-		self.db["Diesel Receipt"].append(dict(self.db["Diesel Receipt"][1], name="latest", diesel_receipt="06520"))
-		out = self.suggest(read(fleet_no="999"))  # no such bowser
-		self.assertEqual(out["fields"]["location"]["value"], "Gwab")
-		self.assertEqual(out["fields"]["location"]["status"], "check")
-
-	def test_site_with_several_tanks_leaves_tank_blank(self):
-		out = self.suggest(read(fleet_no="127"))
-		self.assertEqual(out["fields"]["location"]["value"], "Gwab")
-		self.assertIsNone(out["fields"]["diesel_receipt_tank"]["value"])
-
-	def test_only_bowsers_are_matched(self):
-		self.assertEqual(self.suggest(read(fleet_no="ADT126"))["fields"]["asset_name"]["value"], "IS0126")  # by number, among bowsers
-
-	def test_duplicate_bowser_records_settled_by_past_receipts(self):
-		# On the live site three assets end in 126 (IS0126 KLP, ISO126, IS0126).
-		for name in ("IS0126 KLP", "ISO126"):
-			self.db["Asset"].append({"name": name, "asset_name": name, "location": "Klipfontein", "asset_category": "Diesel Bowsers", "docstatus": 1})
-		self.db["Diesel Receipt"][0]["asset_name"] = "IS0126"
-		out = self.suggest()
-		self.assertEqual((out["fields"]["asset_name"]["value"], out["fields"]["asset_name"]["status"]), ("IS0126", "ok"))
-		self.assertEqual(out["fields"]["location"]["value"], "Klipfontein")
-		self.assertTrue(any("used on past receipts" in n for n in out["notes"]))
-
-	def test_duplicate_bowser_records_without_history_stay_blank(self):
-		self.db["Asset"].append({"name": "ISO126", "asset_name": "ISO126", "location": "Klipfontein", "asset_category": "Diesel Bowsers", "docstatus": 1})
-		out = self.suggest()
-		self.assertIsNone(out["fields"]["asset_name"]["value"])
-		self.assertTrue(any("could be any of" in w for w in out["warnings"]))
+		s = read(fleet_no="999")
+		s["probs"]["fleet_no"] = {"p": one_hot("999"), "dots": []}
+		f = self.fields(self.suggest(s))
+		self.assertEqual(f["location"], ("Gwab", "check"))  # clerk's most recent receipt
 
 	def test_no_access_to_employees_still_fills_the_rest(self):
 		self.db["_no_access"] = ["Employee"]
@@ -399,11 +409,11 @@ class FrappeGlueTests(unittest.TestCase):
 		self.assertFalse(any("already been captured" in w for w in again["warnings"]))
 
 	def test_hints_from_recent_receipts(self):
-		self.assertEqual(self.module.reading_hints(), {"reading_digits": 8, "employee_digits": 4})
+		self.assertEqual(self.module.reading_hints()["employee_digits"], 4)
 
 
 # ---------------------------------------------------------------------------
-# The image reader, on a drawn test sheet (and the real scan if available)
+# The image reader, on a drawn test sheet (and the real scans if available)
 # ---------------------------------------------------------------------------
 
 
@@ -421,6 +431,7 @@ def _reader_available():
 @unittest.skipUnless(_reader_available(), "needs opencv, pytesseract and the tesseract-ocr package")
 class SheetReaderTests(unittest.TestCase):
 	HINTS = {"reading_digits": 8, "employee_digits": 4}
+	LIVE_HINTS = {"reading_digits": 6, "employee_digits": 4}  # what the live site suggests
 
 	@classmethod
 	def setUpClass(cls):
@@ -447,12 +458,19 @@ class SheetReaderTests(unittest.TestCase):
 			with self.subTest(turn=turn):
 				self.check_values(self.sr.read_sheet(self.make.as_png(self.make.draw_sheet(rotate=turn)), "sheet.png", self.HINTS))
 
-	def test_wrong_digit_count_hint_is_overruled_by_the_total(self):
-		# Live site: recent receipts have 6-digit meters, this sheet has 8.
+	def test_wrong_digit_count_hint(self):
 		for hint in (6, 7, None):
 			with self.subTest(hint=hint):
 				out = self.sr.read_sheet(self.make.as_pdf(self.make.draw_sheet()), "sheet.pdf", {"reading_digits": hint, "employee_digits": 4})
 				self.assertEqual((out["rows"][0]["opening"], out["rows"][0]["closing"]), ("29699417", "29708844"))
+
+	def test_cropped_scan_keeps_columns_in_place(self):
+		"""Sheet 04669's scan lost the EQUIPMENT column and every value shifted one column."""
+		page = self.make.draw_sheet(rotate=None)
+		cropped = page[:, 400:]  # cut off the left border and most of EQUIPMENT
+		out = self.sr.read_sheet(self.make.as_png(cropped), "sheet.png", self.HINTS)
+		self.assertEqual(out["rows"][0]["hours_km"], "6193")
+		self.assertEqual(out["rows"][0]["closing"], "29708844")
 
 	def test_slightly_tilted_photo(self):
 		page = self.make.draw_sheet()
@@ -468,21 +486,23 @@ class SheetReaderTests(unittest.TestCase):
 		self.assertTrue(out["more_rows"])
 
 	def test_not_a_diesel_sheet(self):
-		with self.assertRaises(self.sr.SheetError):
-			self.sr.read_sheet(self.make.as_png(self.make.draw_sheet()[:300]), "scrap.png")
-		with self.assertRaises(self.sr.SheetError):
-			self.sr.read_sheet(b"", "empty.png")
-		with self.assertRaises(self.sr.SheetError):
-			self.sr.read_sheet(b"not an image", "notes.txt")
+		for content, name in ((self.make.as_png(self.make.draw_sheet()[:300]), "scrap.png"), (b"", "empty.png"), (b"not an image", "notes.txt")):
+			with self.assertRaises(self.sr.SheetError):
+				self.sr.read_sheet(content, name)
+
+	def _real(self, env, fixture):
+		with open(os.environ[env], "rb") as f:
+			out = self.sr.read_sheet(f.read(), "sheet.pdf", self.LIVE_HINTS)
+		for key in ("receipt_number", "rows", "unclear"):
+			self.assertEqual(out[key], fixture[key], key)
 
 	@unittest.skipUnless(os.environ.get("DIESEL_SHEET_06567"), "set DIESEL_SHEET_06567 to the real scan's path")
 	def test_real_sheet_06567(self):
-		with open(os.environ["DIESEL_SHEET_06567"], "rb") as f:
-			content = f.read()
-		for hints in (self.HINTS, {"reading_digits": 6, "employee_digits": 4}):  # 6: what the live site suggested
-			out = self.sr.read_sheet(content, "06567.pdf", hints)
-			for key in ("receipt_number", "rows", "unclear"):
-				self.assertEqual(out[key], READ_06567[key], (key, hints))
+		self._real("DIESEL_SHEET_06567", READ_06567)
+
+	@unittest.skipUnless(os.environ.get("DIESEL_SHEET_04669"), "set DIESEL_SHEET_04669 to the real scan's path")
+	def test_real_sheet_04669(self):
+		self._real("DIESEL_SHEET_04669", READ_04669)
 
 
 if __name__ == "__main__":

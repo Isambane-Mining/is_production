@@ -76,12 +76,12 @@ def known_operators(location: str | None = None) -> list[str]:
 def build_suggestions(sheet: dict, docname: str | None = None) -> dict:
 	"""Normalise a sheet read and resolve its link fields. Split out so tests can skip the image."""
 	result = receipt_scan.normalise(sheet, today=getdate())
-	resolve_links(result)
+	resolve_links(result, docname)
 	warn_if_duplicate(result, docname)
 	return result.to_dict()
 
 
-def resolve_links(result: receipt_scan.ScanResult) -> None:
+def resolve_links(result: receipt_scan.ScanResult, docname: str | None = None) -> None:
 	fields, lookups = result.fields, result.lookups
 	FieldValue = receipt_scan.FieldValue
 
@@ -94,11 +94,18 @@ def resolve_links(result: receipt_scan.ScanResult) -> None:
 	)
 	written_fleet = lookups.get("asset_name")
 
+	fleet_probs = (result.sheet.get("probs") or {}).get("fleet_no")
+
 	def match_bowser(candidates):
 		records = [(b.name, b.asset_name) for b in candidates]
 		found = receipt_scan.match_record(written_fleet, records, loose=False)
 		if not found.name and found.method != "ambiguous":
-			found = receipt_scan.match_fleet_number(written_fleet, records)
+			by_number = {}
+			for b in candidates:
+				by_number.setdefault(receipt_scan.fleet_number(b.asset_name or b.name), []).append(b.name)
+			found = receipt_scan.fit_record(fleet_probs, by_number)
+			if found.method == "none":
+				found = receipt_scan.match_fleet_number(written_fleet, records)
 		if found.method == "ambiguous":
 			found = _by_history(result, found)
 		return found
@@ -112,7 +119,7 @@ def resolve_links(result: receipt_scan.ScanResult) -> None:
 	location = candidate_sites.pop() if len(candidate_sites) == 1 else None
 	written_site = lookups.get("location")
 	if location:
-		fields["location"] = FieldValue(location, written_site, "ok")
+		fields["location"] = FieldValue(location, written_site, "ok" if asset_match.confident else "check")
 	else:
 		locations = _records(result, "Location", fields=["name", "location_name"])
 		site_match = receipt_scan.match_record(written_site, [(l.name, l.location_name) for l in locations], allow_initials=True)
@@ -155,6 +162,29 @@ def resolve_links(result: receipt_scan.ScanResult) -> None:
 	# 4. Operator
 	fields["employee_name"] = resolve_operator(result, location)
 
+	# 5. Readings again, now that we know the meter: its last reading fixes
+	#    the leading digits that subtraction alone can't.
+	reference = last_reading(fields.get("diesel_receipt_tank") and fields["diesel_receipt_tank"].value, fields["asset_name"].value, docname)
+	if reference:
+		receipt_scan.refine_readings(result, reference)
+
+
+def last_reading(tank: str | None, bowser: str | None, docname: str | None = None) -> str | None:
+	"""The closing reading of the latest receipt from the same tank (else the same bowser)."""
+	for field, value in (("diesel_receipt_tank", tank), ("asset_name", bowser)):
+		if not value:
+			continue
+		rows = frappe.get_all(
+			"Diesel Receipt",
+			filters={"docstatus": 1, field: value, "name": ["!=", docname or ""]},
+			fields=["close_reading_ltrs"],
+			order_by="date_time_diesel_receipt desc",
+			limit=1,
+		)
+		if rows and rows[0].close_reading_ltrs:
+			return str(int(rows[0].close_reading_ltrs))
+	return None
+
 
 def _by_history(result, match: receipt_scan.Match) -> receipt_scan.Match:
 	"""Several bowsers fit (e.g. duplicate asset records): take the one past receipts use most."""
@@ -179,7 +209,8 @@ def _by_history(result, match: receipt_scan.Match) -> receipt_scan.Match:
 def resolve_operator(result: receipt_scan.ScanResult, location: str | None) -> receipt_scan.FieldValue:
 	"""Employee numbers are dense (2741, 2742, 2743 can all be real people), so
 	no loose matching: an exact match, preferably on someone who has done diesel
-	receipts before, or a one-digit near miss on a known operator, flagged."""
+	receipts before, or else the known operator whose number best fits the
+	handwriting, flagged."""
 	FieldValue = receipt_scan.FieldValue
 	lookups = result.lookups
 	received, issued = lookups.get("employee_name"), lookups.get("other_operator")
@@ -203,13 +234,16 @@ def resolve_operator(result: receipt_scan.ScanResult, location: str | None) -> r
 			result.notes.append(_("{0} has not done a diesel receipt before. Check the operator.").format(match.name))
 		return FieldValue(match.name, written, "ok" if trusted else "check")
 
-	for written in (received, issued):
-		near = receipt_scan.one_digit_away(written, known)
-		if len(near) == 1:
+	probs = result.sheet.get("probs") or {}
+	for column, written in ((receipt_scan.OPERATOR_COLUMN, received), (receipt_scan.OTHER_OPERATOR_COLUMN, issued)):
+		match = receipt_scan.fit_record(probs.get(column), {o: [o] for o in known})
+		if match.name:
 			result.notes.append(
-				_("Operator read as '{0}', which matches no one; {1} is one digit away and has done receipts before.").format(written, near[0])
+				_("Operator read as '{0}', which matches no one; the closest fit among people who have done receipts here is {1}.").format(
+					written or "", match.name
+				)
 			)
-			return FieldValue(near[0], written, "check")
+			return FieldValue(match.name, written, "check")
 
 	if received or issued:
 		result.warnings.append(_("Could not match the operator (read as '{0}'); please choose them.").format(received or issued))
@@ -231,9 +265,11 @@ def _records(result, doctype: str, **kwargs) -> list:
 def _link_field(result, label: str, written, match: receipt_scan.Match) -> receipt_scan.FieldValue:
 	FieldValue = receipt_scan.FieldValue
 	if match.name:
-		if not match.confident and match.method not in ("suffix", "history"):
-			result.notes.append(_("{0}: matched '{1}' to {2} ({3} match).").format(label, written, match.name, match.method))
-		return FieldValue(match.name, written, "ok" if match.confident or match.method in ("suffix", "history") else "check")
+		if match.method == "fit" and not match.confident:
+			result.notes.append(_("{0}: read as '{1}'; the closest fit is {2}.").format(label, written, match.name))
+		elif not match.confident:
+			result.notes.append(_("{0}: matched '{1}' to {2} on its last digits only.").format(label, written, match.name))
+		return FieldValue(match.name, written, "ok" if match.confident else "check")
 	if not written:
 		result.warnings.append(_("{0} is blank on the sheet.").format(label))
 	elif match.method == "ambiguous":

@@ -36,6 +36,7 @@ import numpy as np
 DPI = 300
 TARGET_LONG_SIDE = 3300  # A4 at 300 dpi
 LOW_CONFIDENCE = 0.8
+READING_LENGTHS = range(5, 10)  # digit counts tried for meter readings
 MODEL_PATH = Path(__file__).with_name("digit_model.npz")
 
 # Column headings as printed, in their usual order.
@@ -169,6 +170,29 @@ def _heading_of(text: str) -> str | None:
 	return None
 
 
+def _fill_columns(found: dict[str, int], n_cells: int) -> dict[str, int]:
+	"""Keep the columns whose headings were read; place a missing one only
+	where its neighbour in the usual order says it must be.
+
+	Scans are often cropped (sheet 04669 lost its EQUIPMENT column and gained
+	a stray edge line), so the cell count alone can't be trusted.
+	"""
+	names = list(COLUMNS)
+	columns = dict(found)
+	for _ in range(len(names)):  # repeat so gaps fill in from both sides
+		for k, name in enumerate(names):
+			if name in columns:
+				continue
+			guess = None
+			if k > 0 and names[k - 1] in columns:
+				guess = columns[names[k - 1]] + 1
+			elif k + 1 < len(names) and names[k + 1] in columns:
+				guess = columns[names[k + 1]] - 1
+			if guess is not None and 0 <= guess < n_cells and guess not in columns.values():
+				columns[name] = guess
+	return columns
+
+
 def find_table(page: np.ndarray) -> Table:
 	"""Turn the page until the printed headings are found, and map the columns."""
 	if page.shape[0] > page.shape[1]:  # the sheet is landscape
@@ -194,9 +218,7 @@ def find_table(page: np.ndarray) -> Table:
 					name = _heading_of(_ocr(gray[ys[i] : ys[i + 1], xs[c] : xs[c + 1]]))
 					if name and name not in columns:
 						columns[name] = c
-				if len(columns) < len(COLUMNS) and len(xs) - 1 == len(COLUMNS):
-					columns = {name: c for c, name in enumerate(COLUMNS)}  # standard layout
-				return Table(upright, gray, ink, ys, xs, i, columns)
+				return Table(upright, gray, ink, ys, xs, i, _fill_columns(columns, len(xs) - 1))
 
 	raise SheetError(
 		"Could not find the diesel sheet table in this file. Use a straight, well-lit scan or photo of the whole sheet."
@@ -305,8 +327,11 @@ def _mean_log_confidence(ink, profile, a, b, k, stroke) -> float:
 	return float(np.mean(np.log(_classify(np.stack(pieces).reshape(len(pieces), -1)).max(axis=1) + 1e-9)))
 
 
-def read_digits(ink: np.ndarray, n: int | None = None, slant: float = 0.0) -> tuple[str, list[float]]:
-	"""Read a cell's handwriting as digits (and a decimal point).
+def classify_cell(ink: np.ndarray, n: int | None = None, slant: float = 0.0) -> tuple[np.ndarray, set[int]]:
+	"""Cut a cell's handwriting into digits and classify each one.
+
+	Returns a (digits, 10) array of probabilities, and the positions with a
+	decimal point before them.
 
 	`n` is the expected number of digits, if known: touching digits are then
 	split and broken ones joined to reach it. `slant` straightens slanted
@@ -314,7 +339,7 @@ def read_digits(ink: np.ndarray, n: int | None = None, slant: float = 0.0) -> tu
 	"""
 	rows = np.where(ink.any(axis=1))[0]
 	if not len(rows):
-		return "", []
+		return np.zeros((0, 10)), set()
 	if slant:
 		ink = _shear(ink, slant)
 	th = rows[-1] - rows[0] + 1  # text height
@@ -332,7 +357,7 @@ def read_digits(ink: np.ndarray, n: int | None = None, slant: float = 0.0) -> tu
 			continue
 		marks.append((a, b))
 	if not marks:
-		return "", []
+		return np.zeros((0, 10)), set()
 
 	widths = np.array([b - a for a, b in marks], float)
 	counts = np.maximum(1, np.round(widths / (0.62 * th))).astype(int)
@@ -365,9 +390,14 @@ def read_digits(ink: np.ndarray, n: int | None = None, slant: float = 0.0) -> tu
 			if ink[:, pa:pb].any():
 				pieces.append(_to_mnist(ink[:, pa:pb], stroke))
 	if not pieces:
-		return "", []
+		return np.zeros((0, 10)), set()
 
-	probs = _classify(np.stack(pieces).reshape(len(pieces), -1))
+	return _classify(np.stack(pieces).reshape(len(pieces), -1)), dot_before
+
+
+def read_digits(ink: np.ndarray, n: int | None = None, slant: float = 0.0) -> tuple[str, list[float]]:
+	"""Best guess at a cell's digits, with each digit's confidence."""
+	probs, dot_before = classify_cell(ink, n, slant)
 	text = ""
 	for i, p in enumerate(probs):
 		if i in dot_before:
@@ -404,15 +434,14 @@ def read_receipt_number(table: Table) -> str | None:
 	return max(digits, key=len) if digits else None
 
 
-def read_date(table: Table, slant: float = 0.0) -> tuple[str | None, float]:
-	"""The handwritten date next to the printed 'DATE:' label above the table."""
+def date_ink(table: Table) -> np.ndarray | None:
+	"""The handwriting next to the printed 'DATE:' label above the table."""
 	import pytesseract
 
 	top, bottom = table.ys[0], table.ys[table.header]
 	if bottom - top < 20:
-		return None, 0.0
-	band = table.gray[top:bottom]
-	data = pytesseract.image_to_data(band, config="--psm 11", output_type=pytesseract.Output.DICT)
+		return None
+	data = pytesseract.image_to_data(table.gray[top:bottom], config="--psm 11", output_type=pytesseract.Output.DICT)
 	for i, word in enumerate(data["text"]):
 		word = word.strip()
 		if not word.upper().startswith("DATE"):
@@ -421,21 +450,26 @@ def read_date(table: Table, slant: float = 0.0) -> tuple[str | None, float]:
 		left = data["left"][i] + int(data["width"][i] * 5 / max(len(word), 5))
 		rows = [y for y in table.ys if top <= y <= bottom]
 		r0, r1 = rows[0], rows[1] if len(rows) > 1 else bottom
-		ink = _strip_guide_line(cell_ink(table, r0, r1, left, table.xs[-1]))
-		for n in (10, 8):  # with or without the two slashes
-			text, conf = read_digits(ink, n, slant)
-			if len(text.replace('.', '')) != n:
-				continue
-			text = text.replace('.', '')
-			digits = text[:2] + text[3:5] + text[6:] if n == 10 else text
-			try:
-				day = date(int(digits[4:8]), int(digits[2:4]), int(digits[:2]))
-			except ValueError:
-				continue
-			if not 2000 <= day.year <= 2100:
-				continue
-			return f"{day:%d/%m/%Y}", min(conf)
+		return _strip_guide_line(cell_ink(table, r0, r1, left, table.xs[-1]))
+	return None
+
+
+def read_date(ink: np.ndarray | None, slant: float = 0.0) -> tuple[str | None, float]:
+	"""Best-guess reading of the date as DD/MM/YYYY, if the digits make a date."""
+	if ink is None or not ink.any():
 		return None, 0.0
+	for n in (10, 8):  # with or without the two separators
+		text, conf = read_digits(ink, n, slant)
+		text = text.replace(".", "")
+		if len(text) != n:
+			continue
+		digits = text[:2] + text[3:5] + text[6:] if n == 10 else text
+		try:
+			day = date(int(digits[4:8]), int(digits[2:4]), int(digits[:2]))
+		except ValueError:
+			continue
+		if 2000 <= day.year <= 2100:
+			return f"{day:%d/%m/%Y}", min(conf)
 	return None, 0.0
 
 
@@ -510,9 +544,28 @@ def read_sheet(content: bytes, filename: str = "", hints: dict | None = None) ->
 	row["time"] = _as_time(row["time"])
 
 	receipt_number = read_receipt_number(table)
-	sheet_date, date_conf = read_date(table, slant)
+	ink_date = date_ink(table)
+	sheet_date, date_conf = read_date(ink_date, slant)
 	if sheet_date and date_conf < LOW_CONFIDENCE:
 		unclear.append("date")
+
+	# Per-digit probabilities, so the form can choose the most likely of the
+	# values that are actually possible (a real bowser, a real date, readings
+	# that add up to the total) instead of trusting each digit on its own.
+	def probs(ink, n=None):
+		if ink is None or not ink.any():
+			return None
+		p, dots = classify_cell(ink, n, slant)
+		return {"p": np.round(p, 4).tolist(), "dots": sorted(dots)}
+
+	digit_probs = {col: probs(inks[col]) for col in ("fleet_no", "total_litres", "time", "received_by", "issued_by")}
+	if hints.get("employee_digits"):
+		for col in ("received_by", "issued_by"):
+			digit_probs[col] = probs(inks[col], hints["employee_digits"]) or digit_probs[col]
+	digit_probs["readings"] = {
+		n: {"opening": probs(inks["opening"], n), "closing": probs(inks["closing"], n)} for n in READING_LENGTHS
+	}
+	digit_probs["date"] = [probs(ink_date, 10), probs(ink_date, 8)]
 
 	return {
 		"receipt_number": receipt_number,
@@ -525,6 +578,7 @@ def read_sheet(content: bytes, filename: str = "", hints: dict | None = None) ->
 		"confidence": confidence,
 		"more_rows": _row_is_filled(table, row_top + 1),
 		"slant": slant,
+		"probs": digit_probs,
 	}
 
 
@@ -538,14 +592,14 @@ def _number(text) -> float | None:
 def _best_readings(inks: dict, reads: dict, hint: int | None, slant: float):
 	"""Pick how many digits the opening and closing readings have.
 
-	Touching digits make the count uncertain, so try each likely count (as
-	read, the database's usual count, and each reading's own count) and keep
+	Touching digits make the count uncertain, so try each likely count (5 to 9,
+	the database's usual count, and each reading's own count) and keep
 	the pair where closing - opening comes closest to the sheet's total, which
 	is short and reads reliably. Without a total, keep the most confident pair.
 	"""
 	total = _number(reads["total_litres"][0])
 	options = [(reads["opening"], reads["closing"])]
-	lengths = {hint} | {len(reads[c][0].replace(".", "")) for c in ("opening", "closing") if reads[c][0]}
+	lengths = {hint} | set(READING_LENGTHS) | {len(reads[c][0].replace(".", "")) for c in ("opening", "closing") if reads[c][0]}
 	for n in sorted(x for x in lengths if x):
 		pair = tuple(read_digits(inks[c], n, slant) if inks[c] is not None else ("", []) for c in ("opening", "closing"))
 		options.append(pair)

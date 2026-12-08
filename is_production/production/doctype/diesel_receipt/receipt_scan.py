@@ -13,9 +13,10 @@ diesel_receipt.py.
 from __future__ import annotations
 
 import difflib
+import math
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 # Opening/closing readings are whole litres, but the written total sometimes
 # carries a decimal (sheet 06567: readings give 9427, total says 9427.8).
@@ -51,7 +52,7 @@ class ScanResult:
 			"fields": {k: v.to_dict() for k, v in self.fields.items()},
 			"warnings": self.warnings,
 			"notes": self.notes,
-			"sheet": self.sheet,
+			"sheet": {k: v for k, v in self.sheet.items() if k != "probs"},  # probabilities stay on the server
 		}
 
 
@@ -166,11 +167,22 @@ def normalise(sheet: dict, today: date) -> ScanResult:
 	raw_date, raw_time = sheet.get("date"), row.get("time")
 	day, hm = parse_date(raw_date), parse_time(raw_time)
 	read_as = " ".join(x for x in (raw_date, raw_time) if x) or None
+	probs = sheet.get("probs") or {}
+	time_status = flag("time")
+	if not hm and (picked := choose_time(probs.get("time"))):
+		hm, time_status = picked[0], "check"
+	date_status = None
+	picked = choose_date(probs.get("date"), today) if not day or abs((day - today).days) > DATE_WINDOW_DAYS else None
+	if picked and picked[1].margin >= CLEAR_WIN:  # a close second means it's a guess: leave it blank
+		day, date_status = picked[0], picked[1].status
+		result.notes.append(f"Date worked out as {day:%d/%m/%Y}, the closest fit to the handwriting among recent dates.")
 	if not day:
 		result.fields["date_time_diesel_receipt"] = FieldValue(None, read_as, "missing")
 		result.warnings.append("Could not read the date; please enter it." + (f" The time reads as {hm[0]:02d}:{hm[1]:02d}." if hm else ""))
 	else:
-		status = flag("date")
+		status = date_status or flag("date")
+		if time_status == "check":
+			status = "check"
 		if not hm:
 			hm, status = (0, 0), "check"
 			result.warnings.append("Could not read the time; set to 00:00.")
@@ -191,6 +203,7 @@ def normalise(sheet: dict, today: date) -> ScanResult:
 	result.fields["open_reading_ltrs"] = FieldValue(opening, row.get("opening"), flag("opening") if opening is not None else "missing")
 	result.fields["close_reading_ltrs"] = FieldValue(closing, row.get("closing"), flag("closing") if closing is not None else "missing")
 	check_readings(result, opening, closing, total, doubtful={k for k in ("opening", "closing", "total_litres") if flag(k) == "check"})
+	refine_readings(result)
 
 	# Link fields: matched against the database later
 	result.lookups = {
@@ -256,6 +269,200 @@ def check_readings(result: ScanResult, opening, closing, total, doubtful: set[st
 
 
 # ---------------------------------------------------------------------------
+# Choosing the most likely valid value
+# ---------------------------------------------------------------------------
+#
+# The reader gives, for every handwritten digit, a probability for each of
+# 0-9. Rather than trusting the most likely digit on its own, these functions
+# score each value that is actually possible (a real bowser number, a date in
+# the last few weeks, readings that add up to the total) and pick the best.
+# A score is a "cost": -log(probability), averaged over the digits, so 0 is a
+# perfect fit and about 9 is a digit the network was sure was something else.
+
+FLOOR = 1e-4  # a digit the network gave ~0% still costs only -log(1e-4) = 9.2
+GOOD_FIT = 1.0  # mean cost per digit below which a value is trusted (OK)
+POOR_FIT = 3.5  # above this the value is not used at all
+CLEAR_WIN = 1.0  # the best value must beat the runner-up by this much to be OK
+DATE_WINDOW_DAYS = 62  # how far back a sheet's date may be
+
+
+def _cost(row, digit: int) -> float:
+	return -math.log(max(row[digit], FLOOR))
+
+
+def fit(probs: list, text: str, align: str = "right") -> float | None:
+	"""Mean cost of reading `text` from the digit probabilities.
+
+	align="right" lines `text` up with the last digits (a fleet number after
+	its letters), "left" with the first.
+	"""
+	digits = [int(ch) for ch in str(text) if ch.isdigit()]
+	if not digits or not probs or len(digits) > len(probs):
+		return None
+	rows = probs[-len(digits):] if align == "right" else probs[: len(digits)]
+	return sum(_cost(r, d) for r, d in zip(rows, digits)) / len(digits)
+
+
+@dataclass
+class Choice:
+	value: str
+	cost: float
+	margin: float  # how much worse the runner-up fits
+
+	@property
+	def status(self) -> str:
+		return "ok" if self.cost <= GOOD_FIT and self.margin >= CLEAR_WIN else "check"
+
+
+def choose(probs: list, candidates, align: str = "right") -> Choice | None:
+	"""The candidate that best fits the digits, or None if none fits well enough."""
+	scored = sorted((c, v) for v in dict.fromkeys(candidates) if (c := fit(probs, v, align)) is not None)
+	if not scored or scored[0][0] > POOR_FIT:
+		return None
+	margin = scored[1][0] - scored[0][0] if len(scored) > 1 else math.inf
+	return Choice(scored[0][1], scored[0][0], margin)
+
+
+def choose_date(date_probs: list, today: date) -> tuple[date, Choice] | None:
+	"""Most likely date in the last DATE_WINDOW_DAYS days, from the day and month digits.
+
+	date_probs: the date read as 10 symbols (DD-MM-YYYY) and as 8 (DDMMYYYY).
+	"""
+	best = None
+	for probs, separators in zip(date_probs or [], ((2, 5), ())):
+		if not probs or len(probs["p"]) != 8 + len(separators):
+			continue
+		digits = [row for i, row in enumerate(probs["p"]) if i not in separators]
+		# Score day and month only: every recent date shares the year, so its
+		# digits can't pick between them and only add noise.
+		days = {f"{d:%d%m}": d for d in (today - timedelta(days=k) for k in range(-1, DATE_WINDOW_DAYS))}
+		choice = choose(digits[:4], list(days), align="left")
+		if choice and (best is None or choice.cost < best[1].cost):
+			best = (days[choice.value], choice)
+	return best
+
+
+def choose_time(probs: dict | None) -> tuple[tuple[int, int], Choice] | None:
+	"""Most likely time of day: the first two digits are hours, the last two minutes."""
+	if not probs or len(probs["p"]) < 4:
+		return None
+	rows = probs["p"][:2] + probs["p"][-2:]
+	choice = choose(rows, [f"{h:02d}{m:02d}" for h in range(24) for m in range(60)], align="left")
+	if not choice:
+		return None
+	return (int(choice.value[:2]), int(choice.value[2:])), choice
+
+
+def solve_readings(readings: dict, total: float, reference: str | None = None) -> dict | None:
+	"""The most likely opening and closing readings whose difference is the total.
+
+	Works right to left with a borrow, like subtraction by hand: at each digit,
+	every (opening, closing) pair that gives the total's digit is considered,
+	and the cheapest combination wins. A confidently misread digit (this
+	writer's looped 2 read as 9) is overruled when the sum needs it.
+
+	readings: {digit count: {"opening": probs, "closing": probs}} from the reader.
+	reference: an earlier reading from the same meter. Its leading digits
+	hardly change between receipts, so the first few digits are pulled
+	towards it (subtraction can't tell 29950420 - 29943210 from 99950420 - 99943210).
+	"""
+	best = None
+	counts = {int(n) for n in (readings or {})}
+	if reference and len(reference) in counts:
+		counts = {len(reference)}  # same meter, same number of digits
+	for n, pair in (readings or {}).items():
+		n = int(n)
+		p_open, p_close = (pair or {}).get("opening"), (pair or {}).get("closing")
+		if n not in counts or not p_open or not p_close or len(p_open["p"]) != n or len(p_close["p"]) != n:
+			continue
+		ref = reference if reference and len(reference) == n else None
+		for t in sorted({math.floor(total), math.ceil(total)}):
+			target = str(int(t)).zfill(n)
+			if len(target) > n:
+				continue
+			solved = _subtract(p_open["p"], p_close["p"], [int(d) for d in target], ref)
+			if solved:
+				cost = solved[0] / (2 * n)
+				if best is None or cost < best["cost"]:
+					best = {"opening": solved[1], "closing": solved[2], "cost": cost, "total": t, "used_reference": solved[3]}
+	return best
+
+
+def _subtract(p_open, p_close, target, ref, prefix_weight: float = 10.0):
+	"""Cheapest digits with closing - opening = target. Returns (cost, opening, closing, used_ref)."""
+	n = len(target)
+	prefix = max(0, n - 6)  # leading digits that a meter keeps for weeks (they change every million litres)
+
+	def prior(i, d):
+		return prefix_weight if ref and i < prefix and d != int(ref[i]) else 0.0
+
+	states = {0: (0.0, "", "")}  # borrow -> (cost, opening digits, closing digits)
+	for i in reversed(range(n)):
+		nxt = {}
+		for borrow, (cost, o_s, c_s) in states.items():
+			for o in range(10):
+				co = cost + _cost(p_open[i], o) + prior(i, o)
+				for c in range(10):
+					diff = c - o - borrow
+					if diff % 10 != target[i]:
+						continue
+					nb = 1 if diff < 0 else 0
+					total = co + _cost(p_close[i], c) + prior(i, c)
+					if nb not in nxt or total < nxt[nb][0]:
+						nxt[nb] = (total, str(o) + o_s, str(c) + c_s)
+		states = nxt
+	if 0 not in states:
+		return None
+	cost, o_s, c_s = states[0]
+	used_ref = bool(ref) and any(
+		o_s[i] != _top(p_open[i]) or c_s[i] != _top(p_close[i]) for i in range(prefix)
+	)
+	return cost, o_s, c_s, used_ref
+
+
+def _top(row) -> str:
+	return str(max(range(10), key=lambda d: row[d]))
+
+
+def refine_readings(result: "ScanResult", reference: str | None = None) -> None:
+	"""Replace the readings with the most likely pair that adds up to the total.
+
+	Run by normalise() without a reference, and again by the form once it
+	knows the bowser/tank and can look up that meter's last reading.
+	"""
+	sheet = result.sheet
+	row = (sheet.get("rows") or [{}])[0] or {}
+	total = parse_number(row.get("total_litres"))
+	readings = (sheet.get("probs") or {}).get("readings")
+	if total is None or not readings:
+		return
+	solved = solve_readings(readings, total, reference)
+	if not solved or solved["cost"] > POOR_FIT:
+		return
+	open_f, close_f = result.fields["open_reading_ltrs"], result.fields["close_reading_ltrs"]
+	new_open, new_close = float(solved["opening"]), float(solved["closing"])
+	changed = new_open != parse_number(row.get("opening")) or new_close != parse_number(row.get("closing"))
+	if new_open == open_f.value and new_close == close_f.value and not changed:
+		return
+
+	# Replace whatever the simpler cross-check said about these readings.
+	result.notes[:] = [n for n in result.notes if "reading" not in n.lower()]
+	result.warnings[:] = [w for w in result.warnings if "reading" not in w.lower()]
+	for f, new, key in ((open_f, new_open, "opening"), (close_f, new_close, "closing")):
+		as_read = parse_number(row.get(key))
+		unclear = f"rows[0].{key}" in (sheet.get("unclear") or [])
+		f.value = new
+		f.status = "ok" if new == as_read and not unclear else "check"  # changed or shaky: check it
+	if changed:
+		result.notes.append(
+			f"Readings adjusted so closing - opening = {_fmt(solved['total'])} L, the sheet's total"
+			f" (read as {row.get('opening')} / {row.get('closing')})."
+		)
+	if solved["used_reference"]:
+		result.notes.append(f"Leading digits taken from this meter's last reading ({reference}).")
+
+
+# ---------------------------------------------------------------------------
 # Matching handwriting to records
 # ---------------------------------------------------------------------------
 
@@ -266,12 +473,37 @@ _LOOKALIKES = str.maketrans({"O": "0", "U": "0", "D": "0", "Q": "0", "I": "1", "
 @dataclass
 class Match:
 	name: str | None
-	method: str  # exact | lookalike | suffix | short_suffix | history | initials | contains | fuzzy | ambiguous | none
+	method: str  # exact | lookalike | fit | suffix | short_suffix | history | initials | contains | fuzzy | ambiguous | none
 	candidates: list[str] = field(default_factory=list)
+	sure: bool | None = None  # set by methods with their own measure of confidence
 
 	@property
 	def confident(self) -> bool:
-		return self.method in ("exact", "lookalike")
+		if self.sure is not None:
+			return self.sure
+		return self.method in ("exact", "lookalike", "suffix", "history")
+
+
+def fleet_number(label) -> str:
+	"""The number part of a fleet number: 'IS0127' -> '127', 'M15 M TANK' -> '15'."""
+	groups = re.findall(r"\d+", str(label or ""))
+	return groups[-1].lstrip("0") if groups else ""
+
+
+def fit_record(probs: dict | None, records: dict[str, list[str]]) -> Match:
+	"""Pick the record whose number best fits the handwritten digits.
+
+	records: {number: [record names with that number]}.
+	"""
+	if not probs or not records:
+		return Match(None, "none")
+	choice = choose(probs["p"], [n for n in records if len(n) >= 2], align="right")
+	if not choice:
+		return Match(None, "none")
+	names = records[choice.value]
+	if len(names) > 1:
+		return Match(None, "ambiguous", names[:5])
+	return Match(names[0], "fit", sure=choice.status == "ok")
 
 
 def _canon(text) -> str:
@@ -360,9 +592,3 @@ def match_fleet_number(read_digits, records: list[tuple[str, ...]]) -> Match:
 					hits.append(record[0])
 	# Three or more matching digits is solid; two could easily be chance.
 	return _unique(hits, "suffix" if best_len >= 3 else "short_suffix") or Match(None, "none")
-
-
-def one_digit_away(read, candidates: list[str]) -> list[str]:
-	"""Candidates with the same length that differ from `read` in exactly one digit."""
-	read = str(read or "")
-	return [c for c in candidates if len(c) == len(read) and sum(a != b for a, b in zip(c, read)) == 1]
