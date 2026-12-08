@@ -1,0 +1,126 @@
+{
+ "doctype": "DocType",
+ "name": "Bell Data Health Settings",
+ "module": "Production",
+ "issingle": 1,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": [
+  "rules_section",
+  "unavailable_statuses",
+  "stale_after_hours",
+  "min_running_hours",
+  "max_loads_ph",
+  "tolerance_col",
+  "hours_tol_pct",
+  "hours_tol_abs",
+  "loads_tol_pct",
+  "loads_tol_abs",
+  "diesel_tol_pct",
+  "diesel_tol_abs",
+  "meter_drift_tol",
+  "continuity_tol"
+ ],
+ "fields": [
+  {
+   "fieldname": "rules_section",
+   "fieldtype": "Section Break",
+   "label": "Data Health Rules",
+   "description": "Bell data comes from the Engineering app (API Bell Settings). These settings only control how the Bell Data Health report judges it."
+  },
+  {
+   "fieldname": "unavailable_statuses",
+   "fieldtype": "Small Text",
+   "label": "Pre-Use Statuses That Mean Down",
+   "description": "One Pre-Use Status name or label per line. Empty: statuses whose label mentions breakdown, down, repair, workshop or unavailable."
+  },
+  {
+   "fieldname": "stale_after_hours",
+   "fieldtype": "Float",
+   "label": "Stale After (h)",
+   "default": "26"
+  },
+  {
+   "fieldname": "min_running_hours",
+   "fieldtype": "Float",
+   "label": "Engine Hours That Count as Running",
+   "default": "0.5"
+  },
+  {
+   "fieldname": "max_loads_ph",
+   "fieldtype": "Float",
+   "label": "Max Plausible Loads per Hour",
+   "default": "30"
+  },
+  {
+   "fieldname": "tolerance_col",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "hours_tol_pct",
+   "fieldtype": "Percent",
+   "label": "Engine Hours Tolerance %",
+   "default": "10"
+  },
+  {
+   "fieldname": "hours_tol_abs",
+   "fieldtype": "Float",
+   "label": "Engine Hours Tolerance (h)",
+   "default": "0.5"
+  },
+  {
+   "fieldname": "loads_tol_pct",
+   "fieldtype": "Percent",
+   "label": "Loads Tolerance %",
+   "default": "10"
+  },
+  {
+   "fieldname": "loads_tol_abs",
+   "fieldtype": "Float",
+   "label": "Loads Tolerance (loads)",
+   "default": "2"
+  },
+  {
+   "fieldname": "diesel_tol_pct",
+   "fieldtype": "Percent",
+   "label": "Diesel Tolerance %",
+   "default": "15"
+  },
+  {
+   "fieldname": "diesel_tol_abs",
+   "fieldtype": "Float",
+   "label": "Diesel Tolerance (L)",
+   "default": "50"
+  },
+  {
+   "fieldname": "meter_drift_tol",
+   "fieldtype": "Float",
+   "label": "Hour Meter Drift Tolerance (h)",
+   "default": "1"
+  },
+  {
+   "fieldname": "continuity_tol",
+   "fieldtype": "Float",
+   "label": "Meter Continuity Tolerance (h)",
+   "default": "0.5",
+   "description": "How far a shift's start meter may be from the previous shift's end meter."
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "Production Manager",
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "Production User",
+   "read": 1
+  }
+ ]
+}

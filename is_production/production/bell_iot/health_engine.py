@@ -1,0 +1,571 @@
+"""Data health of Bell IoT (Fleetm@tic) data, and how it compares with the paper records.
+
+Pure Python (no Frappe): the page's data layer gathers plain dicts and passes
+them in, so every rule here is unit tested without a site.
+
+Vocabulary
+----------
+* reading      - one Bell measurement of cumulative counters (any subset of
+  operating_hours, idle_hours, load_count) at its own Bell timestamp. The
+  Engineering app pulls the hour meter at every shift boundary.
+* shift unit   - one machine on one shift (asset, date, shift, start, end).
+* IoT value for a shift = counter(shift end) - counter(shift start), where the
+  counter at a moment is linearly interpolated between the readings either side.
+* confidence   - how well readings pin down the counter at each boundary:
+    exact      a reading at the boundary, or bracketing readings <= exact_span_h apart
+               or one within near_exact_h of it
+    estimated  a reading within near_h, or bracketing readings <= estimate_span_h apart
+    poor       otherwise (not used for shift-level agreement)
+    none       no reading on one side of a boundary
+* diesel       - Bell reports fuel used in the 24 h before a measurement; those
+  windows are summed without overlap and compared with diesel issued on the
+  same operational days.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timedelta
+from statistics import median
+
+DEFAULTS = {
+	"hours_tol_pct": 10.0, "hours_tol_abs": 0.5,
+	"loads_tol_pct": 10.0, "loads_tol_abs": 2.0,
+	"diesel_tol_pct": 15.0, "diesel_tol_abs": 50.0,
+	"meter_drift_tol": 1.0,          # hours between paper meter and Bell meter
+	"continuity_tol": 0.5,           # start meter vs previous shift's end meter
+	"min_running_hours": 0.5,        # engine hours that count as "the machine ran"
+	"stale_after_hours": 26.0,
+	"max_loads_ph": 30.0,
+	"exact_span_h": 2.0,
+	"estimate_span_h": 8.0,
+	"near_exact_h": 0.25,
+	"near_h": 1.5,
+	"boundary_match_min": 1.0,       # a pull within this many minutes counts as "at" the boundary
+}
+
+COUNTERS = ("operating_hours", "idle_hours", "load_count")
+SEVERITY_ORDER = {"critical": 0, "serious": 1, "warning": 2}
+_CONFIDENCE_RANK = {"exact": 0, "estimated": 1, "poor": 2, "none": 3}
+
+
+def _hours(delta: timedelta) -> float:
+	return delta.total_seconds() / 3600.0
+
+
+def _pct(part, whole):
+	return round(100.0 * part / whole, 1) if whole else None
+
+
+def _r(value, digits=1):
+	return None if value is None else round(value, digits)
+
+
+# ---------------------------------------------------------------------------
+# Counter interpolation
+# ---------------------------------------------------------------------------
+
+def counter_at(readings: list[dict], field: str, moment: datetime, cfg: dict):
+	"""Return (value, confidence) for a cumulative counter at `moment`."""
+	before = after = None
+	for reading in readings:  # readings are sorted by reading_time
+		if reading.get(field) is None:
+			continue
+		ts = reading["reading_time"]
+		if ts <= moment:
+			before = reading
+		if ts >= moment:
+			after = reading
+			break
+	if before is None or after is None:
+		# One-sided: accept a reading close enough to the moment that little
+		# work can have happened in between (the latest shift has nothing after).
+		only = before or after
+		if only is None:
+			return None, "none"
+		distance = abs(_hours(moment - only["reading_time"]))
+		if distance <= cfg["near_exact_h"]:
+			return float(only[field]), "exact"
+		if distance <= cfg["near_h"]:
+			return float(only[field]), "estimated"
+		return None, "none"
+	if before is after:
+		return float(before[field]), "exact"
+	span = _hours(after["reading_time"] - before["reading_time"])
+	fraction = _hours(moment - before["reading_time"]) / span if span else 0.0
+	value = before[field] + (after[field] - before[field]) * fraction
+	nearest = min(_hours(moment - before["reading_time"]), _hours(after["reading_time"] - moment))
+	if span <= cfg["exact_span_h"] or nearest <= cfg["near_exact_h"]:
+		confidence = "exact"
+	elif span <= cfg["estimate_span_h"] or nearest <= cfg["near_h"]:
+		confidence = "estimated"
+	else:
+		confidence = "poor"
+	return float(value), confidence
+
+
+def counter_delta(readings, field, start, end, cfg, previous_end=None):
+	"""Counter change over start..end.
+
+	previous_end: end of the machine's previous scheduled shift. When the start
+	has no nearby reading (Bell pulls only at shift ends, so a shift that starts
+	after an off-shift gap has none), the previous shift's end reading stands in
+	for it, as long as no other reading falls in the gap. That is "estimated":
+	work done off-shift in the gap would be credited to this shift.
+	"""
+	a, conf_a = counter_at(readings, field, start, cfg)
+	if conf_a not in ("exact", "estimated") and previous_end and previous_end < start:
+		prior, conf_prior = counter_at(readings, field, previous_end, cfg)
+		between = [r for r in readings if r.get(field) is not None and previous_end < r["reading_time"] < start]
+		if prior is not None and conf_prior == "exact" and not between:
+			a, conf_a = prior, "estimated"
+	b, conf_b = counter_at(readings, field, end, cfg)
+	confidence = max(conf_a, conf_b, key=_CONFIDENCE_RANK.get)
+	if a is None or b is None:
+		return None, confidence
+	return b - a, confidence
+
+
+# ---------------------------------------------------------------------------
+# IoT health
+# ---------------------------------------------------------------------------
+
+def clean_readings(readings):
+	"""Drop isolated bad counter values (a glitch, a reset for one message).
+
+	A value is an outlier when its neighbours agree with each other but it
+	does not sit between them. Returns (cleaned copies, [(reading, field, value)]).
+	"""
+	cleaned = [dict(r) for r in readings]
+	outliers = []
+	for field in COUNTERS:
+		idx = [i for i, r in enumerate(cleaned) if r.get(field) is not None]
+		for k in range(1, len(idx) - 1):
+			prev, cur, nxt = (cleaned[idx[k - 1]][field], cleaned[idx[k]][field], cleaned[idx[k + 1]][field])
+			if prev is None or nxt is None or nxt < prev:
+				continue
+			if cur < prev - 1e-6 or cur > nxt + 1e-6:
+				outliers.append((readings[idx[k]], field, cur))
+				cleaned[idx[k]][field] = None
+	return cleaned, outliers
+
+
+def iot_health(readings, period_start, period_end, now, cfg, expected_moments=(), failed_pulls=()):
+	"""Coverage, validity and freshness of one machine's Bell readings.
+
+	Coverage: of the shift-end moments in the period that have passed, how many
+	have an hour-meter reading at that moment. Validity: each counter's series
+	checked on its own (they arrive with different timestamps).
+	"""
+	issues = []
+	cleaned, outliers = clean_readings(readings)
+	period_outliers = [o for o in outliers if period_start <= o[0]["reading_time"] < period_end]
+	for reading, field, value in period_outliers:
+		issues.append({"severity": "warning", "measure": "IoT validity", "time": reading["reading_time"],
+		               "message": f"Ignored a bad {field.replace('_', ' ')} value ({value:g}) at "
+		                          f"{reading['reading_time']:%d %b %H:%M}"})
+
+	hours_series = [r for r in cleaned if r.get("operating_hours") is not None]
+	cutoff = min(now, period_end)
+	expected = sorted({m for m in expected_moments if period_start < m <= cutoff})
+	tolerance = timedelta(minutes=cfg["boundary_match_min"])
+	stamps = [r["reading_time"] for r in hours_series]
+	received = [m for m in expected if any(abs(ts - m) <= tolerance for ts in stamps)]
+	coverage = len(received) / len(expected) if expected else None
+
+	pairs = valid_pairs = 0
+	longest_gap = 0.0
+	for field in COUNTERS:
+		series = [r for r in cleaned if r.get(field) is not None and r["reading_time"] < period_end]
+		for prev, cur in zip(series, series[1:]):
+			if cur["reading_time"] < period_start:
+				continue
+			elapsed = _hours(cur["reading_time"] - prev["reading_time"])
+			if field == "operating_hours":
+				longest_gap = max(longest_gap, elapsed)
+			pairs += 1
+			problems = _pair_problems(field, prev[field], cur[field], elapsed, cfg)
+			for problem in problems:
+				issues.append({"severity": "serious", "measure": "IoT validity",
+				               "time": cur["reading_time"], "message": problem})
+			valid_pairs += not problems
+	pairs += len(period_outliers)  # each ignored value counts as an invalid reading
+	in_period = [r for r in readings if period_start <= r["reading_time"] < period_end]
+	validity = valid_pairs / pairs if pairs else (1.0 if in_period else 0.0)
+
+	last = max((r["reading_time"] for r in readings), default=None)
+	age = _hours(now - last) if last else None
+	fresh = age is not None and age <= cfg["stale_after_hours"]
+
+	if not in_period:
+		issues.append({"severity": "critical", "measure": "IoT coverage", "time": None,
+		               "message": "No Bell readings received in this period"})
+	elif coverage is not None and coverage < 0.9:
+		issues.append({"severity": "serious", "measure": "IoT coverage", "time": None,
+		               "message": f"Bell hour meter pulled at {len(received)} of {len(expected)} shift ends"})
+	if longest_gap > 26:
+		issues.append({"severity": "warning", "measure": "IoT coverage", "time": None,
+		               "message": f"No Bell hour-meter reading for {longest_gap:.0f} h at one point"})
+	if last and not fresh:
+		issues.append({"severity": "serious", "measure": "IoT freshness", "time": last,
+		               "message": f"Last Bell reading is {age:.0f} h old"})
+	failed_in_period = [f for f in failed_pulls if f.get("time") and period_start <= f["time"] < period_end]
+	for failure in failed_in_period[:20]:
+		issues.append({"severity": "warning", "measure": "IoT coverage", "time": failure["time"],
+		               "message": f"Bell pull failed for {failure['time']:%d %b %H:%M}: {failure.get('error') or 'no reason given'}"})
+
+	cov_for_score = coverage if coverage is not None else (1.0 if in_period else 0.0)
+	score = 100.0 * (0.5 * cov_for_score + 0.4 * validity + 0.1 * (1.0 if fresh else 0.0))
+	return {
+		"readings": len(received), "expected_readings": len(expected), "failed_pulls": len(failed_in_period),
+		"coverage_pct": _r(coverage * 100) if coverage is not None else None, "validity_pct": _r(validity * 100),
+		"pairs": pairs, "valid_pairs": valid_pairs,
+		"last_reading": last, "age_hours": _r(age), "fresh": fresh,
+		"longest_gap_hours": _r(longest_gap), "score": _r(score),
+	}, issues
+
+
+def _pair_problems(field, a, b, elapsed, cfg):
+	label = field.replace("_", " ")
+	if b < a - 1e-6:
+		return [f"Bell {label} went backwards ({a:g} → {b:g})"]
+	delta = b - a
+	if field in ("operating_hours", "idle_hours") and elapsed >= 0 and delta > elapsed + 0.25:
+		return [f"Bell {label} advanced {delta:.1f} h in {elapsed:.1f} h of clock time"]
+	if field == "load_count" and elapsed > 0 and delta / elapsed > cfg["max_loads_ph"]:
+		return [f"{delta:.0f} Bell loads in {elapsed:.1f} h is implausible"]
+	return []
+
+
+def fuel_by_day(windows, period_start, period_end):
+	"""Non-overlapping 24 h fuel windows inside the period -> {operational date: litres}.
+
+	A window ending at E covers E-24h..E; it is credited to the operational day
+	(06:00-06:00) holding most of it.
+	"""
+	slack = timedelta(hours=1)
+	usable = sorted((w for w in windows if w["end"] - timedelta(hours=24) >= period_start - slack
+	                 and w["end"] <= period_end + slack and w.get("litres") is not None),
+	                key=lambda w: w["end"])
+	days, last_end = {}, None
+	for window in usable:
+		if last_end and window["end"] < last_end + timedelta(hours=23):
+			continue  # overlaps a window already counted
+		day = (window["end"] - timedelta(hours=18)).date()
+		days[day] = days.get(day, 0.0) + window["litres"]
+		last_end = window["end"]
+	return days
+
+
+# ---------------------------------------------------------------------------
+# Comparisons
+# ---------------------------------------------------------------------------
+
+def _within(paper, iot, tol_pct, tol_abs):
+	diff = paper - iot
+	if abs(diff) <= tol_abs:
+		return True
+	base = max(abs(iot), abs(paper))
+	return base > 0 and abs(diff) / base * 100 <= tol_pct
+
+
+def _diff_pct(paper, iot):
+	if paper is None or iot is None:
+		return None
+	base = abs(iot) if iot else abs(paper)
+	return _r((paper - iot) / base * 100) if base else 0.0
+
+
+def build_report(*, machines, shift_units, readings_by_asset, diesel_rows,
+                 period_start, period_end, now, config=None, fuel_windows_by_asset=None,
+                 failed_pulls_by_asset=None):
+	"""Assemble the full health report.
+
+	machines: [{asset, plant_no, model}]
+	shift_units: [{asset, date, shift, start, end, shift_hours, site_worked,
+	    recorded, eng_start, eng_end, working_hours, status, unavailable,
+	    loads, loads_recorded}]  - one per machine per shift instance in the period
+	readings_by_asset: {asset: [reading dicts sorted by reading_time]}
+	diesel_rows: [{asset, date, litres}]  - diesel issued (paper)
+	fuel_windows_by_asset: {asset: [{end, litres}]}  - Bell fuel used in the 24 h before `end`
+	failed_pulls_by_asset: {asset: [{time, error}]}
+	"""
+	fuel_windows_by_asset = fuel_windows_by_asset or {}
+	failed_pulls_by_asset = failed_pulls_by_asset or {}
+	cfg = {**DEFAULTS, **(config or {})}
+	issues = []
+	units_by_asset = defaultdict(list)
+	for unit in sorted(shift_units, key=lambda u: (u["asset"], u["start"])):
+		units_by_asset[unit["asset"]].append(unit)
+	diesel_by_asset = defaultdict(float)
+	diesel_by_asset_day = defaultdict(float)
+	for row in diesel_rows:
+		diesel_by_asset[row["asset"]] += row["litres"] or 0
+		diesel_by_asset_day[(row["asset"], row["date"])] += row["litres"] or 0
+
+	measures = {name: {"compared": 0, "within": 0, "paper_total": 0.0, "iot_total": 0.0}
+	            for name in ("hours", "loads", "availability")}
+	machine_rows = []
+	daily = defaultdict(lambda: defaultdict(float))
+	confidence_counts = defaultdict(int)
+	pooled = defaultdict(float)
+
+	for machine in machines:
+		asset = machine["asset"]
+		label = machine.get("plant_no") or asset
+		raw_readings = readings_by_asset.get(asset, [])
+		readings, _ = clean_readings(raw_readings)  # comparisons use the cleaned series
+		units = units_by_asset.get(asset, [])
+
+		iot, iot_issues = iot_health(raw_readings, period_start, period_end, now, cfg,
+		                             expected_moments=[u["end"] for u in units],
+		                             failed_pulls=failed_pulls_by_asset.get(asset, []))
+		for issue in iot_issues:
+			issues.append({**issue, "asset": asset, "machine": label, "date": None, "shift": None})
+		pooled["iot_readings"] += iot["readings"]
+		pooled["iot_expected"] += iot["expected_readings"]
+		pooled["iot_pairs"] += iot["pairs"]
+		pooled["iot_valid_pairs"] += iot["valid_pairs"]
+		pooled["iot_fresh"] += 1 if iot["fresh"] else 0
+
+		paper = {"expected": 0, "recorded": 0, "checked": 0, "valid": 0}
+		hours = {"compared": 0, "within": 0, "paper": 0.0, "iot": 0.0}
+		loads = {"compared": 0, "within": 0, "paper": 0.0, "iot": 0.0}
+		avail = {"compared": 0, "agree": 0}
+		drifts = []
+		previous_recorded = None
+
+		previous_end = None
+		for unit in units:
+			ctx = {"asset": asset, "machine": label, "date": unit["date"], "shift": unit["shift"]}
+			iot_h, conf = counter_delta(readings, "operating_hours", unit["start"], unit["end"], cfg, previous_end)
+			confidence_counts[conf] += 1
+			usable = conf in ("exact", "estimated") and iot_h is not None
+			ran = usable and iot_h >= cfg["min_running_hours"]
+			day = daily[unit["date"]]
+			day["units"] += 1
+			if usable:
+				day["iot_units"] += 1
+
+			# --- paper completeness / validity -----------------------------
+			expected = unit["site_worked"] or ran
+			has_meters = unit["recorded"] and bool(unit["eng_start"]) and bool(unit["eng_end"])
+			if expected:
+				paper["expected"] += 1
+				day["paper_expected"] += 1
+				if has_meters:
+					paper["recorded"] += 1
+					day["paper_recorded"] += 1
+				elif not unit["site_worked"]:
+					issues.append({**ctx, "severity": "critical", "measure": "Paper completeness", "time": unit["start"],
+					               "message": f"Engine ran {iot_h:.1f} h but the site has no Pre-Use Hours sheet for this shift"})
+				elif not unit["recorded"]:
+					sev = "critical" if ran else "serious"
+					extra = f" although the engine ran {iot_h:.1f} h" if ran else ""
+					issues.append({**ctx, "severity": sev, "measure": "Paper completeness", "time": unit["start"],
+					               "message": f"Machine missing from the Pre-Use Hours sheet{extra}"})
+				else:
+					issues.append({**ctx, "severity": "serious", "measure": "Paper completeness", "time": unit["start"],
+					               "message": "Engine hours start or end not captured"})
+
+			if expected and not has_meters:
+				previous_recorded = None  # the gap is already reported; don't blame the next shift for it
+			if has_meters:
+				paper["checked"] += 1
+				problems = []
+				worked = unit["eng_end"] - unit["eng_start"]
+				if worked < 0:
+					problems.append(f"Negative working hours ({worked:.1f})")
+				elif worked > unit["shift_hours"] + 0.1:
+					problems.append(f"{worked:.1f} working hours in a {unit['shift_hours']:g} h shift")
+				if previous_recorded and abs(unit["eng_start"] - previous_recorded["eng_end"]) > cfg["continuity_tol"]:
+					problems.append(
+						f"Start meter {unit['eng_start']:g} does not follow the previous shift's end {previous_recorded['eng_end']:g}")
+				for problem in problems:
+					issues.append({**ctx, "severity": "serious", "measure": "Paper validity", "time": unit["start"],
+					               "message": problem})
+				if not problems:
+					paper["valid"] += 1
+				previous_recorded = unit
+
+			# --- engine hours agreement ------------------------------------
+			if has_meters and usable:
+				paper_h = unit["eng_end"] - unit["eng_start"]
+				ok = _within(paper_h, iot_h, cfg["hours_tol_pct"], cfg["hours_tol_abs"])
+				hours["compared"] += 1
+				hours["within"] += ok
+				hours["paper"] += paper_h
+				hours["iot"] += iot_h
+				day["paper_hours"] += paper_h
+				day["iot_hours"] += iot_h
+				if not ok:
+					issues.append({**ctx, "severity": "serious", "measure": "Engine hours", "time": unit["start"],
+					               "message": f"Paper {paper_h:.1f} h vs Bell {iot_h:.1f} h ({paper_h - iot_h:+.1f} h)"})
+				meter, meter_conf = counter_at(readings, "operating_hours", unit["start"], cfg)
+				if meter is not None and meter_conf == "exact":
+					drifts.append((unit, unit["eng_start"] - meter))
+
+			# --- loads agreement -------------------------------------------
+			iot_l, l_conf = counter_delta(readings, "load_count", unit["start"], unit["end"], cfg, previous_end)
+			if unit.get("loads_recorded") and iot_l is not None and l_conf in ("exact", "estimated"):
+				paper_l = float(unit.get("loads") or 0)
+				ok = _within(paper_l, iot_l, cfg["loads_tol_pct"], cfg["loads_tol_abs"])
+				loads["compared"] += 1
+				loads["within"] += ok
+				loads["paper"] += paper_l
+				loads["iot"] += iot_l
+				day["paper_loads"] += paper_l
+				day["iot_loads"] += iot_l
+				if not ok:
+					issues.append({**ctx, "severity": "serious", "measure": "Loads", "time": unit["start"],
+					               "message": f"Paper {paper_l:.0f} loads vs Bell {iot_l:.0f} loads"})
+
+			# --- availability agreement ------------------------------------
+			if unit["recorded"] and unit.get("status") and usable:
+				avail["compared"] += 1
+				paper_worked = (unit["eng_end"] - unit["eng_start"]) if has_meters else None
+				if unit["unavailable"] and ran:
+					issues.append({**ctx, "severity": "serious", "measure": "Availability", "time": unit["start"],
+					               "message": f"Recorded as '{unit['status']}' but the engine ran {iot_h:.1f} h"})
+				elif (not unit["unavailable"] and paper_worked is not None
+				      and paper_worked >= cfg["min_running_hours"] and not ran):
+					issues.append({**ctx, "severity": "serious", "measure": "Availability", "time": unit["start"],
+					               "message": f"Paper shows {paper_worked:.1f} h worked but Bell shows the engine off"})
+				else:
+					avail["agree"] += 1
+			previous_end = unit["end"]
+
+		# --- meter drift: a constant offset is a calibration matter, a
+		#     single shift far from that offset is a capture error ---------
+		drift_median = median(d for _, d in drifts) if drifts else None
+		if drift_median is not None and abs(drift_median) > cfg["meter_drift_tol"]:
+			issues.append({"asset": asset, "machine": label, "date": None, "shift": None, "time": None,
+			               "severity": "warning", "measure": "Meter drift",
+			               "message": f"Paper hour meter runs {drift_median:+.1f} h from the Bell meter on average"})
+		for unit, drift in drifts:
+			if abs(drift - drift_median) > cfg["meter_drift_tol"]:
+				issues.append({"asset": asset, "machine": label, "date": unit["date"], "shift": unit["shift"],
+				               "time": unit["start"], "severity": "warning", "measure": "Meter drift",
+				               "message": f"Start meter {unit['eng_start']:g} is {drift - drift_median:+.1f} h off the Bell meter"})
+
+		# --- diesel: Bell 24 h fuel windows vs diesel issued on the same days -
+		#     (compared over the period: issue days rarely match burn days)
+		iot_days = fuel_by_day(fuel_windows_by_asset.get(asset, []), period_start, period_end)
+		has_paper = any(a == asset for a, _ in diesel_by_asset_day)
+		paper_fuel = sum(diesel_by_asset_day.get((asset, d), 0.0) for d in iot_days) if iot_days else None
+		iot_fuel = sum(iot_days.values()) if iot_days else None
+		diesel = {"paper": _r(paper_fuel, 0) if has_paper else None, "iot": _r(iot_fuel, 0), "days": len(iot_days),
+		          "diff_pct": _diff_pct(paper_fuel, iot_fuel) if has_paper else None, "within": None}
+		if iot_days and has_paper:
+			diesel["within"] = _within(paper_fuel, iot_fuel, cfg["diesel_tol_pct"], cfg["diesel_tol_abs"])
+			if not diesel["within"]:
+				issues.append({"asset": asset, "machine": label, "date": None, "shift": None, "time": None,
+				               "severity": "serious", "measure": "Diesel",
+				               "message": f"Diesel issued {paper_fuel:,.0f} L vs Bell fuel used {iot_fuel:,.0f} L "
+				                          f"over {len(iot_days)} day(s)"})
+		elif iot_days and iot_fuel > cfg["diesel_tol_abs"]:
+			issues.append({"asset": asset, "machine": label, "date": None, "shift": None, "time": None,
+			               "severity": "serious", "measure": "Diesel",
+			               "message": f"Bell shows {iot_fuel:,.0f} L used but no diesel issues are recorded for this machine"})
+		for (a, d), litres in diesel_by_asset_day.items():
+			if a == asset:
+				daily[d]["paper_diesel"] += litres
+		for d, litres in iot_days.items():
+			daily[d]["iot_diesel"] += litres
+
+		paper_completeness = paper["recorded"] / paper["expected"] if paper["expected"] else None
+		paper_validity = paper["valid"] / paper["checked"] if paper["checked"] else None
+		paper_score = None
+		if paper_completeness is not None:
+			paper_score = 100 * (0.5 * paper_completeness + 0.5 * (paper_validity if paper_validity is not None else 0))
+		for key in ("expected", "recorded", "checked", "valid"):
+			pooled[f"paper_{key}"] += paper[key]
+
+		for name, bucket, agree_key in (("hours", hours, "within"), ("loads", loads, "within")):
+			measures[name]["compared"] += bucket["compared"]
+			measures[name]["within"] += bucket[agree_key]
+			measures[name]["paper_total"] += bucket["paper"]
+			measures[name]["iot_total"] += bucket["iot"]
+		measures["availability"]["compared"] += avail["compared"]
+		measures["availability"]["within"] += avail["agree"]
+
+		machine_rows.append({
+			"asset": asset, "machine": label, "model": machine.get("model"),
+			"iot": iot,
+			"paper": {"expected": paper["expected"], "recorded": paper["recorded"],
+			          "completeness_pct": _r(paper_completeness * 100) if paper_completeness is not None else None,
+			          "validity_pct": _r(paper_validity * 100) if paper_validity is not None else None,
+			          "score": _r(paper_score)},
+			"hours": {"compared": hours["compared"], "agree_pct": _pct(hours["within"], hours["compared"]),
+			          "paper": _r(hours["paper"]), "iot": _r(hours["iot"]),
+			          "diff_pct": _diff_pct(hours["paper"], hours["iot"]) if hours["compared"] else None,
+			          "meter_drift": _r(drift_median)},
+			"loads": {"compared": loads["compared"], "agree_pct": _pct(loads["within"], loads["compared"]),
+			          "paper": _r(loads["paper"], 0), "iot": _r(loads["iot"], 0),
+			          "diff_pct": _diff_pct(loads["paper"], loads["iot"]) if loads["compared"] else None},
+			"diesel": diesel,
+			"availability": {"compared": avail["compared"], "agree_pct": _pct(avail["agree"], avail["compared"]),
+			                 "mismatches": avail["compared"] - avail["agree"]},
+		})
+
+	# --- diesel pooled measure --------------------------------------------
+	diesel_rows_compared = [m["diesel"] for m in machine_rows if m["diesel"]["within"] is not None]
+	measures["diesel"] = {
+		"compared": len(diesel_rows_compared),
+		"within": sum(1 for d in diesel_rows_compared if d["within"]),
+		"paper_total": sum(d["paper"] or 0 for d in diesel_rows_compared),
+		"iot_total": sum(d["iot"] or 0 for d in diesel_rows_compared),
+		"unit": "machine-period", "days": sum(m["diesel"]["days"] for m in machine_rows if m["diesel"]["within"] is not None),
+	}
+	for name, m in measures.items():
+		m.setdefault("unit", "machine-shift")
+		m["agree_pct"] = _pct(m["within"], m["compared"])
+		m["paper_total"] = _r(m["paper_total"], 1)
+		m["iot_total"] = _r(m["iot_total"], 1)
+		m["diff_pct"] = _diff_pct(m["paper_total"], m["iot_total"]) if m["compared"] and name != "availability" else None
+
+	# --- headline scores ---------------------------------------------------
+	iot_cov = pooled["iot_readings"] / pooled["iot_expected"] if pooled["iot_expected"] else 0.0
+	iot_val = pooled["iot_valid_pairs"] / pooled["iot_pairs"] if pooled["iot_pairs"] else (1.0 if pooled["iot_readings"] else 0.0)
+	iot_fresh = pooled["iot_fresh"] / len(machines) if machines else 0.0
+	paper_comp = pooled["paper_recorded"] / pooled["paper_expected"] if pooled["paper_expected"] else None
+	paper_val = pooled["paper_valid"] / pooled["paper_checked"] if pooled["paper_checked"] else None
+	agree_values = [m["agree_pct"] for m in measures.values() if m["agree_pct"] is not None]
+
+	total_units = sum(confidence_counts.values())
+	shift_level_ok = total_units and (confidence_counts["exact"] + confidence_counts["estimated"]) / total_units >= 0.5
+
+	summary = {
+		"machines": len(machines),
+		"shift_units": total_units,
+		"iot_score": _r(100 * (0.5 * iot_cov + 0.4 * iot_val + 0.1 * iot_fresh)) if machines else None,
+		"iot_coverage_pct": _r(iot_cov * 100), "iot_validity_pct": _r(iot_val * 100),
+		"iot_fresh_machines": int(pooled["iot_fresh"]),
+		"paper_score": _r(100 * (0.5 * paper_comp + 0.5 * (paper_val or 0))) if paper_comp is not None else None,
+		"paper_completeness_pct": _r(paper_comp * 100) if paper_comp is not None else None,
+		"paper_validity_pct": _r(paper_val * 100) if paper_val is not None else None,
+		"agreement_score": _r(sum(agree_values) / len(agree_values)) if agree_values else None,
+		"confidence": {k: confidence_counts[k] for k in ("exact", "estimated", "poor", "none")},
+		"shift_level_ok": bool(shift_level_ok),
+	}
+
+	issues.sort(key=lambda i: (SEVERITY_ORDER[i["severity"]], str(i.get("date") or ""), i.get("machine") or ""))
+	issue_counts = {sev: sum(1 for i in issues if i["severity"] == sev) for sev in SEVERITY_ORDER}
+
+	daily_rows = []
+	for day in sorted(daily):
+		d = daily[day]
+		daily_rows.append({
+			"date": day,
+			"iot_coverage_pct": _pct(d["iot_units"], d["units"]),
+			"paper_completeness_pct": _pct(d["paper_recorded"], d["paper_expected"]),
+			"paper_hours": _r(d["paper_hours"]), "iot_hours": _r(d["iot_hours"]),
+			"paper_loads": _r(d["paper_loads"], 0), "iot_loads": _r(d["iot_loads"], 0),
+			"paper_diesel": _r(d["paper_diesel"], 0), "iot_diesel": _r(d["iot_diesel"], 0),
+		})
+
+	return {
+		"summary": summary, "measures": measures, "machines": machine_rows,
+		"daily": daily_rows, "issues": issues, "issue_counts": issue_counts,
+		"config": cfg,
+	}
