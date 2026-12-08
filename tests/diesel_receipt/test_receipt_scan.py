@@ -125,7 +125,8 @@ class NormaliseTests(unittest.TestCase):
 		self.assertEqual(f["open_reading_ltrs"].value, 29699416.2)
 		self.assertEqual(f["open_reading_ltrs"].status, "check")
 		self.assertLess(abs(f["open_reading_ltrs"].value - CAPTURED_06567["open_reading_ltrs"]), 1)
-		self.assertTrue(any("worked out as closing - total" in n for n in result.notes))
+		self.assertTrue(any("worked out as closing - total = 29699416.2" in n for n in result.notes))
+		self.assertFalse(any("e+" in m for m in result.notes + result.warnings), "no scientific notation for clerks")
 		# Date unreadable: left for the clerk, with the time mentioned.
 		self.assertEqual(f["date_time_diesel_receipt"].status, "missing")
 		self.assertTrue(any("16:39" in w for w in result.warnings))
@@ -232,6 +233,8 @@ def install_fake_frappe(db):
 			if isinstance(cond, list):
 				op, val = cond
 				if op == "!=" and row.get(key) == val:
+					return False
+				if op == "in" and row.get(key) not in val:
 					return False
 			elif row.get(key) != cond:
 				return False
@@ -366,6 +369,22 @@ class FrappeGlueTests(unittest.TestCase):
 	def test_only_bowsers_are_matched(self):
 		self.assertEqual(self.suggest(read(fleet_no="ADT126"))["fields"]["asset_name"]["value"], "IS0126")  # by number, among bowsers
 
+	def test_duplicate_bowser_records_settled_by_past_receipts(self):
+		# On the live site three assets end in 126 (IS0126 KLP, ISO126, IS0126).
+		for name in ("IS0126 KLP", "ISO126"):
+			self.db["Asset"].append({"name": name, "asset_name": name, "location": "Klipfontein", "asset_category": "Diesel Bowsers", "docstatus": 1})
+		self.db["Diesel Receipt"][0]["asset_name"] = "IS0126"
+		out = self.suggest()
+		self.assertEqual((out["fields"]["asset_name"]["value"], out["fields"]["asset_name"]["status"]), ("IS0126", "ok"))
+		self.assertEqual(out["fields"]["location"]["value"], "Klipfontein")
+		self.assertTrue(any("used on past receipts" in n for n in out["notes"]))
+
+	def test_duplicate_bowser_records_without_history_stay_blank(self):
+		self.db["Asset"].append({"name": "ISO126", "asset_name": "ISO126", "location": "Klipfontein", "asset_category": "Diesel Bowsers", "docstatus": 1})
+		out = self.suggest()
+		self.assertIsNone(out["fields"]["asset_name"]["value"])
+		self.assertTrue(any("could be any of" in w for w in out["warnings"]))
+
 	def test_no_access_to_employees_still_fills_the_rest(self):
 		self.db["_no_access"] = ["Employee"]
 		out = self.suggest()
@@ -428,6 +447,13 @@ class SheetReaderTests(unittest.TestCase):
 			with self.subTest(turn=turn):
 				self.check_values(self.sr.read_sheet(self.make.as_png(self.make.draw_sheet(rotate=turn)), "sheet.png", self.HINTS))
 
+	def test_wrong_digit_count_hint_is_overruled_by_the_total(self):
+		# Live site: recent receipts have 6-digit meters, this sheet has 8.
+		for hint in (6, 7, None):
+			with self.subTest(hint=hint):
+				out = self.sr.read_sheet(self.make.as_pdf(self.make.draw_sheet()), "sheet.pdf", {"reading_digits": hint, "employee_digits": 4})
+				self.assertEqual((out["rows"][0]["opening"], out["rows"][0]["closing"]), ("29699417", "29708844"))
+
 	def test_slightly_tilted_photo(self):
 		page = self.make.draw_sheet()
 		h, w = page.shape[:2]
@@ -452,9 +478,11 @@ class SheetReaderTests(unittest.TestCase):
 	@unittest.skipUnless(os.environ.get("DIESEL_SHEET_06567"), "set DIESEL_SHEET_06567 to the real scan's path")
 	def test_real_sheet_06567(self):
 		with open(os.environ["DIESEL_SHEET_06567"], "rb") as f:
-			out = self.sr.read_sheet(f.read(), "06567.pdf", self.HINTS)
-		for key in ("receipt_number", "rows", "unclear"):
-			self.assertEqual(out[key], READ_06567[key], key)
+			content = f.read()
+		for hints in (self.HINTS, {"reading_digits": 6, "employee_digits": 4}):  # 6: what the live site suggested
+			out = self.sr.read_sheet(content, "06567.pdf", hints)
+			for key in ("receipt_number", "rows", "unclear"):
+				self.assertEqual(out[key], READ_06567[key], (key, hints))
 
 
 if __name__ == "__main__":

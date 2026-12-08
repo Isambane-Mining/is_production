@@ -495,13 +495,7 @@ def read_sheet(content: bytes, filename: str = "", hints: dict | None = None) ->
 	slant = writing_slant(list(inks.values()))
 	reads = {col: read_digits(ink, slant=slant) if ink is not None else ("", []) for col, ink in inks.items()}
 
-	# Readings: the opening and closing usually have the same number of digits.
-	clean = [col for col in ("closing", "opening") if reads[col][0] and min(reads[col][1]) >= LOW_CONFIDENCE]
-	length = hints.get("reading_digits") or (len(reads[clean[0]][0].replace(".", "")) if clean else None)
-	for col in ("opening", "closing"):
-		text = reads[col][0].replace(".", "")
-		if length and text and len(text) != length:
-			reads[col] = read_digits(inks[col], length, slant)
+	reads["opening"], reads["closing"] = _best_readings(inks, reads, hints.get("reading_digits"), slant)
 	for col in ("received_by", "issued_by"):
 		if hints.get("employee_digits") and reads[col][0] and len(reads[col][0]) != hints["employee_digits"]:
 			reads[col] = read_digits(inks[col], hints["employee_digits"], slant)
@@ -532,6 +526,40 @@ def read_sheet(content: bytes, filename: str = "", hints: dict | None = None) ->
 		"more_rows": _row_is_filled(table, row_top + 1),
 		"slant": slant,
 	}
+
+
+def _number(text) -> float | None:
+	try:
+		return float(text) if text and text.count(".") <= 1 and text.strip(".") else None
+	except ValueError:
+		return None
+
+
+def _best_readings(inks: dict, reads: dict, hint: int | None, slant: float):
+	"""Pick how many digits the opening and closing readings have.
+
+	Touching digits make the count uncertain, so try each likely count (as
+	read, the database's usual count, and each reading's own count) and keep
+	the pair where closing - opening comes closest to the sheet's total, which
+	is short and reads reliably. Without a total, keep the most confident pair.
+	"""
+	total = _number(reads["total_litres"][0])
+	options = [(reads["opening"], reads["closing"])]
+	lengths = {hint} | {len(reads[c][0].replace(".", "")) for c in ("opening", "closing") if reads[c][0]}
+	for n in sorted(x for x in lengths if x):
+		pair = tuple(read_digits(inks[c], n, slant) if inks[c] is not None else ("", []) for c in ("opening", "closing"))
+		options.append(pair)
+
+	def rank(pair):
+		(o_text, o_conf), (c_text, c_conf) = pair
+		confidence = float(np.mean(o_conf + c_conf)) if o_conf + c_conf else 0.0
+		o, c = _number(o_text), _number(c_text)
+		if total is None or o is None or c is None:
+			return (0.0, -confidence)
+		gap = abs(c - o - total)
+		return (round(float(np.log10(1 + gap)), 1), -confidence)  # near-equal gaps: more confident wins
+
+	return min(options, key=rank)
 
 
 def _as_time(digits: str | None) -> str | None:

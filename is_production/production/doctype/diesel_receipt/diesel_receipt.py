@@ -97,15 +97,19 @@ def resolve_links(result: receipt_scan.ScanResult) -> None:
 	def match_bowser(candidates):
 		records = [(b.name, b.asset_name) for b in candidates]
 		found = receipt_scan.match_record(written_fleet, records, loose=False)
-		if found.name or found.method == "ambiguous":
-			return found
-		return receipt_scan.match_fleet_number(written_fleet, records)
+		if not found.name and found.method != "ambiguous":
+			found = receipt_scan.match_fleet_number(written_fleet, records)
+		if found.method == "ambiguous":
+			found = _by_history(result, found)
+		return found
 
 	asset_match = match_bowser(bowsers)
 	bowser_location = {b.name: b.location for b in bowsers}
 
-	# 2. Site: the bowser's location, else what's written, else this clerk's last receipt.
-	location = bowser_location.get(asset_match.name) if asset_match.name else None
+	# 2. Site: the bowser's location (or the location all candidate bowsers share),
+	#    else what's written, else this clerk's last receipt.
+	candidate_sites = {bowser_location.get(c) for c in ([asset_match.name] if asset_match.name else asset_match.candidates)}
+	location = candidate_sites.pop() if len(candidate_sites) == 1 else None
 	written_site = lookups.get("location")
 	if location:
 		fields["location"] = FieldValue(location, written_site, "ok")
@@ -132,7 +136,9 @@ def resolve_links(result: receipt_scan.ScanResult) -> None:
 
 	# A fleet number shared across sites can be settled once the site is known.
 	if not asset_match.name and location:
-		asset_match = match_bowser([b for b in bowsers if b.location == location])
+		in_site = match_bowser([b for b in bowsers if b.location == location])
+		if in_site.name or in_site.method == "ambiguous":
+			asset_match = in_site
 	fields["asset_name"] = _link_field(result, "Diesel Bowser", written_fleet, asset_match)
 
 	# 3. Tank: only fill it in when the site has exactly one.
@@ -148,6 +154,26 @@ def resolve_links(result: receipt_scan.ScanResult) -> None:
 
 	# 4. Operator
 	fields["employee_name"] = resolve_operator(result, location)
+
+
+def _by_history(result, match: receipt_scan.Match) -> receipt_scan.Match:
+	"""Several bowsers fit (e.g. duplicate asset records): take the one past receipts use most."""
+	used = Counter(
+		frappe.get_all(
+			"Diesel Receipt",
+			filters={"docstatus": 1, "asset_name": ["in", match.candidates]},
+			pluck="asset_name",
+			order_by="creation desc",
+			limit=500,
+		)
+	)
+	ranked = used.most_common(2)
+	if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
+		result.notes.append(
+			_("Bowser could be {0}; chose {1}, the one used on past receipts.").format(", ".join(match.candidates), ranked[0][0])
+		)
+		return receipt_scan.Match(ranked[0][0], "history")
+	return match
 
 
 def resolve_operator(result: receipt_scan.ScanResult, location: str | None) -> receipt_scan.FieldValue:
@@ -205,9 +231,9 @@ def _records(result, doctype: str, **kwargs) -> list:
 def _link_field(result, label: str, written, match: receipt_scan.Match) -> receipt_scan.FieldValue:
 	FieldValue = receipt_scan.FieldValue
 	if match.name:
-		if not match.confident and match.method != "suffix":
+		if not match.confident and match.method not in ("suffix", "history"):
 			result.notes.append(_("{0}: matched '{1}' to {2} ({3} match).").format(label, written, match.name, match.method))
-		return FieldValue(match.name, written, "ok" if match.confident or match.method == "suffix" else "check")
+		return FieldValue(match.name, written, "ok" if match.confident or match.method in ("suffix", "history") else "check")
 	if not written:
 		result.warnings.append(_("{0} is blank on the sheet.").format(label))
 	elif match.method == "ambiguous":

@@ -125,6 +125,11 @@ def parse_time(text) -> tuple[int, int] | None:
 	return hour, minute
 
 
+def _fmt(x) -> str:
+	"""29699416.2 -> '29699416.2', 9427.0 -> '9427' (':g' would print 2.96994e+07)."""
+	return f"{x:.1f}".rstrip("0").rstrip(".")
+
+
 # ---------------------------------------------------------------------------
 # Normalising
 # ---------------------------------------------------------------------------
@@ -211,10 +216,10 @@ def check_readings(result: ScanResult, opening, closing, total, doubtful: set[st
 	if total is not None and (opening is None) != (closing is None):
 		if opening is None:
 			open_f.value, open_f.status = round(closing - total, 1), "check"
-			result.notes.append(f"Opening reading worked out as closing - total = {open_f.value:g}.")
+			result.notes.append(f"Opening reading worked out as closing - total = {_fmt(open_f.value)}.")
 		else:
 			close_f.value, close_f.status = round(opening + total, 1), "check"
-			result.notes.append(f"Closing reading worked out as opening + total = {close_f.value:g}.")
+			result.notes.append(f"Closing reading worked out as opening + total = {_fmt(close_f.value)}.")
 		return
 	if opening is None or closing is None:
 		return
@@ -223,30 +228,30 @@ def check_readings(result: ScanResult, opening, closing, total, doubtful: set[st
 	gap = abs(dispensed - total) if total is not None else 0
 	if dispensed >= 0 and gap <= READING_TOLERANCE_LTRS:
 		if gap:
-			result.notes.append(f"Readings give {dispensed:g} L; the sheet's total says {total:g} L (within {READING_TOLERANCE_LTRS:g} L).")
+			result.notes.append(f"Readings give {_fmt(dispensed)} L; the sheet's total says {_fmt(total)} L (within {READING_TOLERANCE_LTRS:g} L).")
 		return
 
 	if total is not None and len(doubtful) == 1:
 		(which,) = doubtful
 		if which == "opening":
 			open_f.value, open_f.status = round(closing - total, 1), "check"
-			result.notes.append(f"Opening reading was unclear (read as {opening:g}); worked out as closing - total = {open_f.value:g}.")
+			result.notes.append(f"Opening reading was unclear (read as {_fmt(opening)}); worked out as closing - total = {_fmt(open_f.value)}.")
 			return
 		if which == "closing":
 			close_f.value, close_f.status = round(opening + total, 1), "check"
-			result.notes.append(f"Closing reading was unclear (read as {closing:g}); worked out as opening + total = {close_f.value:g}.")
+			result.notes.append(f"Closing reading was unclear (read as {_fmt(closing)}); worked out as opening + total = {_fmt(close_f.value)}.")
 			return
 		if dispensed >= 0:  # only the total is doubtful, and it isn't a form field
-			result.notes.append(f"The sheet's total was unclear; the readings give {dispensed:g} L.")
+			result.notes.append(f"The sheet's total was unclear; the readings give {_fmt(dispensed)} L.")
 			return
 
 	open_f.status = close_f.status = "check"
 	if dispensed < 0:
-		result.warnings.append(f"Closing reading ({closing:g}) is lower than opening ({opening:g}). One of them was probably misread.")
+		result.warnings.append(f"Closing reading ({_fmt(closing)}) is lower than opening ({_fmt(opening)}). One of them was probably misread.")
 	else:
 		result.warnings.append(
-			f"Readings give {dispensed:g} L but the sheet's total says {total:g} L "
-			f"(out by {gap:g} L). Check the opening and closing readings."
+			f"Readings give {_fmt(dispensed)} L but the sheet's total says {_fmt(total)} L "
+			f"(out by {_fmt(gap)} L). Check the opening and closing readings."
 		)
 
 
@@ -261,7 +266,7 @@ _LOOKALIKES = str.maketrans({"O": "0", "U": "0", "D": "0", "Q": "0", "I": "1", "
 @dataclass
 class Match:
 	name: str | None
-	method: str  # exact | lookalike | suffix | short_suffix | initials | contains | fuzzy | ambiguous | none
+	method: str  # exact | lookalike | suffix | short_suffix | history | initials | contains | fuzzy | ambiguous | none
 	candidates: list[str] = field(default_factory=list)
 
 	@property
