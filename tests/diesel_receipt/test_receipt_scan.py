@@ -242,6 +242,8 @@ def install_fake_frappe(db):
 					return False
 				if op == "in" and row.get(key) not in val:
 					return False
+				if op == "<" and not (row.get(key) is not None and row.get(key) < val):
+					return False
 			elif row.get(key) != cond:
 				return False
 		return True
@@ -292,13 +294,15 @@ def receipt(name, number, location, tank, bowser_name, operator, opening, closin
 			"date_time_diesel_receipt": when, "docstatus": 1, "owner": "clerk@example.com"}
 
 
-# Like the live site: duplicate bowser records ending in 126, a two-digit
-# "M15 M TANK" that once caught 45015, two tanks at Gwab, and 6-digit meters
-# on most recent receipts.
+# Like the live site (from its receipt history): receipt books belong to sites
+# (065xx Klipfontein, 046xx Gwab); duplicate bowser records (IS0126, ISO126,
+# IS0126 KLP, the last one used at Gwab); bowsers whose Asset location is out
+# of date (IS077); a two-digit "M15 M TANK"; two tanks at Gwab; and most
+# recent meters having 6 digits.
 DB = {
 	"Asset": [
-		bowser("IS0126", "Klipfontein"), bowser("ISO126", "Klipfontein"), bowser("IS0126 KLP", "Klipfontein"),
-		bowser("IS0127", "Gwab"), bowser("M15 M TANK", "M15"),
+		bowser("IS0126", "Klipfontein"), bowser("ISO126", "Klipfontein"), bowser("IS0126 KLP", "Gwab"),
+		bowser("IS0127", "Gwab"), bowser("M15 M TANK", "M15"), bowser("IS077", "Klipfontein"),
 		{"name": "ADT126", "asset_name": "ADT126", "location": "Klipfontein", "asset_category": "ADT", "docstatus": 1},
 	],
 	"Location": [{"name": n, "location_name": n} for n in ("Klipfontein", "Gwab", "M15")],
@@ -311,10 +315,16 @@ DB = {
 	],
 	"Employee": [{"name": n, "employee_name": f"Operator {n}", "employee_number": n, "status": "Active"} for n in ("2741", "2742", "2743", "2771")],
 	"Diesel Receipt": [
-		receipt("M15-1", "04001", "M15", "M15-Main", "M15 M TANK", "2743", 412000.0, 415000.0, "2026-11-01 08:00:00"),
-		receipt("M15-2", "04002", "M15", "M15-Main", "M15 M TANK", "2743", 415000.0, 418500.0, "2026-11-02 08:00:00"),
-		receipt("Klipfontein-1", "06500", "Klipfontein", "Klipfontein-KLP Main Tank", "IS0126", "2742", 29680000.0, 29690000.0, "2026-11-20 08:00:00"),
-		receipt("Gwab-1", "04600", "Gwab", "Gwab-North Diesel Bay", "IS0127", "2771", 29930000.0, 29936000.0, "2026-12-01 08:00:00"),
+		receipt("M15-1", "92801", "M15", "M15-Main", "M15 M TANK", "2743", 412000.0, 415000.0, "2026-11-01 08:00:00"),
+		receipt("M15-2", "92802", "M15", "M15-Main", "IS077", "2743", 415000.0, 418500.0, "2026-11-02 08:00:00"),
+		receipt("M15-3", "92803", "M15", "M15-Main", "IS077", "2743", 418500.0, 421000.0, "2026-11-03 08:00:00"),
+		receipt("Gwab-KLP", "04610", "Gwab", "Gwab-South Diesel Bay", "IS0126 KLP", "2771", 1000.0, 2000.0, "2026-11-10 08:00:00"),
+		receipt("Klipfontein-1", "06540", "Klipfontein", "Klipfontein-KLP Main Tank", "IS0126", "2742", 29660000.0, 29670000.0, "2026-11-18 08:00:00"),
+		receipt("Klipfontein-2", "06551", "Klipfontein", "Klipfontein-KLP Main Tank", "IS0126", "2742", 29670000.0, 29680000.0, "2026-11-19 08:00:00"),
+		receipt("Klipfontein-3", "06560", "Klipfontein", "Klipfontein-KLP Main Tank", "IS0126", "2742", 29680000.0, 29690000.0, "2026-11-20 08:00:00"),
+		receipt("Gwab-1", "04640", "Gwab", "Gwab-North Diesel Bay", "IS0127", "2771", 29910000.0, 29920000.0, "2026-11-29 08:00:00"),
+		receipt("Gwab-2", "04655", "Gwab", "Gwab-North Diesel Bay", "IS0127", "2771", 29920000.0, 29930000.0, "2026-11-30 08:00:00"),
+		receipt("Gwab-3", "04660", "Gwab", "Gwab-North Diesel Bay", "IS0127", "2771", 29930000.0, 29936000.0, "2026-12-01 08:00:00"),
 	],
 }
 
@@ -354,9 +364,9 @@ class FrappeGlueTests(unittest.TestCase):
 		"""The sheet that came out all wrong at first: neat handwriting, 2s read as 9s."""
 		out = self.suggest(READ_04669)
 		f = self.fields(out)
-		self.assertEqual(f["asset_name"], ("IS0127", "check"))  # 158197 read; 127 is the closest bowser
-		self.assertEqual(f["location"], ("Gwab", "check"))
-		self.assertEqual(f["diesel_receipt_tank"][1], "missing")  # Gwab has two tanks
+		self.assertEqual(f["location"], ("Gwab", "ok"))  # receipts 046xx are Gwab's
+		self.assertEqual(f["asset_name"], ("IS0127", "check"))  # 158197 read; of Gwab's bowsers 127 fits best, but a digit disagrees
+		self.assertEqual(f["diesel_receipt_tank"], ("Gwab-North Diesel Bay", "check"))  # usual tank for IS0127
 		self.assertEqual(f["bowser_plant_hours_km"], (45015, "ok"))
 		self.assertEqual(f["open_reading_ltrs"][0], 29943210.0)
 		self.assertEqual(f["close_reading_ltrs"][0], 29950420.0)
@@ -365,14 +375,31 @@ class FrappeGlueTests(unittest.TestCase):
 		self.assertEqual(f["date_time_diesel_receipt"][0][:10], "2026-12-06")
 		self.assertTrue(any("last reading (29936000)" in n for n in out["notes"]))
 		right = sum(f[k][0] == v for k, v in CAPTURED_04669.items() if k != "date_time_diesel_receipt")
-		self.assertEqual(right, 7, "all but the tank (two at Gwab) and the time (10H41 read as 10H11)")
+		self.assertEqual(right, 8, "everything; only the time (10H41 read as 10H11) is off")
 
-	def test_weak_bowser_match_does_not_set_site_as_ok(self):
-		s = read(READ_04669, fleet_no="45015")  # what the shifted columns produced: only "15" matches
+	def test_receipt_number_outweighs_a_weak_bowser_match(self):
+		s = read(READ_04669, fleet_no="45015")  # what the shifted columns produced: only "15" matches M15 M TANK
 		s["probs"]["fleet_no"] = None
+		out = self.suggest(s)
+		f = self.fields(out)
+		self.assertEqual(f["location"][0], "Gwab")  # 046xx
+		self.assertEqual(f["location"][1], "check")  # but the bowser disagrees, so check both
+		self.assertTrue(any("usually at M15" in n for n in out["notes"]))
+
+	def test_stale_asset_location(self):
+		"""IS077's Asset says Klipfontein; its receipts are all at M15."""
+		s = read(READ_06567, fleet_no="077")
+		s["receipt_number"] = None
+		s["probs"]["fleet_no"] = {"p": one_hot("077"), "dots": []}
 		f = self.fields(self.suggest(s))
-		self.assertEqual(f["asset_name"], ("M15 M TANK", "check"))
-		self.assertEqual(f["location"], ("M15", "check"))
+		self.assertEqual(f["asset_name"][0], "IS077")
+		self.assertEqual(f["location"][0], "M15")
+
+	def test_site_from_receipt_numbers(self):
+		self.assertEqual(self.module.site_by_receipt_number("06567", self.module.receipt_history()), ("Klipfontein", True))
+		self.assertEqual(self.module.site_by_receipt_number("04669", self.module.receipt_history()), ("Gwab", True))  # 04640, 04655, 04660
+		self.assertEqual(self.module.site_by_receipt_number("55555", self.module.receipt_history()), (None, False))
+		self.assertEqual(self.module.site_by_receipt_number("08:15", self.module.receipt_history()), (None, False))
 
 	def test_operator_closest_known_operator(self):
 		s = read(received_by="8742", issued_by=None)
@@ -391,6 +418,7 @@ class FrappeGlueTests(unittest.TestCase):
 
 	def test_site_falls_back_to_clerks_last_receipt(self):
 		s = read(fleet_no="999")
+		s["receipt_number"] = None
 		s["probs"]["fleet_no"] = {"p": one_hot("999"), "dots": []}
 		f = self.fields(self.suggest(s))
 		self.assertEqual(f["location"], ("Gwab", "check"))  # clerk's most recent receipt

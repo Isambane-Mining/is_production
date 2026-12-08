@@ -12,6 +12,8 @@ from frappe.utils import getdate
 from is_production.production.doctype.diesel_receipt import receipt_scan
 
 BOWSER_CATEGORY = "Diesel Bowsers"  # same filter as the asset_name query in diesel_receipt.js
+HISTORY_LIMIT = 20000  # receipts looked at to learn sites, bowsers and tanks
+RECEIPT_NEIGHBOURHOOD = 50  # receipts within this many numbers are probably from the same book
 
 
 class DieselReceipt(Document):
@@ -81,11 +83,46 @@ def build_suggestions(sheet: dict, docname: str | None = None) -> dict:
 	return result.to_dict()
 
 
+def receipt_history(docname: str | None = None) -> list:
+	"""Every receipt captured so far (submitted or draft): enough to learn which
+	receipt books, bowsers and tanks go with which site."""
+	return frappe.get_all(
+		"Diesel Receipt",
+		filters={"docstatus": ["<", 2], "name": ["!=", docname or ""]},
+		fields=["diesel_receipt", "location", "asset_name", "diesel_receipt_tank"],
+		order_by="date_time_diesel_receipt desc",
+		limit=HISTORY_LIMIT,
+	)
+
+
+def site_by_receipt_number(number: str | None, history: list) -> tuple[str | None, bool]:
+	"""Receipt books go to one site, so receipts numbered close to this one tell
+	us the site (06567: the receipts around it are Klipfontein's).
+	Returns (site, sure)."""
+	if not number or not number.isdigit():
+		return None, False
+	n = int(number)
+	near = Counter(
+		r.location
+		for r in history
+		if r.location and (r.diesel_receipt or "").isdigit() and 0 < abs(int(r.diesel_receipt) - n) <= RECEIPT_NEIGHBOURHOOD
+	)
+	if not near:
+		return None, False
+	site, votes = near.most_common(1)[0]
+	return site, votes >= 3 and votes / sum(near.values()) >= 0.8
+
+
 def resolve_links(result: receipt_scan.ScanResult, docname: str | None = None) -> None:
 	fields, lookups = result.fields, result.lookups
 	FieldValue = receipt_scan.FieldValue
+	history = receipt_history(docname)
+	used = Counter((r.location, r.asset_name) for r in history if r.asset_name)  # (site, bowser) -> receipts
 
-	# 1. Bowser first: its location tells us the site.
+	# 1. Site from the receipt number: the one value read reliably (it's printed).
+	site, site_sure = site_by_receipt_number(fields["diesel_receipt"].value, history)
+
+	# 2. Bowser: the best fit among the bowsers used at that site, else among all.
 	bowsers = _records(
 		result,
 		"Asset",
@@ -93,7 +130,6 @@ def resolve_links(result: receipt_scan.ScanResult, docname: str | None = None) -
 		fields=["name", "asset_name", "location"],
 	)
 	written_fleet = lookups.get("asset_name")
-
 	fleet_probs = (result.sheet.get("probs") or {}).get("fleet_no")
 
 	def match_bowser(candidates):
@@ -107,19 +143,38 @@ def resolve_links(result: receipt_scan.ScanResult, docname: str | None = None) -
 			if found.method == "none":
 				found = receipt_scan.match_fleet_number(written_fleet, records)
 		if found.method == "ambiguous":
-			found = _by_history(result, found)
+			found = _by_history(result, found, used, site)
 		return found
 
-	asset_match = match_bowser(bowsers)
-	bowser_location = {b.name: b.location for b in bowsers}
+	asset_match = receipt_scan.Match(None, "none")
+	if site:
+		asset_match = match_bowser([b for b in bowsers if used[(site, b.name)]])
+	if not asset_match.name:
+		asset_match = match_bowser(bowsers)
 
-	# 2. Site: the bowser's location (or the location all candidate bowsers share),
-	#    else what's written, else this clerk's last receipt.
-	candidate_sites = {bowser_location.get(c) for c in ([asset_match.name] if asset_match.name else asset_match.candidates)}
-	location = candidate_sites.pop() if len(candidate_sites) == 1 else None
+	# Where that bowser is actually used (its Asset location is often out of date).
+	bowser_sites = Counter({loc: n for (loc, name), n in used.items() if name == asset_match.name})
+	asset_location = {b.name: b.location for b in bowsers}
+	bowser_site = bowser_sites.most_common(1)[0][0] if bowser_sites else asset_location.get(asset_match.name)
+
+	# 3. Site: receipt number, cross-checked with the bowser; else the bowser's
+	#    site; else what's written; else this clerk's last receipt.
 	written_site = lookups.get("location")
-	if location:
-		fields["location"] = FieldValue(location, written_site, "ok" if asset_match.confident else "check")
+	if site:
+		location = site
+		agrees = not asset_match.name or used[(site, asset_match.name)] > 0
+		fields["location"] = FieldValue(site, written_site, "ok" if site_sure and agrees else "check")
+		if not agrees:
+			result.notes.append(
+				_("Receipts numbered near this one are from {0}, but bowser {1} is usually at {2}. Check the site and bowser.").format(
+					site, asset_match.name, bowser_site
+				)
+			)
+		elif not site_sure:
+			result.notes.append(_("Site {0}: from receipts numbered near this one, but those are from more than one site.").format(site))
+	elif bowser_site:
+		location = bowser_site
+		fields["location"] = FieldValue(location, written_site, "ok" if asset_match.confident and bowser_sites else "check")
 	else:
 		locations = _records(result, "Location", fields=["name", "location_name"])
 		site_match = receipt_scan.match_record(written_site, [(l.name, l.location_name) for l in locations], allow_initials=True)
@@ -141,28 +196,32 @@ def resolve_links(result: receipt_scan.ScanResult, docname: str | None = None) -
 			else:
 				result.warnings.append(_("Could not work out the site; please choose it."))
 
-	# A fleet number shared across sites can be settled once the site is known.
-	if not asset_match.name and location:
-		in_site = match_bowser([b for b in bowsers if b.location == location])
-		if in_site.name or in_site.method == "ambiguous":
-			asset_match = in_site
 	fields["asset_name"] = _link_field(result, "Diesel Bowser", written_fleet, asset_match)
 
-	# 3. Tank: only fill it in when the site has exactly one.
+	# 4. Tank: the site's only tank, else the one usually used with this bowser there.
 	if location:
 		tanks = _records(result, "Diesel Site Tank Setup", filters={"location": location, "docstatus": ["!=", 2]}, pluck="name")
 		if len(tanks) == 1:
 			fields["diesel_receipt_tank"] = FieldValue(tanks[0], None, "ok")
 		else:
-			fields["diesel_receipt_tank"] = FieldValue(None, None, "missing")
-			result.warnings.append(
-				_("{0} has {1} diesel tanks set up; choose the Diesel Receipt Tank yourself.").format(location, len(tanks))
+			at_site = [r for r in history if r.location == location and r.diesel_receipt_tank in tanks]
+			usual = Counter(r.diesel_receipt_tank for r in at_site if r.asset_name == asset_match.name) or Counter(
+				r.diesel_receipt_tank for r in at_site
 			)
+			if usual:
+				tank = usual.most_common(1)[0][0]
+				fields["diesel_receipt_tank"] = FieldValue(tank, None, "check")
+				result.notes.append(_("{0} has {1} tanks; chose {2}, the one usually used here.").format(location, len(tanks), tank))
+			else:
+				fields["diesel_receipt_tank"] = FieldValue(None, None, "missing")
+				result.warnings.append(
+					_("{0} has {1} diesel tanks set up; choose the Diesel Receipt Tank yourself.").format(location, len(tanks))
+				)
 
-	# 4. Operator
+	# 5. Operator
 	fields["employee_name"] = resolve_operator(result, location)
 
-	# 5. Readings again, now that we know the meter: its last reading fixes
+	# 6. Readings again, now that we know the meter: its last reading fixes
 	#    the leading digits that subtraction alone can't.
 	reference = last_reading(fields.get("diesel_receipt_tank") and fields["diesel_receipt_tank"].value, fields["asset_name"].value, docname)
 	if reference:
@@ -186,23 +245,19 @@ def last_reading(tank: str | None, bowser: str | None, docname: str | None = Non
 	return None
 
 
-def _by_history(result, match: receipt_scan.Match) -> receipt_scan.Match:
-	"""Several bowsers fit (e.g. duplicate asset records): take the one past receipts use most."""
-	used = Counter(
-		frappe.get_all(
-			"Diesel Receipt",
-			filters={"docstatus": 1, "asset_name": ["in", match.candidates]},
-			pluck="asset_name",
-			order_by="creation desc",
-			limit=500,
-		)
-	)
-	ranked = used.most_common(2)
-	if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
-		result.notes.append(
-			_("Bowser could be {0}; chose {1}, the one used on past receipts.").format(", ".join(match.candidates), ranked[0][0])
-		)
-		return receipt_scan.Match(ranked[0][0], "history")
+def _by_history(result, match: receipt_scan.Match, used: Counter, site: str | None) -> receipt_scan.Match:
+	"""Several bowsers fit (duplicate records such as IS0126 / ISO126 / IS0126 KLP):
+	take the one most used at this site, else most used anywhere."""
+	for scope in ([site] if site else []) + [None]:
+		counts = Counter({name: sum(n for (loc, b), n in used.items() if b == name and scope in (None, loc)) for name in match.candidates})
+		ranked = [kv for kv in counts.most_common(2) if kv[1]]
+		if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
+			result.notes.append(
+				_("Bowser could be {0}; chose {1}, the one used most{2}.").format(
+					", ".join(match.candidates), ranked[0][0], _(" at {0}").format(scope) if scope else ""
+				)
+			)
+			return receipt_scan.Match(ranked[0][0], "history")
 	return match
 
 
