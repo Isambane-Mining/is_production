@@ -44,7 +44,9 @@ function fixture(doc = {}) {
                 Dialog: function(opts) { this.opts = opts; this.show = () => dialogs.push(this); this.hide = () => {}; },
             },
             call: opts => { calls.push(opts); return Promise.resolve({message: SCAN}); },
-            meta: {get_label: (dt, f) => f, get_docfield: () => null},
+            meta: {get_label: (dt, f) => f, get_docfield: (dt, f) => ({fieldname: f, fieldtype: 'Data'})},
+            // Like Frappe v16 on the live site: HTML for links, a bare number for numeric fields.
+            format: (value, df) => (typeof value === 'number' ? value : `<a href="#">${value}</a>`),
             utils: {escape_html: s => String(s).replace(/</g, '&lt;')},
             show_alert: msg => alerts.push(msg),
             msgprint: () => {},
@@ -69,6 +71,8 @@ test('attaching a scan reads it and opens the review dialog', async () => {
     const html = f.dialogs[0].opts.fields[0].options;
     assert.match(html, /ISU126/);
     assert.match(html, /IS0126/);
+    assert.match(html, /29699417/);       // number formatted without crashing
+    assert.doesNotMatch(html, /<a href/); // link HTML stripped
 });
 
 test('removing the attachment or a submitted receipt does not scan', () => {

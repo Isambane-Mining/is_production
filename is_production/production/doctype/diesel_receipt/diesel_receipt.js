@@ -180,7 +180,14 @@ function has_value(v) {
 }
 
 function format_value(frm, fieldname, value) {
+    // Display only. frappe.format returns HTML for most fields but a bare
+    // number for some (seen on v16), so accept anything and fall back to the raw value.
     if (!has_value(value)) return '';
     const df = frappe.meta.get_docfield(frm.doctype, fieldname);
-    return df ? frappe.format(value, df, { inline: true }, frm.doc).replace(/<[^>]*>/g, '') : String(value);
+    try {
+        const out = df ? frappe.format(value, df, { inline: true }, frm.doc) : value;
+        return String(out ?? value).replace(/<[^>]*>/g, '');
+    } catch (e) {
+        return String(value);
+    }
 }
