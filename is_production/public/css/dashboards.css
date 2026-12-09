@@ -6323,6 +6323,171 @@ body .hod-performance-dashboard:not(.hod-export-dashboard) {
     order: 3;
 }
 
+/* ---------------------------------------------------------
+   Diesel L/BCM Tracker (templates/pages/portal_diesel_tracker.html)
+   Layout: control-room board. Filter bar on top, gauge + totals,
+   per-equipment chart, burn rates, then the tables.
+   Every rule is scoped to body.diesel-tracker-page, so it styles
+   that page only: this file also loads in the Desk.
+   --------------------------------------------------------- */
+
+body.diesel-tracker-page {
+  --bg: #eef2f5;
+  --surface: #ffffff;
+  --surface-2: #e4eaef;
+  --ink: #16202a;
+  --muted: #586776;
+  --line: #d2dae2;
+  --accent: #1d5d89;
+  --accent-ink: #ffffff;
+  --good: #1c8a4b;
+  --avg: #d4950a;
+  --bad: #c7362c;
+  --good-soft: #dff1e6;
+  --avg-soft: #fbefd2;
+  --bad-soft: #f8dedb;
+  --none: #a9b4be;
+  --font-display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --font-body: "Barlow", "Segoe UI", system-ui, sans-serif;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body.diesel-tracker-page {
+    --bg: #0e1318; --surface: #161d24; --surface-2: #1e2830; --ink: #e5eaef; --muted: #93a2b0;
+    --line: #2a3640; --accent: #63a9da; --accent-ink: #0e1318;
+    --good: #3fbf72; --avg: #f0b43a; --bad: #ef5c50;
+    --good-soft: #163325; --avg-soft: #3a2e12; --bad-soft: #3d1c1a; --none: #4d5a66;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] body.diesel-tracker-page {
+  --bg: #0e1318; --surface: #161d24; --surface-2: #1e2830; --ink: #e5eaef; --muted: #93a2b0;
+  --line: #2a3640; --accent: #63a9da; --accent-ink: #0e1318;
+  --good: #3fbf72; --avg: #f0b43a; --bad: #ef5c50;
+  --good-soft: #163325; --avg-soft: #3a2e12; --bad-soft: #3d1c1a; --none: #4d5a66;
+  color-scheme: dark;
+}
+body.diesel-tracker-page, body.diesel-tracker-page * { box-sizing: border-box; }
+/* (the hidden attribute wins over the display of .banner, .empty, .row and the forms) */
+body.diesel-tracker-page [hidden] { display: none !important; }
+body.diesel-tracker-page { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.45; }
+body.diesel-tracker-page .app { max-width: 1240px; margin: 0 auto; padding-block: 20px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 18px; }
+body.diesel-tracker-page h1, body.diesel-tracker-page h2, body.diesel-tracker-page h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; letter-spacing: .01em; }
+body.diesel-tracker-page h1 { font-size: 1.9rem; font-weight: 700; line-height: 1.1; }
+body.diesel-tracker-page h2 { font-size: 1.25rem; font-weight: 600; }
+body.diesel-tracker-page h3 { font-size: 1.05rem; font-weight: 600; }
+body.diesel-tracker-page .eyebrow { font-size: .72rem; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 600; }
+body.diesel-tracker-page .desk-link { color: inherit; text-decoration: none; border-bottom: 1px solid var(--line); }
+body.diesel-tracker-page .desk-link:hover { color: var(--accent); border-color: currentColor; }
+body.diesel-tracker-page .num { font-variant-numeric: tabular-nums; }
+body.diesel-tracker-page .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; min-width: 0; }
+body.diesel-tracker-page .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+body.diesel-tracker-page .muted { color: var(--muted); }
+body.diesel-tracker-page .small { font-size: .85rem; }
+/* top bar */
+body.diesel-tracker-page .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+body.diesel-tracker-page .brand p { margin: 4px 0 0; }
+body.diesel-tracker-page .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+body.diesel-tracker-page label.f { display: grid; gap: 4px; font-size: .75rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
+body.diesel-tracker-page select, body.diesel-tracker-page input { font: inherit; font-size: .95rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; min-width: 0; text-transform: none; letter-spacing: 0; }
+body.diesel-tracker-page input:disabled, body.diesel-tracker-page select:disabled { background: var(--surface-2); color: var(--muted); }
+body.diesel-tracker-page select:focus-visible, body.diesel-tracker-page input:focus-visible, body.diesel-tracker-page button:focus-visible, body.diesel-tracker-page a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.diesel-tracker-page button { font: inherit; font-weight: 600; cursor: pointer; border-radius: 7px; border: 1px solid transparent; padding: 8px 14px; }
+body.diesel-tracker-page .btn { background: var(--accent); color: var(--accent-ink); }
+body.diesel-tracker-page .btn:hover { filter: brightness(1.08); }
+body.diesel-tracker-page .btn-ghost { background: transparent; color: var(--accent); border-color: var(--line); }
+body.diesel-tracker-page .btn-ghost:hover { background: var(--surface-2); }
+body.diesel-tracker-page .btn-link { display: inline-block; text-decoration: none; font-weight: 600; padding: 8px 14px; border-radius: 7px; border: 1px solid var(--line); }
+body.diesel-tracker-page .btn-del { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 3px 8px; font-size: .8rem; }
+body.diesel-tracker-page .btn-del:hover { color: var(--bad); border-color: var(--line); }
+body.diesel-tracker-page .btn-del.armed { background: var(--bad); color: #fff; }
+body.diesel-tracker-page button:disabled { opacity: .55; cursor: default; }
+body.diesel-tracker-page .sync-bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 14px; font-size: .88rem; color: var(--muted); }
+body.diesel-tracker-page .tag { display: inline-block; font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); background: var(--surface-2); border-radius: 4px; padding: 1px 6px; margin-left: 6px; vertical-align: 1px; }
+body.diesel-tracker-page .hauled { color: var(--muted); font-size: .78rem; display: block; }
+body.diesel-tracker-page details.more summary { cursor: pointer; color: var(--accent); font-size: .85rem; font-weight: 600; margin-top: 4px; }
+body.diesel-tracker-page details.more .chips { margin-top: 6px; }
+body.diesel-tracker-page .banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--avg-soft); border: 1px solid var(--avg); border-radius: var(--radius); padding: 10px 14px; font-size: .92rem; }
+body.diesel-tracker-page .empty { display: grid; gap: 10px; justify-items: start; }
+body.diesel-tracker-page .empty p { margin: 0; max-width: 62ch; }
+body.diesel-tracker-page .row { display: flex; gap: 10px; flex-wrap: wrap; }
+/* overview */
+body.diesel-tracker-page .overview { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 18px; }
+body.diesel-tracker-page .gauge-card { display: grid; justify-items: center; text-align: center; gap: 4px; }
+body.diesel-tracker-page .gauge-card .card-head { width: 100%; text-align: left; }
+body.diesel-tracker-page #gauge { width: 100%; max-width: 330px; height: auto; display: block; }
+body.diesel-tracker-page #needle { transition: transform .8s cubic-bezier(.25,1.2,.4,1); transform-box: view-box; transform-origin: 150px 150px; }
+body.diesel-tracker-page .gauge-value { font-family: var(--font-display); font-size: 2.6rem; font-weight: 700; line-height: 1; }
+body.diesel-tracker-page .gauge-value small { font-size: 1rem; font-weight: 500; color: var(--muted); margin-left: 4px; }
+body.diesel-tracker-page .pill { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+body.diesel-tracker-page .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+body.diesel-tracker-page .pill.good { color: var(--good); background: var(--good-soft); }
+body.diesel-tracker-page .pill.avg { color: var(--avg); background: var(--avg-soft); }
+body.diesel-tracker-page .pill.bad { color: var(--bad); background: var(--bad-soft); }
+body.diesel-tracker-page .pill.none { color: var(--muted); background: var(--surface-2); }
+body.diesel-tracker-page .legend { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; font-size: .8rem; color: var(--muted); margin-top: 6px; }
+body.diesel-tracker-page .legend span { display: inline-flex; align-items: center; gap: 6px; }
+body.diesel-tracker-page .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+body.diesel-tracker-page .right-col { display: grid; gap: 18px; grid-template-rows: auto 1fr; min-width: 0; }
+body.diesel-tracker-page .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+body.diesel-tracker-page .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 2px; }
+body.diesel-tracker-page .kpi b { font-family: var(--font-display); font-size: 1.75rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+body.diesel-tracker-page .kpi .unit { font-size: .85rem; color: var(--muted); }
+body.diesel-tracker-page .chart-wrap { position: relative; height: 300px; }
+body.diesel-tracker-page .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 20px; }
+/* burn rate: one graph per fleet */
+body.diesel-tracker-page .burn-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+body.diesel-tracker-page .burn { display: grid; gap: 6px; min-width: 0; align-content: start; }
+body.diesel-tracker-page .burn-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+body.diesel-tracker-page .burn-fleet { font-size: .85rem; color: var(--muted); }
+body.diesel-tracker-page .burn-fleet strong { color: var(--ink); font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; }
+body.diesel-tracker-page .burn-wrap { height: 260px; }
+body.diesel-tracker-page .burn-hint { margin: 0; min-height: 1.2em; }
+body.diesel-tracker-page .burn-legend { justify-content: flex-start; margin-top: 12px; }
+body.diesel-tracker-page .legend i.tick { width: 14px; height: 0; border-top: 3px solid var(--ink); border-radius: 0; }
+/* tables */
+body.diesel-tracker-page .table-wrap { overflow-x: auto; }
+body.diesel-tracker-page table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+body.diesel-tracker-page th, body.diesel-tracker-page td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+body.diesel-tracker-page th { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; background: var(--surface-2); }
+body.diesel-tracker-page td.r, body.diesel-tracker-page th.r { text-align: right; font-variant-numeric: tabular-nums; }
+body.diesel-tracker-page tbody tr:hover { background: var(--surface-2); }
+/* forms */
+body.diesel-tracker-page .forms { display: grid; grid-template-columns: 1.6fr 1fr; gap: 18px; }
+body.diesel-tracker-page .forms.one { grid-template-columns: 1fr; }
+body.diesel-tracker-page .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+body.diesel-tracker-page .form-grid .span2 { grid-column: span 2; }
+body.diesel-tracker-page .form-grid label.f input, body.diesel-tracker-page .form-grid label.f select, body.diesel-tracker-page .stack label.f input, body.diesel-tracker-page .stack label.f select { width: 100%; }
+body.diesel-tracker-page .form-actions { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+body.diesel-tracker-page .hint { font-size: .82rem; color: var(--muted); }
+body.diesel-tracker-page .stack { display: grid; gap: 12px; }
+body.diesel-tracker-page .setup { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+body.diesel-tracker-page .explain { columns: 2 380px; column-gap: 28px; }
+body.diesel-tracker-page .explain p { margin: 0 0 10px; break-inside: avoid; }
+body.diesel-tracker-page .kpi .sub { font-size: .78rem; color: var(--muted); }
+body.diesel-tracker-page .site-block { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 6px; }
+body.diesel-tracker-page .site-block:first-child { border-top: 0; padding-top: 0; }
+body.diesel-tracker-page .site-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+body.diesel-tracker-page .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+body.diesel-tracker-page .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border-radius: 6px; padding: 2px 2px 2px 8px; font-size: .85rem; }
+body.diesel-tracker-page .chip em { font-style: normal; color: var(--muted); font-size: .78rem; }
+body.diesel-tracker-page #toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%) translateY(20px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-size: .9rem; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: calc(100% - 32px); z-index: 20; }
+body.diesel-tracker-page #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+body.diesel-tracker-page #toast.err { background: var(--bad); color: #fff; }
+@media (max-width: 960px) {
+  body.diesel-tracker-page .overview, body.diesel-tracker-page .forms, body.diesel-tracker-page .burn-grid { grid-template-columns: 1fr; }
+  body.diesel-tracker-page .setup { grid-template-columns: 1fr; }
+  body.diesel-tracker-page .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  body.diesel-tracker-page .form-grid { grid-template-columns: 1fr 1fr; }
+  body.diesel-tracker-page .form-grid .span2 { grid-column: span 2; }
+  body.diesel-tracker-page .filters { width: 100%; }
+  body.diesel-tracker-page .filters label.f { flex: 1 1 140px; }
+  body.diesel-tracker-page .filters select, body.diesel-tracker-page .filters input { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.diesel-tracker-page #needle, body.diesel-tracker-page #toast { transition: none; }
 
 /* MINING PROSPECT DECISION REPORT - EXCEL TABLE */
 
