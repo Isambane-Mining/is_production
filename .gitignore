@@ -33,3 +33,6 @@ venv/
 .idea/
 .vscode/
 .DS_Store
+
+# Local Bench dependency symlink
+/is_production/public/node_modules
