@@ -115,8 +115,7 @@ function show_scan_crops(frm, crops) {
     const is_image = src => typeof src === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src);
     for (const [fieldname, keys] of Object.entries(SCAN_CROPS)) {
         const images = keys.filter(k => is_image(crops[k])).map(k =>
-            `<img src="${crops[k]}" alt="${frappe.utils.escape_html(k)}" style="display:block;max-width:100%;height:auto;` +
-            `margin-top:4px;border:1px solid var(--border-color);border-radius:4px">`);
+            `<img class="diesel-scan-crop" src="${crops[k]}" alt="${frappe.utils.escape_html(k)}">`);
         frm.set_df_property(fieldname, 'description',
             images.length ? `<span class="text-muted small">${__('From the scan')}</span>${images.join('')}` : '');
     }
@@ -147,7 +146,7 @@ function show_scan_review(frm, scan) {
         </tr>`).join('');
 
     const list = (items, cls) => items.length
-        ? `<ul class="${cls}" style="padding-left: 1.2em">${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : '';
+        ? `<ul class="diesel-scan-list ${cls}">${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : '';
 
     const dialog = new frappe.ui.Dialog({
         title: __('Suggested from the scan'),

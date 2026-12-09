@@ -100,7 +100,8 @@ doctype_js = {
 }
 
 app_include_css = [
-    "/assets/is_production/css/dashboards.css"
+    "/assets/is_production/css/dashboards.css",
+    "/assets/is_production/css/diesel_receipt.css",
 ]
 
 page_js = {

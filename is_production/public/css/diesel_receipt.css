@@ -1,0 +1,20 @@
+/* apps/is_production/is_production/public/css/diesel_receipt.css */
+
+/* =========================================================
+   Diesel Receipt: parts of the scanned sheet shown on the form
+   ========================================================= */
+
+/* A handwritten cell cut from the scan, shown under its field */
+.diesel-scan-crop {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-top: 4px;
+  border: 1px solid var(--border-color, #d1d8dd);
+  border-radius: 4px;
+}
+
+/* Warnings and notes in the "Suggested from the scan" dialog */
+.diesel-scan-list {
+  padding-left: 1.2em;
+}

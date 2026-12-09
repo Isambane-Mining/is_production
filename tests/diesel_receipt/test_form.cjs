@@ -79,7 +79,7 @@ test('attaching a scan reads it, shows crops under fields and opens the dialog',
     assert.match(f.calls[0].method, /diesel_receipt\.scan_receipt$/);
     assert.deepEqual({...f.calls[0].args}, {file_url: '/private/files/06567.pdf', docname: 'new-diesel-receipt-1'});
     for (const field of ['open_reading_ltrs', 'close_reading_ltrs', 'bowser_plant_hours_km', 'litres_dispensed', 'asset_name']) {
-        assert.match(f.descriptions[field], /<img src="data:image\/jpeg;base64,/, field);
+        assert.match(f.descriptions[field], /<img class="diesel-scan-crop" src="data:image\/jpeg;base64,/, field);
     }
     assert.equal((f.descriptions.date_time_diesel_receipt.match(/<img/g) || []).length, 2); // date and time
     assert.equal(f.dialogs.length, 1);
@@ -149,4 +149,12 @@ test('bowser filter follows the current Site', () => {
     assert.deepEqual({...f.queries.asset_name().filters}, {asset_category: 'Diesel Bowsers', location: 'Klipfontein'});
     f.frm.doc.location = 'Gwab';
     assert.equal(f.queries.asset_name().filters.location, 'Gwab');
+});
+
+test('no CSS in the form script: styles live in public/css/diesel_receipt.css', () => {
+    const source = fs.readFileSync(path.join(__dirname,
+        '../../is_production/production/doctype/diesel_receipt/diesel_receipt.js'), 'utf8');
+    assert.doesNotMatch(source, /style\s*=|\.css\(|\.style\./);
+    const css = fs.readFileSync(path.join(__dirname, '../../is_production/public/css/diesel_receipt.css'), 'utf8');
+    for (const cls of ['.diesel-scan-crop', '.diesel-scan-list']) assert.ok(css.includes(cls), cls);
 });
