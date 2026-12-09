@@ -332,8 +332,12 @@ def _read_document(doctype, name):
                                         "num_excavators", "excavator_truck_assignments"),
         "Hourly Production": ("location", "prod_date", "hour_slot", "truck_loads"),
         "Asset": ("name", "asset_name", "location", "asset_category"),
-        "Plant Breakdown or Maintenance": ("asset_name", "breakdown_start_datetime", "resolved_datetime",
-                                           "exclude_from_au", "breakdown_reason"),
+        "Plant Breakdown or Maintenance": (
+            "location", "asset_name", "downtime_type",
+            "breakdown_start_datetime", "resolved_datetime",
+            "open_closed", "exclude_from_au", "breakdown_reason",
+            "resolution_summary", "docstatus",
+        ),
         "Hourly Productivity Settings": ("green_threshold", "orange_threshold"),
     }
     if any(before.get(field) != result.get(field) for field in calculation_fields.get(doctype, ())):
@@ -402,6 +406,46 @@ def select_plan(plans, site, date):
     return max(candidates, key=lambda p: (str(p.get("modified") or ""), p["name"])) if candidates else None
 
 
+def load_pbm_records(site, start, end, assets):
+    """Shared permission-checked PBM collection for availability and utilisation."""
+    frappe.has_permission(
+        "Plant Breakdown or Maintenance", "read", throw=True
+    )
+
+    aliases = sorted({
+        value
+        for asset in assets
+        for value in (asset.get("name"), asset.get("asset_name"))
+        if value
+    })
+
+    if not aliases:
+        return []
+
+    rows = _permitted_rows(
+        "Plant Breakdown or Maintenance",
+        {
+            "location": site,
+            "asset_name": ["in", aliases],
+            "downtime_type": ["in", ["Breakdown", "Planned Maintenance"]],
+            "docstatus": ["<", 2],
+            "exclude_from_au": 0,
+            "breakdown_start_datetime": ["<", end],
+        },
+        order_by="breakdown_start_datetime asc",
+        or_filters=[
+            ["resolved_datetime", ">", start],
+            ["open_closed", "=", "Open"],
+            ["resolved_datetime", "is", "not set"],
+        ],
+    )
+
+    return [
+        _read_document("Plant Breakdown or Maintenance", row.name)
+        for row in rows
+    ]
+
+
 def load_sources(site, start, end, *, plans=None):
     """Fetch read-only sources; supplied plans must already be permission-checked."""
     if frappe.session.user == "Guest":
@@ -426,10 +470,5 @@ def load_sources(site, start, end, *, plans=None):
         # Historical MPP teams remain authoritative even after an asset moves.
         # Check document access; never bypass permissions for their labels/PBMs.
         assets.append(_read_document("Asset", name))
-    names = sorted({value for row in assets for value in (row["name"], row.get("asset_name")) if value})
-    breakdowns = [_read_document("Plant Breakdown or Maintenance", row.name) for row in _permitted_rows(
-        "Plant Breakdown or Maintenance", {"location": site, "asset_name": ["in", names],
-        "docstatus": ["<", 2], "exclude_from_au": 0, "breakdown_reason": ["!=", ""],
-        "breakdown_start_datetime": ["<", end]},
-        or_filters=[["resolved_datetime", ">", start], ["resolved_datetime", "is", "not set"]])] if names else []
+    breakdowns = load_pbm_records(site, start, end, assets)
     return plans, documents, assets, breakdowns
