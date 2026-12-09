@@ -1,43 +1,45 @@
 # Diesel Receipt scanning
 
-Attaching a scanned Daily Diesel Sheet (PDF or photo) to **Diesel Receipt Image**
-reads the sheet and offers to fill in the form. It runs on the server with no
-outside service. It won't get every handwritten digit right, so each value is
-marked **OK**, **Check** or **Not found**, and the clerk fixes the flagged ones.
+Attaching a scanned Daily Diesel Sheet (PDF or photo) to **Diesel Receipt Image**:
 
-## What gets filled in, and how
+- reads the printed **receipt number**,
+- suggests the **site, bowser, tank, operator and date** from receipt history,
+- shows a **crop of each handwritten cell under its field**, so the clerk types
+  the hours, readings and time straight from it.
 
-| Field | Source |
-|---|---|
-| Diesel Receipt Number | The printed red serial, read by Tesseract. |
-| Diesel Bowser | The digits of the fleet number. Letters aren't read, so `IS0126` is matched on its `126`. |
-| Site | The matched bowser's location. Fallback: the clerk's last receipt (flagged). |
-| Diesel Receipt Tank | Only when the site has exactly one tank. |
-| Date & Time | Time from the TIME column. The date is read when legible; otherwise it's left blank. |
-| Hours/Km, readings | Handwritten digits. |
-| Diesel Operator | RECEIVED BY, then ISSUED BY. Only exact employee numbers count; see below. |
+Handwriting is not read: it varies too much to trust, so the clerk types those
+values. Nothing is saved automatically. Everything runs on the server with no
+outside service.
 
-Checks that flag likely mistakes:
+## Where each value comes from
 
-- **Readings vs total**: closing minus opening must match the sheet's total within 1 L.
-  If one of the three was read unsure, it's worked out from the other two (flagged).
-- **Operator**: employee numbers sit close together (2741, 2742, 2743 can all be real
-  people), so there's no guessing. An exact match on someone who has done diesel
-  receipts before is OK. An exact match on anyone else is flagged. A number one digit
-  away from a known operator is suggested and flagged.
-- **Duplicates**: a warning if the receipt number has already been captured.
-- **Extra rows**: a warning if the sheet has more than one filled-in row (only the first is read).
+| Field | Source | Marked |
+|---|---|---|
+| Diesel Receipt Number | The red printed serial, read by Tesseract | OK (Check if already captured) |
+| Site | The site of the receipts numbered within 50 of this one. Receipt books go to one site at a time | OK if at least 3 nearby receipts and 80% agree, else Check |
+| Diesel Bowser | The bowser most used at that site in its last 30 receipts | OK if it's the only one used there, else Check |
+| Diesel Receipt Tank | The site's only tank, else the one usually used with that bowser | OK / Check |
+| Diesel Operator | The active employee who did most of the site's last 30 receipts | OK if the only one, else Check |
+| Date | Between the dates of the receipts either side of it in the same book. The time is typed | Check |
+| Hours/Km, Opening, Closing | Typed from the crops beside the fields | |
+| Litres Dispensed | Calculated as before. The crop of the sheet's TOTAL appears under it to compare | |
 
-## How the reading works
+Other checks: a warning if the receipt number was already captured, or if the
+sheet has more than one filled-in row.
 
-`sheet_reader.py`, plain image processing:
+## How the reader works (`sheet_reader.py`)
 
 1. PDF or photo → image at 300 dpi; slight tilt straightened.
-2. The table is found from its long lines (OpenCV). The page is turned until Tesseract finds the printed column headings.
-3. Each handwritten cell: grid lines erased, writer's slant corrected, ink cut into single digits, each digit classified by a small neural network trained on MNIST handwritten digits (`digit_model.npz`, run with numpy). Every digit gets a confidence; below 0.8 the field is flagged.
-4. Expected digit counts (from recent receipts) help split digits that touch.
+2. The table is found from its long lines (OpenCV). The page is turned until
+   Tesseract finds the printed column headings, and each column is matched
+   to its heading. A column whose heading was cropped off is placed from its
+   neighbours.
+3. The red serial number (top right) is isolated by colour and read by Tesseract.
+4. Each handwritten cell, the date and the serial number are cut out as small
+   JPEGs (about 70 KB per sheet in all).
 
-`receipt_scan.py` cleans the values, runs the checks, and does the matching. `diesel_receipt.py` connects it to Frappe.
+`receipt_scan.py` works out the suggestions from history (no Frappe imports,
+so it can be tested on its own). `diesel_receipt.py` connects it to Frappe.
 
 ## Setup
 
@@ -48,8 +50,6 @@ bench pip install opencv-python-headless pytesseract pypdfium2
 bench restart
 ```
 
-No new fields, so no `bench migrate`.
-
 ## Tests
 
 ```bash
@@ -57,19 +57,12 @@ No new fields, so no `bench migrate`.
 python -m unittest discover -s tests/diesel_receipt
 node --test tests/diesel_receipt/test_form.cjs
 
-# Also read a real scan (kept out of the repo: it has employee numbers and signatures)
-DIESEL_SHEET_06567=/path/to/06567.pdf python -m unittest discover -s tests/diesel_receipt
+# Also read real scans (kept out of the repo: they hold employee numbers and signatures)
+DIESEL_SHEET_06567=/path/06567.pdf DIESEL_SHEET_04669=/path/04669.pdf python -m unittest discover -s tests/diesel_receipt
 
 # Inside a bench (needs: bench --site <site> set-config allow_tests true)
 bench --site <site> run-tests --module is_production.production.doctype.diesel_receipt.test_diesel_receipt
-
-# A real scan against your site's own records
-DIESEL_SHEET=/path/to/06567.pdf bench --site <site> run-tests \
-    --module is_production.production.doctype.diesel_receipt.test_diesel_receipt --test test_real_scan
 ```
 
-The tests draw their own Daily Diesel Sheet (`tests/diesel_receipt/make_sheet.py`).
-
-## Retraining the digit model
-
-See `train_digit_model.py`. It isn't needed to run the app, since the weights are committed.
+The tests draw their own Daily Diesel Sheet (`tests/diesel_receipt/make_sheet.py`),
+with each column in its own colour so a test can tell which column a crop came from.

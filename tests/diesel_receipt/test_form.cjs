@@ -1,32 +1,39 @@
-// Run: node --test tests/diesel_receipt/
+// Run: node --test tests/diesel_receipt/test_form.cjs
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+const CROP = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+
 const SCAN = {
     fields: {
-        location: {value: 'Klipfontein', read_as: 'K/E', status: 'ok'},
-        asset_name: {value: 'IS0126', read_as: 'ISU126', status: 'ok'},
+        diesel_receipt: {value: '06567', read_as: '106567', status: 'ok'},
+        location: {value: 'Klipfontein', read_as: null, status: 'ok'},
+        asset_name: {value: 'IS0126', read_as: null, status: 'ok'},
         diesel_receipt_tank: {value: 'Klipfontein-KLP Main Tank', read_as: null, status: 'ok'},
-        date_time_diesel_receipt: {value: '2026-11-26 16:39:00', read_as: '26/11/2026 16H39', status: 'ok'},
-        bowser_plant_hours_km: {value: 6193, read_as: '6193', status: 'ok'},
-        open_reading_ltrs: {value: 29699417, read_as: '-29699417', status: 'ok'},
-        close_reading_ltrs: {value: 29708844, read_as: '29708844', status: 'ok'},
-        employee_name: {value: '2742', read_as: '2742', status: 'ok'},
-        diesel_receipt: {value: '06567', read_as: 'I 06567', status: 'ok'},
+        employee_name: {value: '2742', read_as: null, status: 'check'},
+        date_time_diesel_receipt: {value: '2026-11-25 00:00:00', read_as: null, status: 'check'},
+        bowser_plant_hours_km: {value: null, read_as: null, status: 'type'},
+        open_reading_ltrs: {value: null, read_as: null, status: 'type'},
+        close_reading_ltrs: {value: null, read_as: null, status: 'type'},
     },
     warnings: [],
-    notes: ["Site 'K/E' taken from bowser IS0126's location: Klipfontein."],
+    notes: ['Date estimated from receipts 06560 (20/11/2026) and 06575 (30/11/2026).'],
+    crops: {
+        receipt_number: CROP, date: CROP, time: CROP, fleet_no: CROP, hours_km: CROP,
+        opening: CROP, closing: CROP, total_litres: CROP, received_by: CROP, issued_by: CROP,
+    },
 };
 
-function fixture(doc = {}) {
-    const events = {}, calls = [], dialogs = [], set = [], alerts = [], queries = {};
+function fixture(doc = {}, scan = SCAN) {
+    const events = {}, calls = [], dialogs = [], set = [], alerts = [], queries = {}, descriptions = {};
     const frm = {
         doctype: 'Diesel Receipt',
         doc: {name: 'new-diesel-receipt-1', docstatus: 0, diesel_: '/private/files/06567.pdf', ...doc},
         set_query: (field, fn) => { queries[field] = fn; },
+        set_df_property: (field, prop, value) => { if (prop === 'description') descriptions[field] = value; },
         add_custom_button: () => {},
         set_value: async (field, value) => {
             set.push(field);
@@ -43,11 +50,11 @@ function fixture(doc = {}) {
                 form: {on: (doctype, handlers) => { events[doctype] = handlers; }},
                 Dialog: function(opts) { this.opts = opts; this.show = () => dialogs.push(this); this.hide = () => {}; },
             },
-            call: opts => { calls.push(opts); return Promise.resolve({message: SCAN}); },
+            call: opts => { calls.push(opts); return Promise.resolve({message: JSON.parse(JSON.stringify(scan))}); },
             meta: {get_label: (dt, f) => f, get_docfield: (dt, f) => ({fieldname: f, fieldtype: 'Data'})},
             // Like Frappe v16 on the live site: HTML for links, a bare number for numeric fields.
-            format: (value, df) => (typeof value === 'number' ? value : `<a href="#">${value}</a>`),
-            utils: {escape_html: s => String(s).replace(/</g, '&lt;')},
+            format: (value) => (typeof value === 'number' ? value : `<a href="#">${value}</a>`),
+            utils: {escape_html: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')},
             show_alert: msg => alerts.push(msg),
             msgprint: () => {},
         },
@@ -55,61 +62,88 @@ function fixture(doc = {}) {
     const source = fs.readFileSync(path.join(__dirname,
         '../../is_production/production/doctype/diesel_receipt/diesel_receipt.js'), 'utf8');
     vm.runInNewContext(source, context);
-    return {events: events['Diesel Receipt'], frm, calls, dialogs, set, alerts, queries};
+    return {events: events['Diesel Receipt'], frm, calls, dialogs, set, alerts, queries, descriptions};
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('attaching a scan reads it and opens the review dialog', async () => {
-    const f = fixture();
+async function attach(f) {
     f.events.diesel_(f.frm);
     await flush();
+}
+
+test('attaching a scan reads it, shows crops under fields and opens the dialog', async () => {
+    const f = fixture();
+    await attach(f);
     assert.equal(f.calls.length, 1);
     assert.match(f.calls[0].method, /diesel_receipt\.scan_receipt$/);
     assert.deepEqual({...f.calls[0].args}, {file_url: '/private/files/06567.pdf', docname: 'new-diesel-receipt-1'});
+    for (const field of ['open_reading_ltrs', 'close_reading_ltrs', 'bowser_plant_hours_km', 'litres_dispensed', 'asset_name']) {
+        assert.match(f.descriptions[field], /<img src="data:image\/jpeg;base64,/, field);
+    }
+    assert.equal((f.descriptions.date_time_diesel_receipt.match(/<img/g) || []).length, 2); // date and time
     assert.equal(f.dialogs.length, 1);
-    const html = f.dialogs[0].opts.fields[0].options;
-    assert.match(html, /ISU126/);
-    assert.match(html, /IS0126/);
-    assert.match(html, /29699417/);       // number formatted without crashing
-    assert.doesNotMatch(html, /<a href/); // link HTML stripped
 });
 
-test('removing the attachment or a submitted receipt does not scan', () => {
-    const removed = fixture({diesel_: ''});
-    removed.events.diesel_(removed.frm);
-    const submitted = fixture({docstatus: 1});
-    submitted.events.diesel_(submitted.frm);
-    assert.equal(removed.calls.length + submitted.calls.length, 0);
-});
-
-test('Fill in Form sets Site before the bowser and computes litres dispensed', async () => {
+test('the dialog lists only suggestions, not the fields to type', async () => {
     const f = fixture();
-    f.events.diesel_(f.frm);
-    await flush();
+    await attach(f);
+    const html = f.dialogs[0].opts.fields[0].options;
+    assert.match(html, /Klipfontein/);
+    assert.match(html, /IS0126/);
+    assert.doesNotMatch(html, /open_reading_ltrs/);
+    assert.doesNotMatch(html, /<a href/); // link HTML from frappe.format stripped
+    assert.match(html, /Date estimated from receipts 06560/);
+});
+
+test('Fill in Form sets Site before the bowser and leaves readings for the clerk', async () => {
+    const f = fixture();
+    await attach(f);
     await f.dialogs[0].opts.primary_action({overwrite: 0});
     assert.ok(f.set.indexOf('location') < f.set.indexOf('asset_name'));
-    assert.equal(f.frm.doc.litres_dispensed, 9427);
     assert.equal(f.frm.doc.diesel_receipt, '06567');
-    assert.equal(f.alerts.length, 1);
+    assert.equal(f.frm.doc.open_reading_ltrs, undefined);
+    assert.ok(!f.set.includes('open_reading_ltrs'));
 });
 
-test('values the user already typed are kept unless they tick Replace', async () => {
-    const keep = fixture({bowser_plant_hours_km: 6200});
-    keep.events.diesel_(keep.frm);
-    await flush();
+test('values the clerk already typed are kept unless they tick Replace', async () => {
+    const keep = fixture({employee_name: '2741'});
+    await attach(keep);
     assert.equal(keep.dialogs[0].opts.fields[1].hidden, false);
     await keep.dialogs[0].opts.primary_action({overwrite: 0});
-    assert.equal(keep.frm.doc.bowser_plant_hours_km, 6200);
+    assert.equal(keep.frm.doc.employee_name, '2741');
 
-    const replace = fixture({bowser_plant_hours_km: 6200});
-    replace.events.diesel_(replace.frm);
-    await flush();
+    const replace = fixture({employee_name: '2741'});
+    await attach(replace);
     await replace.dialogs[0].opts.primary_action({overwrite: 1});
-    assert.equal(replace.frm.doc.bowser_plant_hours_km, 6193);
+    assert.equal(replace.frm.doc.employee_name, '2742');
 });
 
-test('bowser filter follows the current Site, including on existing receipts', () => {
+test('removing the attachment clears the crops; submitted receipts are not scanned', async () => {
+    const f = fixture();
+    await attach(f);
+    f.frm.doc.diesel_ = '';
+    f.events.diesel_(f.frm);
+    assert.equal(f.descriptions.open_reading_ltrs, '');
+    assert.equal(f.calls.length, 1);
+
+    const submitted = fixture({docstatus: 1});
+    await attach(submitted);
+    assert.equal(submitted.calls.length, 0);
+});
+
+test('only genuine JPEG crops are put on the page', async () => {
+    const bad = JSON.parse(JSON.stringify(SCAN));
+    bad.crops.opening = 'javascript:alert(1)';
+    bad.crops.closing = 'data:image/jpeg;base64,AAAA" onerror="alert(1)';
+    const f = fixture({}, bad);
+    await attach(f);
+    assert.equal(f.descriptions.open_reading_ltrs, '');
+    assert.equal(f.descriptions.close_reading_ltrs, '');
+    assert.match(f.descriptions.bowser_plant_hours_km, /<img/);
+});
+
+test('bowser filter follows the current Site', () => {
     const f = fixture({location: 'Klipfontein'});
     f.events.setup(f.frm);
     assert.deepEqual({...f.queries.asset_name().filters}, {asset_category: 'Diesel Bowsers', location: 'Klipfontein'});

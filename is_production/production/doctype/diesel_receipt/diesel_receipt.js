@@ -3,12 +3,21 @@
 
 const SCAN_METHOD = 'is_production.production.doctype.diesel_receipt.diesel_receipt.scan_receipt';
 
-// Order matters: location first, so the bowser filter and tank are valid when they are set.
-const SCAN_FIELD_ORDER = [
-    'location', 'asset_name', 'diesel_receipt_tank', 'date_time_diesel_receipt',
-    'bowser_plant_hours_km', 'open_reading_ltrs', 'close_reading_ltrs',
-    'employee_name', 'diesel_receipt',
-];
+// Fields the scan can suggest. Order matters: site first, so the bowser
+// filter and the tank are valid when they are set.
+const SCAN_FIELD_ORDER = ['location', 'asset_name', 'diesel_receipt_tank', 'employee_name', 'date_time_diesel_receipt', 'diesel_receipt'];
+
+// Which parts of the scan to show under which field, for the clerk to type from.
+const SCAN_CROPS = {
+    diesel_receipt: ['receipt_number'],
+    date_time_diesel_receipt: ['date', 'time'],
+    asset_name: ['fleet_no'],
+    bowser_plant_hours_km: ['hours_km'],
+    open_reading_ltrs: ['opening'],
+    close_reading_ltrs: ['closing'],
+    litres_dispensed: ['total_litres'],
+    employee_name: ['received_by', 'issued_by'],
+};
 
 frappe.ui.form.on('Diesel Receipt', {
     setup: function(frm) {
@@ -29,9 +38,11 @@ frappe.ui.form.on('Diesel Receipt', {
         }
     },
     diesel_: function(frm) {
-        // A new scan was attached: read it straight away.
+        // A new scan was attached: read it straight away. Removed: clear the crops.
         if (frm.doc.diesel_ && frm.doc.docstatus === 0) {
             scan_diesel_sheet(frm);
+        } else if (!frm.doc.diesel_) {
+            show_scan_crops(frm, {});
         }
     },
     close_reading_ltrs: function(frm) {
@@ -93,13 +104,27 @@ function scan_diesel_sheet(frm) {
         freeze: true,
         freeze_message: __('Reading the diesel sheet...'),
     }).then(r => {
-        if (r.message) show_scan_review(frm, r.message);
+        if (!r.message) return;
+        show_scan_crops(frm, r.message.crops || {});
+        show_scan_review(frm, r.message);
     });
+}
+
+function show_scan_crops(frm, crops) {
+    // Put each handwritten part of the scan under its field, so the clerk types from it.
+    const is_image = src => typeof src === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src);
+    for (const [fieldname, keys] of Object.entries(SCAN_CROPS)) {
+        const images = keys.filter(k => is_image(crops[k])).map(k =>
+            `<img src="${crops[k]}" alt="${frappe.utils.escape_html(k)}" style="display:block;max-width:100%;height:auto;` +
+            `margin-top:4px;border:1px solid var(--border-color);border-radius:4px">`);
+        frm.set_df_property(fieldname, 'description',
+            images.length ? `<span class="text-muted small">${__('From the scan')}</span>${images.join('')}` : '');
+    }
 }
 
 function show_scan_review(frm, scan) {
     const esc = frappe.utils.escape_html;
-    const rows = SCAN_FIELD_ORDER.filter(f => scan.fields[f]).map(fieldname => {
+    const rows = SCAN_FIELD_ORDER.filter(f => scan.fields[f] && scan.fields[f].status !== 'type').map(fieldname => {
         const s = scan.fields[fieldname];
         const current = frm.doc[fieldname];
         const differs = has_value(current) && has_value(s.value) && String(current) !== String(s.value);
@@ -116,7 +141,6 @@ function show_scan_review(frm, scan) {
     const table = rows.map(({ fieldname, s, current, differs }) => `
         <tr>
             <td>${esc(__(frappe.meta.get_label(frm.doctype, fieldname)))}</td>
-            <td class="text-muted">${esc(s.read_as ?? '')}</td>
             <td><b>${esc(format_value(frm, fieldname, s.value))}</b>
                 ${differs ? `<div class="small text-muted">${__('Form has')}: ${esc(format_value(frm, fieldname, current))}</div>` : ''}</td>
             <td>${badge(s.status)}</td>
@@ -126,8 +150,7 @@ function show_scan_review(frm, scan) {
         ? `<ul class="${cls}" style="padding-left: 1.2em">${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : '';
 
     const dialog = new frappe.ui.Dialog({
-        title: __('Check the values read from the scan'),
-        size: 'large',
+        title: __('Suggested from the scan'),
         fields: [
             {
                 fieldtype: 'HTML',
@@ -135,13 +158,11 @@ function show_scan_review(frm, scan) {
                 options: `
                     ${list(scan.warnings, 'text-danger')}
                     <table class="table table-bordered table-sm">
-                        <thead><tr>
-                            <th>${__('Field')}</th><th>${__('Written on sheet')}</th>
-                            <th>${__('Will be set to')}</th><th></th>
-                        </tr></thead>
+                        <thead><tr><th>${__('Field')}</th><th>${__('Will be set to')}</th><th></th></tr></thead>
                         <tbody>${table}</tbody>
                     </table>
-                    ${list(scan.notes, 'text-muted small')}`,
+                    ${list(scan.notes, 'text-muted small')}
+                    <p class="small">${__('Type the hours, readings and time from the parts of the scan shown under each field.')}</p>`,
             },
             {
                 fieldtype: 'Check',
@@ -155,10 +176,8 @@ function show_scan_review(frm, scan) {
             dialog.hide();
             await apply_scan(frm, rows, values.overwrite);
             frappe.show_alert({
-                message: scan.warnings.length
-                    ? __('Form filled in. Please fix the items marked Check or Not found.')
-                    : __('Form filled in from the scan. Please check it before saving.'),
-                indicator: scan.warnings.length ? 'orange' : 'green',
+                message: __('Suggestions filled in. Check the ones marked Check, then type the rest from the scan.'),
+                indicator: 'orange',
             }, 7);
         },
     });
@@ -167,7 +186,7 @@ function show_scan_review(frm, scan) {
 
 async function apply_scan(frm, rows, overwrite) {
     // One field at a time, so each field's change handler (e.g. the bowser
-    // filter on Site, litres dispensed on the readings) runs in order.
+    // filter on Site) runs in order.
     for (const { fieldname, s, current } of rows) {
         if (!has_value(s.value)) continue;
         if (has_value(current) && !overwrite) continue;

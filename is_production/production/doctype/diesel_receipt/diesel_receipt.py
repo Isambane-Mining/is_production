@@ -2,18 +2,17 @@
 # For license information, please see license.txt
 
 import importlib
-from collections import Counter
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import getdate
 
 from is_production.production.doctype.diesel_receipt import receipt_scan
 
-BOWSER_CATEGORY = "Diesel Bowsers"  # same filter as the asset_name query in diesel_receipt.js
-HISTORY_LIMIT = 20000  # receipts looked at to learn sites, bowsers and tanks
-RECEIPT_NEIGHBOURHOOD = 50  # receipts within this many numbers are probably from the same book
+HISTORY_LIMIT = 20000  # past receipts looked at to learn sites, bowsers, tanks and operators
+
+# Fields the clerk types from the scan (handwriting isn't read).
+TYPED_FROM_SCAN = ("bowser_plant_hours_km", "open_reading_ltrs", "close_reading_ltrs")
 
 
 class DieselReceipt(Document):
@@ -24,7 +23,8 @@ class DieselReceipt(Document):
 def scan_receipt(file_url: str, docname: str | None = None) -> dict:
 	"""Read the attached diesel sheet and suggest values for the form.
 
-	Nothing is saved: the form shows the suggestions for the clerk to review.
+	Nothing is saved: the form shows the suggestions for the clerk to review,
+	with the handwritten parts of the scan beside the fields they belong to.
 	"""
 	frappe.has_permission("Diesel Receipt", "write", throw=True)
 
@@ -41,270 +41,98 @@ def scan_receipt(file_url: str, docname: str | None = None) -> dict:
 		frappe.throw(_("Scanning needs extra Python packages on the server: {0}").format(exc))
 
 	try:
-		sheet = sheet_reader.read_sheet(content, file_doc.file_name or file_url, hints=reading_hints())
+		sheet = sheet_reader.read_sheet(content, file_doc.file_name or file_url)
 	except sheet_reader.SheetError as exc:
 		frappe.throw(str(exc), title=_("Could not read the scan"))
 
 	return build_suggestions(sheet, docname)
 
 
-def reading_hints() -> dict:
-	"""How many digits recent receipts' meter readings and operator numbers have.
-
-	Helps the reader split touching digits. If a sheet doesn't fit (a different
-	meter, say), the readings won't add up to the total and get flagged anyway.
-	"""
-	recent = frappe.get_all(
-		"Diesel Receipt", filters={"docstatus": 1}, fields=["close_reading_ltrs", "employee_name"], order_by="creation desc", limit=100
-	)
-	readings = Counter(len(str(int(r.close_reading_ltrs))) for r in recent if r.close_reading_ltrs)
-	operators = Counter(len(r.employee_name) for r in recent if (r.employee_name or "").isdigit())
-	hints = {}
-	if readings:
-		hints["reading_digits"] = readings.most_common(1)[0][0]
-	if operators:
-		hints["employee_digits"] = operators.most_common(1)[0][0]
-	return hints
-
-
-def known_operators(location: str | None = None) -> list[str]:
-	"""Employees who have done a diesel receipt before (at this site, if given)."""
-	filters = {"docstatus": 1}
-	if location:
-		filters["location"] = location
-	return list(dict.fromkeys(frappe.get_all("Diesel Receipt", filters=filters, pluck="employee_name") or []))
-
-
-def build_suggestions(sheet: dict, docname: str | None = None) -> dict:
-	"""Normalise a sheet read and resolve its link fields. Split out so tests can skip the image."""
-	result = receipt_scan.normalise(sheet, today=getdate())
-	resolve_links(result, docname)
-	warn_if_duplicate(result, docname)
-	return result.to_dict()
-
-
 def receipt_history(docname: str | None = None) -> list:
-	"""Every receipt captured so far (submitted or draft): enough to learn which
-	receipt books, bowsers and tanks go with which site."""
+	"""Every receipt captured so far (submitted or draft), newest first."""
 	return frappe.get_all(
 		"Diesel Receipt",
 		filters={"docstatus": ["<", 2], "name": ["!=", docname or ""]},
-		fields=["diesel_receipt", "location", "asset_name", "diesel_receipt_tank"],
+		fields=["diesel_receipt", "location", "asset_name", "diesel_receipt_tank", "employee_name", "date_time_diesel_receipt"],
 		order_by="date_time_diesel_receipt desc",
 		limit=HISTORY_LIMIT,
 	)
 
 
-def site_by_receipt_number(number: str | None, history: list) -> tuple[str | None, bool]:
-	"""Receipt books go to one site, so receipts numbered close to this one tell
-	us the site (06567: the receipts around it are Klipfontein's).
-	Returns (site, sure)."""
-	if not number or not number.isdigit():
-		return None, False
-	n = int(number)
-	near = Counter(
-		r.location
-		for r in history
-		if r.location and (r.diesel_receipt or "").isdigit() and 0 < abs(int(r.diesel_receipt) - n) <= RECEIPT_NEIGHBOURHOOD
-	)
-	if not near:
-		return None, False
-	site, votes = near.most_common(1)[0]
-	return site, votes >= 3 and votes / sum(near.values()) >= 0.8
-
-
-def resolve_links(result: receipt_scan.ScanResult, docname: str | None = None) -> None:
-	fields, lookups = result.fields, result.lookups
+def build_suggestions(sheet: dict, docname: str | None = None) -> dict:
+	"""Turn what was read off the sheet (receipt number, crops) into suggested values."""
 	FieldValue = receipt_scan.FieldValue
+	result = receipt_scan.ScanResult(crops=sheet.get("crops") or {})
+	fields = result.fields
 	history = receipt_history(docname)
-	used = Counter((r.location, r.asset_name) for r in history if r.asset_name)  # (site, bowser) -> receipts
 
-	# 1. Site from the receipt number: the one value read reliably (it's printed).
-	site, site_sure = site_by_receipt_number(fields["diesel_receipt"].value, history)
+	# 1. Receipt number: printed, so read reliably.
+	raw = sheet.get("receipt_number")
+	number, warning = receipt_scan.parse_receipt_number(raw)
+	fields["diesel_receipt"] = FieldValue(number, raw, "missing" if not number else ("check" if warning else "ok"))
+	if warning:
+		result.warnings.append(warning)
+	elif not number:
+		result.warnings.append(_("Could not read the receipt number; please type it from the scan."))
+	if sheet.get("more_rows"):
+		result.warnings.append(_("The sheet has more than one filled-in row; this receipt is for the first."))
 
-	# 2. Bowser: the best fit among the bowsers used at that site, else among all.
-	bowsers = _records(
-		result,
-		"Asset",
-		filters={"asset_category": BOWSER_CATEGORY, "docstatus": ["!=", 2]},
-		fields=["name", "asset_name", "location"],
-	)
-	written_fleet = lookups.get("asset_name")
-	fleet_probs = (result.sheet.get("probs") or {}).get("fleet_no")
-
-	def match_bowser(candidates):
-		records = [(b.name, b.asset_name) for b in candidates]
-		found = receipt_scan.match_record(written_fleet, records, loose=False)
-		if not found.name and found.method != "ambiguous":
-			by_number = {}
-			for b in candidates:
-				by_number.setdefault(receipt_scan.fleet_number(b.asset_name or b.name), []).append(b.name)
-			found = receipt_scan.fit_record(fleet_probs, by_number)
-			if found.method == "none":
-				found = receipt_scan.match_fleet_number(written_fleet, records)
-		if found.method == "ambiguous":
-			found = _by_history(result, found, used, site)
-		return found
-
-	asset_match = receipt_scan.Match(None, "none")
+	# 2. Site: the site of the receipts numbered around this one.
+	site, sure = receipt_scan.site_by_receipt_number(number, history)
 	if site:
-		asset_match = match_bowser([b for b in bowsers if used[(site, b.name)]])
-	if not asset_match.name:
-		asset_match = match_bowser(bowsers)
-
-	# Where that bowser is actually used (its Asset location is often out of date).
-	bowser_sites = Counter({loc: n for (loc, name), n in used.items() if name == asset_match.name})
-	asset_location = {b.name: b.location for b in bowsers}
-	bowser_site = bowser_sites.most_common(1)[0][0] if bowser_sites else asset_location.get(asset_match.name)
-
-	# 3. Site: receipt number, cross-checked with the bowser; else the bowser's
-	#    site; else what's written; else this clerk's last receipt.
-	written_site = lookups.get("location")
-	if site:
-		location = site
-		agrees = not asset_match.name or used[(site, asset_match.name)] > 0
-		fields["location"] = FieldValue(site, written_site, "ok" if site_sure and agrees else "check")
-		if not agrees:
-			result.notes.append(
-				_("Receipts numbered near this one are from {0}, but bowser {1} is usually at {2}. Check the site and bowser.").format(
-					site, asset_match.name, bowser_site
-				)
-			)
-		elif not site_sure:
-			result.notes.append(_("Site {0}: from receipts numbered near this one, but those are from more than one site.").format(site))
-	elif bowser_site:
-		location = bowser_site
-		fields["location"] = FieldValue(location, written_site, "ok" if asset_match.confident and bowser_sites else "check")
+		fields["location"] = FieldValue(site, None, "ok" if sure else "check")
+		if not sure:
+			result.notes.append(_("Site {0}: from receipts numbered near this one, but those come from more than one site.").format(site))
 	else:
-		locations = _records(result, "Location", fields=["name", "location_name"])
-		site_match = receipt_scan.match_record(written_site, [(l.name, l.location_name) for l in locations], allow_initials=True)
-		location = site_match.name
-		if location:
-			fields["location"] = _link_field(result, "Site", written_site, site_match)
+		last = [r for r in history if r.get("location")]
+		mine = frappe.get_all(
+			"Diesel Receipt", filters={"owner": frappe.session.user, "docstatus": ["<", 2]}, pluck="location", order_by="creation desc", limit=1
+		)
+		site = (mine or [None])[0] or (last[0]["location"] if last else None)
+		fields["location"] = FieldValue(site, None, "check" if site else "missing")
+		if site:
+			result.notes.append(_("No receipts numbered near this one yet; site set to {0}, the site of your last receipt.").format(site))
 		else:
-			last = frappe.get_all(
-				"Diesel Receipt",
-				filters={"owner": frappe.session.user, "docstatus": ["!=", 2]},
-				fields=["location"],
-				order_by="creation desc",
-				limit=1,
-			)
-			location = last[0].location if last else None
-			fields["location"] = FieldValue(location, written_site, "check" if location else "missing")
-			if location:
-				result.notes.append(_("Site set to {0}, the site of your last diesel receipt.").format(location))
-			else:
-				result.warnings.append(_("Could not work out the site; please choose it."))
+			result.warnings.append(_("Could not work out the site; please choose it."))
 
-	fields["asset_name"] = _link_field(result, "Diesel Bowser", written_fleet, asset_match)
+	if site:
+		# 3. Bowser, tank and operator: what's usual at that site.
+		bowser, only = receipt_scan.usual(history, site, "asset_name")
+		fields["asset_name"] = FieldValue(bowser, None, "ok" if only else "check")
+		if bowser and not only:
+			result.notes.append(_("Bowser {0} is the one used most at {1} lately; check it against the scan.").format(bowser, site))
 
-	# 4. Tank: the site's only tank, else the one usually used with this bowser there.
-	if location:
-		tanks = _records(result, "Diesel Site Tank Setup", filters={"location": location, "docstatus": ["!=", 2]}, pluck="name")
+		tanks = _records(result, "Diesel Site Tank Setup", filters={"location": site, "docstatus": ["!=", 2]}, pluck="name")
 		if len(tanks) == 1:
 			fields["diesel_receipt_tank"] = FieldValue(tanks[0], None, "ok")
 		else:
-			at_site = [r for r in history if r.location == location and r.diesel_receipt_tank in tanks]
-			usual = Counter(r.diesel_receipt_tank for r in at_site if r.asset_name == asset_match.name) or Counter(
-				r.diesel_receipt_tank for r in at_site
-			)
-			if usual:
-				tank = usual.most_common(1)[0][0]
-				fields["diesel_receipt_tank"] = FieldValue(tank, None, "check")
-				result.notes.append(_("{0} has {1} tanks; chose {2}, the one usually used here.").format(location, len(tanks), tank))
-			else:
-				fields["diesel_receipt_tank"] = FieldValue(None, None, "missing")
-				result.warnings.append(
-					_("{0} has {1} diesel tanks set up; choose the Diesel Receipt Tank yourself.").format(location, len(tanks))
-				)
+			tank, _only = receipt_scan.usual(history, site, "diesel_receipt_tank", allowed=set(tanks), asset_name=bowser)
+			if not tank:
+				tank, _only = receipt_scan.usual(history, site, "diesel_receipt_tank", allowed=set(tanks))
+			fields["diesel_receipt_tank"] = FieldValue(tank, None, "check" if tank else "missing")
+			if tank:
+				result.notes.append(_("{0} has {1} tanks; {2} is the one usually used with this bowser.").format(site, len(tanks), tank))
 
-	# 5. Operator
-	fields["employee_name"] = resolve_operator(result, location)
+		active = set(_records(result, "Employee", filters={"status": "Active"}, pluck="name")) or None
+		operator, only = receipt_scan.usual(history, site, "employee_name", allowed=active)
+		fields["employee_name"] = FieldValue(operator, None, "ok" if only else "check")
+		if operator and not only:
+			result.notes.append(_("Operator {0} does most receipts at {1}; check it against the scan.").format(operator, site))
 
-	# 6. Readings again, now that we know the meter: its last reading fixes
-	#    the leading digits that subtraction alone can't.
-	reference = last_reading(fields.get("diesel_receipt_tank") and fields["diesel_receipt_tank"].value, fields["asset_name"].value, docname)
-	if reference:
-		receipt_scan.refine_readings(result, reference)
-
-
-def last_reading(tank: str | None, bowser: str | None, docname: str | None = None) -> str | None:
-	"""The closing reading of the latest receipt from the same tank (else the same bowser)."""
-	for field, value in (("diesel_receipt_tank", tank), ("asset_name", bowser)):
-		if not value:
-			continue
-		rows = frappe.get_all(
-			"Diesel Receipt",
-			filters={"docstatus": 1, field: value, "name": ["!=", docname or ""]},
-			fields=["close_reading_ltrs"],
-			order_by="date_time_diesel_receipt desc",
-			limit=1,
-		)
-		if rows and rows[0].close_reading_ltrs:
-			return str(int(rows[0].close_reading_ltrs))
-	return None
-
-
-def _by_history(result, match: receipt_scan.Match, used: Counter, site: str | None) -> receipt_scan.Match:
-	"""Several bowsers fit (duplicate records such as IS0126 / ISO126 / IS0126 KLP):
-	take the one most used at this site, else most used anywhere."""
-	for scope in ([site] if site else []) + [None]:
-		counts = Counter({name: sum(n for (loc, b), n in used.items() if b == name and scope in (None, loc)) for name in match.candidates})
-		ranked = [kv for kv in counts.most_common(2) if kv[1]]
-		if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
-			result.notes.append(
-				_("Bowser could be {0}; chose {1}, the one used most{2}.").format(
-					", ".join(match.candidates), ranked[0][0], _(" at {0}").format(scope) if scope else ""
-				)
-			)
-			return receipt_scan.Match(ranked[0][0], "history")
-	return match
-
-
-def resolve_operator(result: receipt_scan.ScanResult, location: str | None) -> receipt_scan.FieldValue:
-	"""Employee numbers are dense (2741, 2742, 2743 can all be real people), so
-	no loose matching: an exact match, preferably on someone who has done diesel
-	receipts before, or else the known operator whose number best fits the
-	handwriting, flagged."""
-	FieldValue = receipt_scan.FieldValue
-	lookups = result.lookups
-	received, issued = lookups.get("employee_name"), lookups.get("other_operator")
-
-	number_fields = [f for f in ("employee_number", "attendance_device_id") if frappe.get_meta("Employee").has_field(f)]
-	employees = _records(result, "Employee", filters={"status": "Active"}, fields=["name", "employee_name", *number_fields])
-	records = [(e.name, *(e.get(f) for f in number_fields)) for e in employees]
-	active = {e.name for e in employees}
-	known = [o for o in known_operators(location) if o in active] or [o for o in known_operators() if o in active]
-
-	for written, primary in ((received, True), (issued, False)):
-		if not written:
-			continue
-		match = receipt_scan.match_record(written, records, loose=False)
-		if not match.name:
-			continue
-		trusted = primary and not lookups.get("operator_unclear") and (match.name in known or not known)
-		if not primary:
-			result.notes.append(_("Received By read as '{0}' (no match); using Issued By: {1}.").format(received or "", match.name))
-		elif known and match.name not in known:
-			result.notes.append(_("{0} has not done a diesel receipt before. Check the operator.").format(match.name))
-		return FieldValue(match.name, written, "ok" if trusted else "check")
-
-	probs = result.sheet.get("probs") or {}
-	for column, written in ((receipt_scan.OPERATOR_COLUMN, received), (receipt_scan.OTHER_OPERATOR_COLUMN, issued)):
-		match = receipt_scan.fit_record(probs.get(column), {o: [o] for o in known})
-		if match.name:
-			result.notes.append(
-				_("Operator read as '{0}', which matches no one; the closest fit among people who have done receipts here is {1}.").format(
-					written or "", match.name
-				)
-			)
-			return FieldValue(match.name, written, "check")
-
-	if received or issued:
-		result.warnings.append(_("Could not match the operator (read as '{0}'); please choose them.").format(received or issued))
+	# 4. Date: from the receipts either side of this one in its book. The time is typed.
+	day, how = receipt_scan.estimate_date(number, history, site)
+	if day:
+		fields["date_time_diesel_receipt"] = FieldValue(f"{day:%Y-%m-%d} 00:00:00", None, "check")
+		result.notes.append(how + " " + _("Correct the date if needed and type the time from the scan."))
 	else:
-		result.warnings.append(_("Diesel Operator is blank on the sheet."))
-	return FieldValue(None, received or issued, "missing")
+		fields["date_time_diesel_receipt"] = FieldValue(None, None, "type")
+
+	# 5. The handwritten numbers: typed from the crops shown beside them.
+	for fieldname in TYPED_FROM_SCAN:
+		fields[fieldname] = FieldValue(None, None, "type")
+
+	warn_if_duplicate(result, docname)
+	return result.to_dict()
 
 
 def _records(result, doctype: str, **kwargs) -> list:
@@ -313,25 +141,8 @@ def _records(result, doctype: str, **kwargs) -> list:
 		return frappe.get_list(doctype, **kwargs)
 	except frappe.PermissionError:
 		frappe.clear_messages()
-		result.warnings.append(_("You don't have access to {0} records, so those fields were not matched.").format(_(doctype)))
+		result.warnings.append(_("You don't have access to {0} records, so that field was not suggested.").format(_(doctype)))
 		return []
-
-
-def _link_field(result, label: str, written, match: receipt_scan.Match) -> receipt_scan.FieldValue:
-	FieldValue = receipt_scan.FieldValue
-	if match.name:
-		if match.method == "fit" and not match.confident:
-			result.notes.append(_("{0}: read as '{1}'; the closest fit is {2}.").format(label, written, match.name))
-		elif not match.confident:
-			result.notes.append(_("{0}: matched '{1}' to {2} on its last digits only.").format(label, written, match.name))
-		return FieldValue(match.name, written, "ok" if match.confident else "check")
-	if not written:
-		result.warnings.append(_("{0} is blank on the sheet.").format(label))
-	elif match.method == "ambiguous":
-		result.warnings.append(_("{0} '{1}' could be any of: {2}.").format(label, written, ", ".join(match.candidates)))
-	else:
-		result.warnings.append(_("{0} '{1}' does not match any record.").format(label, written))
-	return FieldValue(None, written, "missing")
 
 
 def warn_if_duplicate(result: receipt_scan.ScanResult, docname: str | None = None) -> None:

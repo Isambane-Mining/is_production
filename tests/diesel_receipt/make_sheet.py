@@ -19,7 +19,15 @@ VALUES = {
 }
 
 
-def draw_sheet(values=VALUES, rotate=cv2.ROTATE_90_COUNTERCLOCKWISE, second_row=None) -> np.ndarray:
+# One colour per column (BGR), so a test can tell which column a crop came from.
+# Eight hues evenly round the colour wheel (OpenCV hue 0-179); EQUIPMENT stays black.
+COLUMN_HUES = [None] + [i * 22 for i in range(8)]
+COLUMN_COLOURS = [(0, 0, 0)] + [
+	tuple(int(c) for c in cv2.cvtColor(np.uint8([[[hue, 255, 200]]]), cv2.COLOR_HSV2BGR)[0, 0]) for hue in COLUMN_HUES[1:]
+]
+
+
+def draw_sheet(values=VALUES, rotate=cv2.ROTATE_90_COUNTERCLOCKWISE, second_row=None, coloured=False) -> np.ndarray:
 	w, h = 3300, 2550
 	page = np.full((h, w, 3), 255, np.uint8)
 	black, pink = (0, 0, 0), (110, 110, 235)  # BGR
@@ -46,7 +54,8 @@ def draw_sheet(values=VALUES, rotate=cv2.ROTATE_90_COUNTERCLOCKWISE, second_row=
 		cv2.putText(page, heading, (int(xs[i]) + 20, 575), plain, 1.15, black, 3)
 	for r, row in enumerate([values["row"], second_row]):
 		for i, text in enumerate(row or []):
-			cv2.putText(page, text, (int(xs[i]) + 25, ys[1 + r] + 60), script, 2.0, black, 4)
+			colour = COLUMN_COLOURS[i] if coloured else black
+			cv2.putText(page, text, (int(xs[i]) + 25, ys[1 + r] + 60), script, 2.0, colour, 4)
 
 	return cv2.rotate(page, rotate) if rotate is not None else page
 

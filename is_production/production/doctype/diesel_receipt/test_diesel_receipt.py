@@ -48,12 +48,15 @@ class TestDieselReceipt(FrappeTestCase):
 
 		fields = out["fields"]
 		self.assertEqual(fields["diesel_receipt"]["value"], "06567")
-		self.assertEqual(fields["bowser_plant_hours_km"]["value"], 6193)
-		self.assertEqual(fields["close_reading_ltrs"]["value"], 29708844)
+		# Handwriting isn't read: those fields are typed from the crops.
+		for key in ("bowser_plant_hours_km", "open_reading_ltrs", "close_reading_ltrs"):
+			self.assertEqual(fields[key]["status"], "type")
+		self.assertTrue(out["crops"]["closing"].startswith("data:image/jpeg;base64,"))
 		# Site, bowser and operator depend on this site's records; they must come
 		# back as a value or a clear warning, never an error.
 		for key in ("location", "asset_name", "employee_name"):
-			self.assertTrue(fields[key]["value"] or out["warnings"], key)
+			if key in fields:
+				self.assertTrue(fields[key]["value"] or out["warnings"] or out["notes"], key)
 
 	def test_unreadable_file_gives_a_clear_message(self):
 		file_doc = _attach(b"not an image", "notes.txt")
@@ -81,5 +84,5 @@ class TestDieselReceipt(FrappeTestCase):
 			out = scan_receipt(file_doc.file_url)
 		finally:
 			frappe.delete_doc("File", file_doc.name, force=True, ignore_permissions=True)
-		out.pop("sheet", None)
+		out["crops"] = sorted(out["crops"])  # names only; the images are long
 		print("\n" + json.dumps(out, indent=1, default=str))
