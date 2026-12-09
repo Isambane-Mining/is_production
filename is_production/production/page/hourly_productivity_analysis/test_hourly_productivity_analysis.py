@@ -1311,3 +1311,64 @@ class TestHourlyProductivityAnalysis(TestCase):
             report.get_average_productive_hours(440, None, 0)
         )
 
+
+    def test_shared_pbm_loader_applies_identical_au_filters(self):
+        record = {
+            "name": "PBM-TEST",
+            "location": "Koppie",
+            "asset_name": "IS535",
+            "downtime_type": "Breakdown",
+            "breakdown_start_datetime": "2026-12-02 07:00:00",
+            "resolved_datetime": None,
+            "open_closed": "Open",
+            "exclude_from_au": 0,
+            "breakdown_reason": "Test",
+            "resolution_summary": "",
+            "docstatus": 0,
+        }
+
+        row = Mock()
+        row.name = "PBM-TEST"
+
+        with patch.object(report.frappe, "has_permission") as permission, \
+             patch.object(
+                 report.summary, "_permitted_rows", return_value=[row]
+             ) as permitted, \
+             patch.object(
+                 report.summary, "_read_document", return_value=record
+             ):
+            result = report.summary.load_pbm_records(
+                "Koppie",
+                datetime(2026, 12, 2, 6),
+                datetime(2026, 12, 3, 6),
+                [{"name": "IS535", "asset_name": "IS535"}],
+            )
+
+        permission.assert_called_once_with(
+            "Plant Breakdown or Maintenance", "read", throw=True
+        )
+
+        filters = permitted.call_args.args[1]
+        self.assertEqual(filters["exclude_from_au"], 0)
+        self.assertEqual(filters["docstatus"], ["<", 2])
+        self.assertEqual(
+            filters["downtime_type"],
+            ["in", ["Breakdown", "Planned Maintenance"]],
+        )
+        self.assertEqual(result, [record])
+
+    def test_availability_loader_delegates_to_shared_pbm_loader(self):
+        assets = [{"name": "IS535", "asset_name": "IS535"}]
+        records = [{"name": "PBM-TEST"}]
+        start = datetime(2026, 12, 2, 6)
+        end = datetime(2026, 12, 3, 6)
+
+        with patch.object(
+            report.summary, "load_pbm_records", return_value=records
+        ) as shared:
+            result = report.load_excavator_pbm(
+                "Koppie", start, end, assets
+            )
+
+        self.assertEqual(result, records)
+        shared.assert_called_once_with("Koppie", start, end, assets)
