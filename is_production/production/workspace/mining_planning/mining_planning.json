@@ -271,7 +271,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-02 08:18:38.297904",
+ "modified": "2026-12-09 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Production",
  "name": "Mining Planning",
@@ -317,6 +317,8 @@
    "label": "Diesel L/BCM Tracker",
    "type": "URL",
    "url": "/portal_diesel_tracker"
+  },
+  {
    "color": "Grey",
    "doc_view": "List",
    "label": "Mining Prospect Project Decision Matrix",
