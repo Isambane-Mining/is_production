@@ -39,6 +39,11 @@ dependencies = [
     # "numpy==2.4.6",
     "simpy==4.1.2",
 
+    # Diesel Receipt scanning (also needs the tesseract-ocr system package)
+    "opencv-python-headless>=4.10",
+    "pytesseract>=0.3.13",
+    "pypdfium2>=4.30",
+
     # Progressive pit / 3D tools
     "rioxarray==0.22.0",
     # "pyvista==0.48.4",
