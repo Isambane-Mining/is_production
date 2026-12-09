@@ -1,4 +1,4 @@
-// Bell Data Health page renders with shared dashboard classes and no inline styles.
+// Bell Data Health page renders with its own classes and no inline styles.
 // Run from the repo root: node --test tests/bell_data_health/test_page.cjs
 const test = require('node:test');
 const assert = require('node:assert');
@@ -43,11 +43,11 @@ const report = {
   config: { hours_tol_pct: 10, loads_tol_pct: 10, diesel_tol_pct: 15, meter_drift_tol: 1 },
 };
 
-test('renders with shared dashboard classes and no inline styles', () => {
+test('renders status as classes, with no inline styles', () => {
   const html = load().render(report, { asset: null, severity: null, limit: 100 });
   assert.doesNotMatch(html, /style\s*=/);
-  for (const cls of ['isd-dashboard-kpi bdh-kpi isd-dashboard-good', 'isd-dashboard-bad', 'bdh-kpi-watch', 'isd-dashboard-card',
-    'isd-dashboard-table bdh-table', 'isd-dashboard-var-good', 'isd-dashboard-var-bad', 'bdh-issue-critical', 'bdh-swatch-paper']) {
+  for (const cls of ['bdh-tile bdh-s-good', 'bdh-tile bdh-s-critical', 'bdh-tile bdh-s-serious', 'bdh-badge bdh-s-good',
+    'bdh-swatch-paper', 'bdh-swatch-iot', '<li class="bdh-s-critical">', 'bdh-sev-icon bdh-s-warning']) {
     assert.ok(html.includes(cls), `missing ${cls}`);
   }
 });
@@ -64,5 +64,5 @@ test('escapes issue text and filters by machine and severity', () => {
 test('empty site shows only the setup banner', () => {
   const html = load().render({ empty: true, location: 'X', setup: { bell_installed: true, enabled: false, unmapped_machines: ['BELL-9'] } }, {});
   assert.ok(html.includes('switched off') && html.includes('BELL-9'));
-  assert.ok(!html.includes('isd-dashboard-kpi'));
+  assert.ok(!html.includes('bdh-tile'));
 });
