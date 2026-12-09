@@ -49,7 +49,15 @@ function fixture(doc = {}, scan = SCAN) {
         frappe: {
             ui: {
                 form: {on: (doctype, handlers) => { events[doctype] = handlers; }},
-                Dialog: function(opts) { this.opts = opts; this.show = () => dialogs.push(this); this.hide = () => {}; },
+                Dialog: function(opts) {
+                    // Like Frappe: defaults are set (and onchange fired) while the dialog is built.
+                    this.opts = opts;
+                    this.values = Object.fromEntries(opts.fields.filter(f => f.default !== undefined).map(f => [f.fieldname, f.default]));
+                    opts.fields.forEach(f => f.onchange && f.onchange());
+                    this.get_value = name => this.values[name];
+                    this.show = () => dialogs.push(this);
+                    this.hide = () => {};
+                },
             },
             call: opts => { calls.push(opts); return Promise.resolve({message: JSON.parse(JSON.stringify(scan))}); },
             meta: {get_label: (dt, f) => f, get_docfield: (dt, f) => ({fieldname: f, fieldtype: 'Data'})},
@@ -176,4 +184,50 @@ test('new receipts ask for the scan first, until one is attached', async () => {
     const submitted = fixture({diesel_: '', docstatus: 1});
     submitted.events.refresh(submitted.frm);
     assert.equal(submitted.intro.text, '');
+});
+
+const CROP_A = 'data:image/jpeg;base64,AAAA';
+const CROP_B = 'data:image/jpeg;base64,BBBB';
+
+test('a sheet with several rows shows the suggested row and lets the clerk pick another', async () => {
+    const scan = JSON.parse(JSON.stringify(SCAN));
+    scan.crops = {receipt_number: CROP, date: CROP};
+    scan.rows = [{opening: CROP_A, total_litres: CROP_A}, {opening: CROP_B, total_litres: CROP_B}];
+    scan.row_images = [CROP_A, CROP_B];
+    scan.row = 1;
+    const f = fixture({}, scan);
+    await attach(f);  // building the dialog fires onchange early: must not throw
+    assert.match(f.descriptions.open_reading_ltrs, /BBBB/);
+    assert.match(f.descriptions.diesel_receipt, /<img/);  // whole-document crops stay
+
+    const dialog = f.dialogs[0];
+    const row = dialog.opts.fields.find(x => x.fieldname === 'row');
+    assert.equal(row.default, '2');
+    assert.equal(row.options, '1\n2');
+    assert.match(dialog.opts.fields.find(x => x.fieldname === 'rows_preview').options, /Row 1[\s\S]*AAAA[\s\S]*Row 2[\s\S]*BBBB/);
+
+    dialog.values.row = '1';
+    row.onchange();
+    assert.match(f.descriptions.open_reading_ltrs, /AAAA/);
+    assert.match(f.descriptions.litres_dispensed, /AAAA/);
+});
+
+test('a single-row sheet has no row picker', async () => {
+    const f = fixture();
+    await attach(f);
+    assert.ok(!f.dialogs[0].opts.fields.some(x => x.fieldname === 'row'));
+});
+
+test('readings printed on a delivery ticket are filled in', async () => {
+    const scan = JSON.parse(JSON.stringify(SCAN));
+    scan.fields.open_reading_ltrs = {value: 3324011, read_as: '3324011', status: 'ok'};
+    scan.fields.close_reading_ltrs = {value: 3335025, read_as: '3335025', status: 'ok'};
+    scan.fields.date_time_diesel_receipt = {value: '2026-12-03 18:55:00', read_as: '03/12/26 18:55', status: 'ok'};
+    const f = fixture({}, scan);
+    await attach(f);
+    await f.dialogs[0].opts.primary_action({overwrite: 0});
+    assert.equal(f.frm.doc.open_reading_ltrs, 3324011);
+    assert.equal(f.frm.doc.close_reading_ltrs, 3335025);
+    assert.equal(f.frm.doc.litres_dispensed, 11014);
+    assert.ok(!f.set.includes('bowser_plant_hours_km'));  // still typed: not on a ticket
 });

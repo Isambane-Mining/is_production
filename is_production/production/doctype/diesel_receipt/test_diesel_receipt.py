@@ -51,7 +51,7 @@ class TestDieselReceipt(FrappeTestCase):
 		# Handwriting isn't read: those fields are typed from the crops.
 		for key in ("bowser_plant_hours_km", "open_reading_ltrs", "close_reading_ltrs"):
 			self.assertEqual(fields[key]["status"], "type")
-		self.assertTrue(out["crops"]["closing"].startswith("data:image/jpeg;base64,"))
+		self.assertTrue(out["rows"][out["row"]]["closing"].startswith("data:image/jpeg;base64,"))
 		# Site, bowser and operator depend on this site's records; they must come
 		# back as a value or a clear warning, never an error.
 		for key in ("location", "asset_name", "employee_name"):
@@ -85,4 +85,6 @@ class TestDieselReceipt(FrappeTestCase):
 		finally:
 			frappe.delete_doc("File", file_doc.name, force=True, ignore_permissions=True)
 		out["crops"] = sorted(out["crops"])  # names only; the images are long
+		out["rows"] = [sorted(r) for r in out["rows"]]
+		out["row_images"] = len(out["row_images"])
 		print("\n" + json.dumps(out, indent=1, default=str))

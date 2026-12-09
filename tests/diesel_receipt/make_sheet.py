@@ -72,5 +72,34 @@ def as_pdf(page: np.ndarray) -> bytes:
 	return buf.getvalue()
 
 
+TICKET = [
+	"BULK DELIVERY TICKET",
+	"",
+	"PROUDLY SERVED BY:",
+	"TEST PETROLEUM",
+	"",
+	"DELIVERY NO.    38",
+	"VEHICLE NO.     1",
+	"",
+	"DATE            03/12/26",
+	"START TIME      18:55",
+	"END TIME        19:28",
+	"",
+	"PRESET          13000L",
+	"DELIVERED       11014L",
+	"",
+	"OPENING TOTAL   3324011L",
+	"CLOSING TOTAL   3335025L",
+]
+
+
+def draw_ticket(lines=TICKET, rotate=None) -> np.ndarray:
+	"""A printed bulk delivery ticket, small in the middle of an A4 scan."""
+	page = np.full((3508, 2480, 3), 255, np.uint8)
+	for i, line in enumerate(lines):
+		cv2.putText(page, line, (900, 1200 + i * 55), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (0, 0, 0), 2)
+	return cv2.rotate(page, rotate) if rotate is not None else page
+
+
 if __name__ == "__main__":
 	cv2.imwrite("test_sheet.png", draw_sheet())

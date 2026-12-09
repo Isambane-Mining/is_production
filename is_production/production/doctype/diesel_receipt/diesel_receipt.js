@@ -5,7 +5,10 @@ const SCAN_METHOD = 'is_production.production.doctype.diesel_receipt.diesel_rece
 
 // Fields the scan can suggest. Order matters: site first, so the bowser
 // filter and the tank are valid when they are set.
-const SCAN_FIELD_ORDER = ['location', 'asset_name', 'diesel_receipt_tank', 'employee_name', 'date_time_diesel_receipt', 'diesel_receipt'];
+const SCAN_FIELD_ORDER = [
+    'location', 'asset_name', 'diesel_receipt_tank', 'employee_name', 'date_time_diesel_receipt',
+    'bowser_plant_hours_km', 'open_reading_ltrs', 'close_reading_ltrs', 'diesel_receipt',
+];
 
 // Which parts of the scan to show under which field, for the clerk to type from.
 const SCAN_CROPS = {
@@ -116,16 +119,24 @@ function scan_diesel_sheet(frm) {
         freeze_message: __('Reading the diesel sheet...'),
     }).then(r => {
         if (!r.message) return;
-        show_scan_crops(frm, r.message.crops || {});
+        show_scan_crops(frm, scan_crops(r.message, r.message.row));
         show_scan_review(frm, r.message);
     });
 }
 
+function scan_crops(scan, row) {
+    // The whole document's crops (serial, date; all of a ticket) plus one row's cells.
+    return Object.assign({}, scan.crops || {}, (scan.rows || [])[row] || {});
+}
+
+function is_scan_image(src) {
+    return typeof src === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src);
+}
+
 function show_scan_crops(frm, crops) {
     // Put each handwritten part of the scan under its field, so the clerk types from it.
-    const is_image = src => typeof src === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src);
     for (const [fieldname, keys] of Object.entries(SCAN_CROPS)) {
-        const images = keys.filter(k => is_image(crops[k])).map(k =>
+        const images = keys.filter(k => is_scan_image(crops[k])).map(k =>
             `<img class="diesel-scan-crop" src="${crops[k]}" alt="${frappe.utils.escape_html(k)}">`);
         frm.set_df_property(fieldname, 'description',
             images.length ? `<span class="text-muted small">${__('From the scan')}</span>${images.join('')}` : '');
@@ -159,9 +170,28 @@ function show_scan_review(frm, scan) {
     const list = (items, cls) => items.length
         ? `<ul class="diesel-scan-list ${cls}">${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : '';
 
-    const dialog = new frappe.ui.Dialog({
+    let dialog = null;  // declared first: Frappe may fire onchange while building the dialog
+
+    // A sheet with several filled-in rows: let the clerk say which row this receipt is.
+    const row_images = (scan.row_images || []).map((src, i) => is_scan_image(src)
+        ? `<div class="diesel-scan-row-option"><b>${__('Row {0}', [i + 1])}</b><img class="diesel-scan-row" src="${src}" alt="${__('Row {0}', [i + 1])}"></div>`
+        : '');
+    const row_fields = (scan.rows || []).length > 1 ? [
+        {fieldtype: 'HTML', fieldname: 'rows_preview', options: row_images.join('')},
+        {
+            fieldtype: 'Select',
+            fieldname: 'row',
+            label: __('This receipt is row'),
+            options: scan.rows.map((_, i) => String(i + 1)).join('\n'),
+            default: String((scan.row || 0) + 1),
+            onchange: () => dialog && show_scan_crops(frm, scan_crops(scan, Number(dialog.get_value('row')) - 1)),
+        },
+    ] : [];
+
+    dialog = new frappe.ui.Dialog({
         title: __('Suggested from the scan'),
         fields: [
+            ...row_fields,
             {
                 fieldtype: 'HTML',
                 fieldname: 'review',

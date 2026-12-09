@@ -24,8 +24,24 @@ outside service.
 | Hours/Km, Opening, Closing | Typed from the crops beside the fields | |
 | Litres Dispensed | Calculated as before. The crop of the sheet's TOTAL appears under it to compare | |
 
-Other checks: a warning if the receipt number was already captured, or if the
-sheet has more than one filled-in row.
+Other checks: a warning if the receipt number was already captured.
+
+### Sheets with several rows
+
+A Daily Diesel Sheet often has vehicle refuels and a bowser refill on the same
+page. Every filled-in row is cut out; the row with the widest TOTAL (a refill is
+thousands of litres, a refuel two or three digits) is suggested, and the dialog
+shows each row so the clerk can pick another. The crops under the fields follow
+the choice.
+
+### Printed bulk delivery tickets
+
+A scan with no diesel-sheet table is read as a printed delivery ticket (e.g. PTA
+Petroleum): delivery number (kept as printed, e.g. `38`), date and start time,
+opening and closing totals and delivered litres, all by Tesseract. The readings
+are OK when closing - opening equals the delivered litres; a trailing "L" misread
+as "1" is corrected by that check. Site, bowser, tank and operator come from
+history as for sheets; hours are typed.
 
 ## How the reader works (`sheet_reader.py`)
 
@@ -58,7 +74,8 @@ python -m unittest discover -s tests/diesel_receipt
 node --test tests/diesel_receipt/test_form.cjs
 
 # Also read real scans (kept out of the repo: they hold employee numbers and signatures)
-DIESEL_SHEET_06567=/path/06567.pdf DIESEL_SHEET_04669=/path/04669.pdf python -m unittest discover -s tests/diesel_receipt
+DIESEL_SHEET_06567=/path/06567.pdf DIESEL_SHEET_04669=/path/04669.pdf DIESEL_SHEET_06339=/path/06339.pdf \
+DIESEL_TICKET_38=/path/ticket-38.pdf python -m unittest discover -s tests/diesel_receipt
 
 # Inside a bench (needs: bench --site <site> set-config allow_tests true)
 bench --site <site> run-tests --module is_production.production.doctype.diesel_receipt.test_diesel_receipt

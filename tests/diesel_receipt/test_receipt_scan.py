@@ -7,8 +7,9 @@ the handwritten cells; history gives the rest. HISTORY below is shaped like
 the live site's: receipt books belong to sites (065xx Klipfontein, 046xx
 Gwab), Gwab has two bowsers and two tanks, and some receipt numbers hold junk.
 
-To also run the reader on the two real scans (kept out of this public repo):
+To also run the reader on the real scans (kept out of this public repo):
     DIESEL_SHEET_06567=/path/06567.pdf DIESEL_SHEET_04669=/path/04669.pdf \\
+    DIESEL_SHEET_06339=/path/06339.pdf DIESEL_TICKET_38=/path/ticket-38.pdf \\
         python -m unittest discover -s tests/diesel_receipt
 """
 
@@ -50,6 +51,10 @@ HISTORY = [
 	receipt("04655", "Gwab", "IS0127", "Gwab-North Diesel Bay", "2771", "2026-11-28 08:00:00"),
 	receipt("04660", "Gwab", "IS0127", "Gwab-North Diesel Bay", "2771", "2026-12-01 08:00:00"),
 	receipt("04675", "Gwab", "IS0127", "Gwab-North Diesel Bay", "2743", "2026-12-08 08:00:00"),
+	# Delivery tickets keep their own short numbers; these are Uitgevallen's.
+	receipt("30", "Uitgevallen", "UIT Main Tank", "Uitgevallen-UITGEVALLEN MAIN TANK", "2416", "2026-11-20 08:00:00"),
+	receipt("35", "Uitgevallen", "UIT Main Tank", "Uitgevallen-UITGEVALLEN MAIN TANK", "2416", "2026-11-27 08:00:00"),
+	receipt("41", "Uitgevallen", "UIT Main Tank", "Uitgevallen-UITGEVALLEN MAIN TANK", "2416", "2026-12-06 08:00:00"),
 ]
 
 
@@ -100,6 +105,26 @@ class DateTests(unittest.TestCase):
 	def test_nothing_nearby(self):
 		self.assertEqual(rs.estimate_date("55555", newest_first()), (None, None))
 		self.assertEqual(rs.estimate_date("08:15", newest_first()), (None, None))
+
+
+class TicketTests(unittest.TestCase):
+	def test_datetime(self):
+		self.assertEqual(rs.ticket_datetime("03/12/26", "18:55"), datetime(2026, 12, 3, 18, 55))
+		self.assertEqual(rs.ticket_datetime("03/12/2026", "18.55"), datetime(2026, 12, 3, 18, 55))
+		self.assertEqual(rs.ticket_datetime("03/12/26", None), datetime(2026, 12, 3))
+		self.assertIsNone(rs.ticket_datetime("yesterday", "18:55"))
+
+	def test_readings_add_up(self):
+		self.assertEqual(rs.ticket_readings("3324011", "3335025", "11014"), (3324011.0, 3335025.0, True))
+
+	def test_unit_l_read_as_1(self):
+		# OCR read "3335025L" as "33350251": dropping the 1 makes the totals add up.
+		self.assertEqual(rs.ticket_readings("3324011", "33350251", "11014"), (3324011.0, 3335025.0, True))
+
+	def test_misread_is_flagged(self):
+		o, c, ok = rs.ticket_readings("3324011", "3335925", "11014")
+		self.assertEqual((o, c, ok), (3324011.0, 3335925.0, False))
+		self.assertEqual(rs.ticket_readings(None, None, None), (None, None, False))
 
 
 class UsualTests(unittest.TestCase):
@@ -183,14 +208,20 @@ DB = {
 		{"name": "Gwab-North Diesel Bay", "location": "Gwab", "docstatus": 1},
 		{"name": "Gwab-South Diesel Bay", "location": "Gwab", "docstatus": 1},
 		{"name": "M15-Main", "location": "M15", "docstatus": 1},
+		{"name": "Uitgevallen-UITGEVALLEN MAIN TANK", "location": "Uitgevallen", "docstatus": 1},
 	],
-	"Employee": [{"name": n, "status": "Active"} for n in ("2741", "2742", "2743", "2771")],
+	"Employee": [{"name": n, "status": "Active"} for n in ("2416", "2741", "2742", "2743", "2771")],
 	"Diesel Receipt": copy.deepcopy(HISTORY),
 }
 
 CROP = "data:image/jpeg;base64,/9j/AAAA"
-SCAN_06567 = {"receipt_number": "106567", "crops": {"opening": CROP, "closing": CROP}, "more_rows": False}
-SCAN_04669 = {"receipt_number": "104669", "crops": {}, "more_rows": False}
+SCAN_06567 = {"kind": "sheet", "receipt_number": "106567", "crops": {"date": CROP}, "rows": [{"opening": CROP, "closing": CROP}], "row": 0}
+SCAN_04669 = {"kind": "sheet", "receipt_number": "104669", "crops": {}, "rows": [{}], "row": 0}
+# The PTA Petroleum ticket captured as receipt 38.
+TICKET_38 = {
+	"kind": "ticket", "receipt_number": "38", "crops": {"opening": CROP}, "rows": [], "row": 0,
+	"ticket": {"receipt_number": "38", "date": "03/12/26", "time": "18:55", "total_litres": "11014", "opening": "3324011", "closing": "3335025"},
+}
 
 
 class FrappeGlueTests(unittest.TestCase):
@@ -220,7 +251,7 @@ class FrappeGlueTests(unittest.TestCase):
 		self.assertEqual(f["date_time_diesel_receipt"], ("2026-11-25 00:00:00", "check"))
 		for typed in ("bowser_plant_hours_km", "open_reading_ltrs", "close_reading_ltrs"):
 			self.assertEqual(f[typed], (None, "type"))
-		self.assertEqual(out["crops"], SCAN_06567["crops"])
+		self.assertEqual((out["crops"], out["rows"], out["row"]), (SCAN_06567["crops"], SCAN_06567["rows"], 0))
 		self.assertEqual(out["warnings"], [])
 
 	def test_sheet_04669(self):
@@ -235,7 +266,7 @@ class FrappeGlueTests(unittest.TestCase):
 	def test_no_receipt_number_falls_back_to_clerks_last_site(self):
 		out, f = self.suggest({"receipt_number": None, "crops": {}})
 		self.assertEqual(f["diesel_receipt"], (None, "missing"))
-		self.assertEqual(f["location"], ("Gwab", "check"))  # the clerk's latest receipt
+		self.assertEqual(f["location"], ("Uitgevallen", "check"))  # the clerk's latest receipt
 		self.assertEqual(f["date_time_diesel_receipt"], (None, "type"))
 		self.assertTrue(any("receipt number" in w for w in out["warnings"]))
 
@@ -259,9 +290,33 @@ class FrappeGlueTests(unittest.TestCase):
 		out, _ = self.suggest(docname="dup")  # re-reading that same receipt
 		self.assertFalse(any("already been captured" in w for w in out["warnings"]))
 
-	def test_more_rows(self):
-		out, _ = self.suggest(dict(SCAN_06567, more_rows=True))
-		self.assertTrue(any("more than one" in w for w in out["warnings"]))
+	def test_several_rows(self):
+		"""Sheet 06339: five filled rows, the receipt is row 3 (the bowser refill)."""
+		scan = dict(SCAN_06567, rows=[{"total_litres": CROP}] * 5, row_images=[CROP] * 5, row=2)
+		out, _ = self.suggest(scan)
+		self.assertEqual((len(out["rows"]), out["row"]), (5, 2))
+		self.assertTrue(any("5 filled-in rows" in n and "row 3" in n for n in out["notes"]))
+
+	def test_delivery_ticket_38(self):
+		"""Matches what the clerk captured for the PTA Petroleum ticket."""
+		out, f = self.suggest(TICKET_38)
+		self.assertEqual(f["diesel_receipt"], ("38", "ok"))  # as printed, not 00038
+		self.assertEqual(f["location"], ("Uitgevallen", "ok"))  # tickets 30, 35, 41 are Uitgevallen's
+		self.assertEqual(f["asset_name"], ("UIT Main Tank", "ok"))
+		self.assertEqual(f["diesel_receipt_tank"], ("Uitgevallen-UITGEVALLEN MAIN TANK", "ok"))
+		self.assertEqual(f["employee_name"], ("2416", "ok"))
+		self.assertEqual(f["date_time_diesel_receipt"], ("2026-12-03 18:55:00", "ok"))  # printed: exact
+		self.assertEqual(f["open_reading_ltrs"], (3324011.0, "ok"))
+		self.assertEqual(f["close_reading_ltrs"], (3335025.0, "ok"))
+		self.assertEqual(f["bowser_plant_hours_km"], (None, "type"))
+		self.assertEqual(out["warnings"], [])
+
+	def test_delivery_ticket_that_does_not_add_up(self):
+		scan = copy.deepcopy(TICKET_38)
+		scan["ticket"]["closing"] = "3335925"
+		out, f = self.suggest(scan)
+		self.assertEqual(f["close_reading_ltrs"][1], "check")
+		self.assertTrue(any("don't add up" in w for w in out["warnings"]))
 
 
 # ---------------------------------------------------------------------------
@@ -312,8 +367,9 @@ class SheetReaderTests(unittest.TestCase):
 	def check_crops(self, out):
 		"""Every handwritten column's crop shows that column's ink."""
 		self.assertEqual(out["receipt_number"], "106567")
+		row = out["rows"][out["row"]]
 		for i, key in enumerate(self.sr.HANDWRITTEN_COLUMNS, start=1):  # column 0 is EQUIPMENT
-			self.assertEqual(self.column_of(out["crops"][key]), i, key)
+			self.assertEqual(self.column_of(row[key]), i, key)
 		self.assertTrue({"date", "receipt_number"} <= set(out["crops"]), sorted(out["crops"]))
 
 	def test_pdf_turned_like_the_scanner(self):
@@ -340,22 +396,39 @@ class SheetReaderTests(unittest.TestCase):
 		self.assertLess(sum(len(v) for v in out["crops"].values()), 200_000)
 		self.assertTrue(all(v.startswith("data:image/jpeg;base64,") for v in out["crops"].values()))
 
-	def test_second_row_is_noticed(self):
-		second = ["", "127", "6200", "29708844", "29710000", "1156", "17H05", "2743", "2743"]
-		self.assertTrue(self.sr.read_sheet(self.make.as_png(self.make.draw_sheet(second_row=second)), "sheet.png")["more_rows"])
-		self.assertFalse(self.sr.read_sheet(self.make.as_png(self.make.draw_sheet()), "sheet.png")["more_rows"])
+	def test_several_rows_suggest_the_largest_total(self):
+		"""Like sheet 06339: vehicle refuels (two digits) and a bowser refill (five)."""
+		values = copy.deepcopy(self.make.VALUES)
+		values["row"][5] = "64"
+		second = ["", "127", "6200", "29708844", "29720845", "12001", "17H05", "2743", "2743"]
+		out = self.sr.read_sheet(self.make.as_png(self.make.draw_sheet(values, second_row=second)), "sheet.png")
+		self.assertEqual((len(out["rows"]), len(out["row_images"]), out["row"]), (2, 2, 1))
+		one = self.sr.read_sheet(self.make.as_png(self.make.draw_sheet()), "sheet.png")
+		self.assertEqual((len(one["rows"]), one["row"]), (1, 0))
+
+	def test_delivery_ticket(self):
+		for turn in (None, self.cv2.ROTATE_90_CLOCKWISE):
+			with self.subTest(turn=turn):
+				out = self.sr.read_sheet(self.make.as_png(self.make.draw_ticket(rotate=turn)), "ticket.png")
+				self.assertEqual(out["kind"], "ticket")
+				self.assertEqual(out["ticket"], {
+					"receipt_number": "38", "date": "03/12/26", "time": "18:55",
+					"total_litres": "11014", "opening": "3324011", "closing": "3335025",
+				})
+				self.assertTrue({"opening", "closing", "date", "time", "receipt_number", "total_litres"} <= set(out["crops"]))
 
 	def test_not_a_diesel_sheet(self):
 		for content, name in ((self.make.as_png(self.make.draw_sheet()[:300]), "scrap.png"), (b"", "empty.png"), (b"not an image", "notes.txt")):
 			with self.assertRaises(self.sr.SheetError):
 				self.sr.read_sheet(content, name)
 
-	def _real(self, env, number):
+	def _real(self, env, number, rows=1, row=0):
 		with open(os.environ[env], "rb") as f:
 			out = self.sr.read_sheet(f.read(), "sheet.pdf")
-		self.assertEqual(out["receipt_number"], number)
-		self.assertEqual(set(out["crops"]), set(self.sr.HANDWRITTEN_COLUMNS) | {"date", "receipt_number"})
-		self.assertFalse(out["more_rows"])
+		self.assertEqual((out["kind"], out["receipt_number"]), ("sheet", number))
+		self.assertEqual(set(out["crops"]), {"date", "receipt_number"})
+		self.assertEqual((len(out["rows"]), out["row"]), (rows, row))
+		self.assertEqual(set(out["rows"][row]), set(self.sr.HANDWRITTEN_COLUMNS))
 
 	@unittest.skipUnless(os.environ.get("DIESEL_SHEET_06567"), "set DIESEL_SHEET_06567 to the real scan's path")
 	def test_real_sheet_06567(self):
@@ -364,6 +437,17 @@ class SheetReaderTests(unittest.TestCase):
 	@unittest.skipUnless(os.environ.get("DIESEL_SHEET_04669"), "set DIESEL_SHEET_04669 to the real scan's path")
 	def test_real_sheet_04669(self):
 		self._real("DIESEL_SHEET_04669", "104669")
+
+	@unittest.skipUnless(os.environ.get("DIESEL_SHEET_06339"), "set DIESEL_SHEET_06339 to the real scan's path")
+	def test_real_sheet_06339(self):
+		self._real("DIESEL_SHEET_06339", "106339", rows=5, row=2)  # row 3: the D/Bowser refill
+
+	@unittest.skipUnless(os.environ.get("DIESEL_TICKET_38"), "set DIESEL_TICKET_38 to the real ticket's path")
+	def test_real_ticket_38(self):
+		with open(os.environ["DIESEL_TICKET_38"], "rb") as f:
+			out = self.sr.read_sheet(f.read(), "ticket.pdf")
+		self.assertEqual(out["kind"], "ticket")
+		self.assertEqual(out["ticket"], TICKET_38["ticket"])
 
 
 if __name__ == "__main__":

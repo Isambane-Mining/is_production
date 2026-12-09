@@ -18,3 +18,16 @@
 .diesel-scan-list {
   padding-left: 1.2em;
 }
+
+/* Choosing which row of a multi-row sheet a receipt is for */
+.diesel-scan-row-option {
+  margin-bottom: 6px;
+}
+
+.diesel-scan-row {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border-color, #d1d8dd);
+  border-radius: 4px;
+}

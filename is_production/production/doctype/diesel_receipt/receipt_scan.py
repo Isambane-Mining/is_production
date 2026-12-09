@@ -40,7 +40,10 @@ class ScanResult:
 	fields: dict[str, FieldValue] = field(default_factory=dict)
 	warnings: list[str] = field(default_factory=list)  # needs a human look
 	notes: list[str] = field(default_factory=list)  # informational
-	crops: dict[str, str] = field(default_factory=dict)  # handwritten cells as image data URLs
+	crops: dict[str, str] = field(default_factory=dict)  # parts of the scan as image data URLs (whole document)
+	rows: list[dict[str, str]] = field(default_factory=list)  # a sheet's filled-in rows: {column: image}
+	row_images: list[str] = field(default_factory=list)  # each whole row, for choosing one
+	row: int = 0  # the row this receipt is probably for
 
 	def to_dict(self):
 		return {
@@ -48,6 +51,9 @@ class ScanResult:
 			"warnings": self.warnings,
 			"notes": self.notes,
 			"crops": self.crops,
+			"rows": self.rows,
+			"row_images": self.row_images,
+			"row": self.row,
 		}
 
 
@@ -144,3 +150,51 @@ def usual(history, site, fieldname, allowed=None, **match) -> tuple[str | None, 
 	if not counts:
 		return None, False
 	return counts.most_common(1)[0][0], len(counts) == 1
+
+
+# ---------------------------------------------------------------------------
+# Printed bulk delivery tickets
+# ---------------------------------------------------------------------------
+
+_TICKET_DATE_FORMATS = ("%d/%m/%y", "%d/%m/%Y", "%d-%m-%y", "%d-%m-%Y", "%d.%m.%y", "%d.%m.%Y")
+
+
+def ticket_datetime(date_text, time_text) -> datetime | None:
+	"""'03/12/26' + '18:55' -> 2026-12-03 18:55 (South African day-first dates)."""
+	day = None
+	for fmt in _TICKET_DATE_FORMATS:
+		try:
+			day = datetime.strptime(str(date_text or "").strip(), fmt)
+			break
+		except ValueError:
+			continue
+	if not day:
+		return None
+	m = re.fullmatch(r"(\d{1,2})[:.](\d{2})", str(time_text or "").strip())
+	if m and int(m.group(1)) < 24 and int(m.group(2)) < 60:
+		return day.replace(hour=int(m.group(1)), minute=int(m.group(2)))
+	return day
+
+
+def _litres(text) -> list[float]:
+	"""A printed litre figure, plus the reading with a trailing '1' dropped
+	(OCR sometimes reads the unit 'L' as '1': 3335025L -> 33350251)."""
+	digits = re.sub(r"[^\d]", "", str(text or ""))
+	if not digits:
+		return []
+	options = [float(digits)]
+	if len(digits) > 1 and digits.endswith("1"):
+		options.append(float(digits[:-1]))
+	return options
+
+
+def ticket_readings(opening, closing, delivered) -> tuple[float | None, float | None, bool]:
+	"""Opening and closing totals from a ticket, and whether closing - opening
+	equals the printed delivered litres (then all three were read right)."""
+	for o in _litres(opening):
+		for c in _litres(closing):
+			for d in _litres(delivered):
+				if abs(c - o - d) < 1:
+					return o, c, True
+	o, c = (_litres(opening) or [None])[0], (_litres(closing) or [None])[0]
+	return o, c, False
