@@ -1,8 +1,8 @@
 /* Bell Data Health: Bell IoT data (pulled by the Engineering app) and how it compares with the paper records. Read-only.
-   Styles live in public/css/bell_data_health.css. */
+   Styles live in public/css/dashboards.css (the .bdh classes). */
 (() => {
   const DEFAULT_SITE = 'Klipfontein';
-  // Chart series colours are CSS variables in bell_data_health.css.
+  // Chart series colours are CSS variables in dashboards.css.
   const SERIES = { iot: { label: 'Bell IoT', cssVar: '--bdh-iot' }, paper: { label: 'Paper', cssVar: '--bdh-paper' } };
   const STATUS = {
     good: { icon: '●', label: 'Healthy' },

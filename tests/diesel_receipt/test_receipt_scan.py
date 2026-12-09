@@ -27,9 +27,6 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parents[1]))
 sys.path.insert(0, str(HERE))
 
-from is_production.production.doctype.diesel_receipt import receipt_scan as rs  # noqa: E402
-
-
 def receipt(number, site, bowser, tank, operator, when, name=None, owner="clerk@example.com"):
 	return {
 		"name": name or f"{site}-{when}", "diesel_receipt": number, "location": site, "asset_name": bowser,
@@ -202,6 +199,10 @@ def install_fake_frappe(db):
 	return importlib.import_module(name)
 
 
+# The scan helpers in diesel_receipt.py make no Frappe calls; any stand-in will do.
+rs = install_fake_frappe({})
+
+
 DB = {
 	"Diesel Site Tank Setup": [
 		{"name": "Klipfontein-KLP Main Tank", "location": "Klipfontein", "docstatus": 1},
@@ -344,9 +345,8 @@ class SheetReaderTests(unittest.TestCase):
 
 		import make_sheet
 
-		from is_production.production.doctype.diesel_receipt import sheet_reader
-
-		cls.cv2, cls.np, cls.make, cls.sr = cv2, np, make_sheet, sheet_reader
+		rs.load_scan_packages()
+		cls.cv2, cls.np, cls.make, cls.sr = cv2, np, make_sheet, rs
 
 	def image(self, data_url):
 		raw = base64.b64decode(data_url.split(",", 1)[1])

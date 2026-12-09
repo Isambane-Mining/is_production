@@ -160,11 +160,11 @@ test('bowser filter follows the current Site', () => {
     assert.equal(f.queries.asset_name().filters.location, 'Gwab');
 });
 
-test('no CSS in the form script: styles live in public/css/diesel_receipt.css', () => {
+test('no CSS in the form script: styles live in public/css/dashboards.css', () => {
     const source = fs.readFileSync(path.join(__dirname,
         '../../is_production/production/doctype/diesel_receipt/diesel_receipt.js'), 'utf8');
     assert.doesNotMatch(source, /style\s*=|\.css\(|\.style\./);
-    const css = fs.readFileSync(path.join(__dirname, '../../is_production/public/css/diesel_receipt.css'), 'utf8');
+    const css = fs.readFileSync(path.join(__dirname, '../../is_production/public/css/dashboards.css'), 'utf8');
     for (const cls of ['.diesel-scan-crop', '.diesel-scan-list']) assert.ok(css.includes(cls), cls);
 });
 
@@ -222,9 +222,9 @@ test('a single-row sheet has no row picker and a normal-sized dialog', async () 
 });
 
 test('row strips are rendered at the height the stylesheet shows them', () => {
-    const css = fs.readFileSync(path.join(__dirname, '../../is_production/public/css/diesel_receipt.css'), 'utf8');
+    const css = fs.readFileSync(path.join(__dirname, '../../is_production/public/css/dashboards.css'), 'utf8');
     const py = fs.readFileSync(path.join(__dirname,
-        '../../is_production/production/doctype/diesel_receipt/sheet_reader.py'), 'utf8');
+        '../../is_production/production/doctype/diesel_receipt/diesel_receipt.py'), 'utf8');
     const shown = css.match(/\.diesel-scan-row \{[^}]*height: (\d+)px/)[1];
     const rendered = py.match(/ROW_IMAGE_HEIGHT = (\d+)/)[1];
     assert.equal(shown, rendered);

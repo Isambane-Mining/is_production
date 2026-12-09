@@ -1,16 +1,27 @@
-"""Unit tests for the Bell data-health engine (no Frappe needed).
+"""Unit tests for the Bell Data Health rules (no Frappe needed).
 
 Run from the repo root: python -m unittest discover -s tests/bell_data_health
 """
 
 import sys
+import types
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import TestCase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from is_production.production.bell_iot import health_engine as engine
+# The rules make no Frappe calls; stand-ins are enough to import the page controller.
+if "frappe" not in sys.modules:
+	_frappe = types.ModuleType("frappe")
+	_frappe.whitelist = lambda *a, **k: (lambda fn: fn)
+	_utils = types.ModuleType("frappe.utils")
+	for _name in ("add_days", "date_diff", "flt", "get_datetime", "getdate", "now_datetime"):
+		setattr(_utils, _name, None)
+	_frappe.utils = _utils
+	sys.modules.update({"frappe": _frappe, "frappe.utils": _utils})
+
+from is_production.production.page.bell_data_health import bell_data_health as engine  # noqa: E402
 
 CFG = dict(engine.DEFAULTS)
 D = date(2026, 12, 1)

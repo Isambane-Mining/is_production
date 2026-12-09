@@ -23,6 +23,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
+from is_production.production.doctype.diesel_receipt import diesel_receipt
 from is_production.production.doctype.diesel_receipt.diesel_receipt import scan_receipt
 
 TESTS = Path(__file__).resolve().parents[4] / "tests" / "diesel_receipt"
@@ -67,7 +68,7 @@ class TestDieselReceipt(FrappeTestCase):
 			frappe.delete_doc("File", file_doc.name, force=True, ignore_permissions=True)
 
 	def test_missing_ocr_packages_only_affect_scanning(self):
-		with patch.dict(sys.modules, {"is_production.production.doctype.diesel_receipt.sheet_reader": None}):
+		with patch.object(diesel_receipt, "load_scan_packages", side_effect=ImportError("No module named 'cv2'")):
 			file_doc = _attach(b"%PDF-1.4", "x.pdf")
 			try:
 				self.assertRaises(frappe.ValidationError, scan_receipt, file_doc.file_url)

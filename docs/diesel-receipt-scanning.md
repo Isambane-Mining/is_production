@@ -43,7 +43,9 @@ are OK when closing - opening equals the delivered litres; a trailing "L" misrea
 as "1" is corrected by that check. Site, bowser, tank and operator come from
 history as for sheets; hours are typed.
 
-## How the reader works (`sheet_reader.py`)
+## How the reader works
+
+All of it is in `diesel_receipt.py`, the doctype's controller.
 
 1. PDF or photo → image at 300 dpi; slight tilt straightened.
 2. The table is found from its long lines (OpenCV). The page is turned until
@@ -54,8 +56,10 @@ history as for sheets; hours are typed.
 4. Each handwritten cell, the date and the serial number are cut out as small
    JPEGs (about 70 KB per sheet in all).
 
-`receipt_scan.py` works out the suggestions from history (no Frappe imports,
-so it can be tested on its own). `diesel_receipt.py` connects it to Frappe.
+The suggestions from history come from plain functions in the same file that
+make no Frappe calls, so they're tested without a bench. OpenCV and numpy are
+imported on the first scan, so the form still works on a server without them.
+The form's styles are the `.diesel-scan-*` classes in `public/css/dashboards.css`.
 
 ## Setup
 

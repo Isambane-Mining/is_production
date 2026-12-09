@@ -9,11 +9,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE_JS = ROOT / "is_production/production/page/bell_data_health/bell_data_health.js"
-PAGE_CSS = ROOT / "is_production/public/css/bell_data_health.css"
 DASHBOARDS_CSS = ROOT / "is_production/public/css/dashboards.css"
+SECTION_TITLE = "Bell Data Health page"
 HOOKS = ROOT / "is_production/hooks.py"
 # Classes the JS uses only as hooks for selection, with nothing to style.
 HOOK_ONLY = {"bdh-issue-box", "bdh-what", "bdh-chart"}
+
+
+def page_section(css):
+	"""The Bell Data Health section of dashboards.css: from its banner to the next one."""
+	start = css.index("/* =", css.index(SECTION_TITLE) - 80)
+	after_banner = css.index("*/", start) + 2
+	end = css.find("/* ====", after_banner)
+	return css[after_banner:end if end != -1 else len(css)]
 
 
 def braces_balance(css):
@@ -29,7 +37,8 @@ def braces_balance(css):
 class PageStyleTests(unittest.TestCase):
 	def setUp(self):
 		self.js = PAGE_JS.read_text()
-		self.css = PAGE_CSS.read_text()
+		self.dashboards = DASHBOARDS_CSS.read_text()
+		self.css = page_section(self.dashboards)
 
 	def test_no_css_in_js(self):
 		for pattern in (r"style\s*=", r"\.css\(", r"\.style\.", r"<style"):
@@ -53,15 +62,16 @@ class PageStyleTests(unittest.TestCase):
 			self.assertIn(f"{var}:", self.css)
 			self.assertIn(var, self.js)
 
-	def test_css_files_load_app_wide(self):
-		hooks = HOOKS.read_text()
-		self.assertIn("/assets/is_production/css/bell_data_health.css", hooks)
-		self.assertIn("/assets/is_production/css/dashboards.css", hooks)
+	def test_styles_are_in_dashboards_css(self):
+		# All app CSS lives in dashboards.css, which hooks.py loads app-wide.
+		self.assertIn("/assets/is_production/css/dashboards.css", HOOKS.read_text())
+		self.assertEqual(sorted(p.name for p in DASHBOARDS_CSS.parent.glob("*.css")), ["dashboards.css"])
+		self.assertIn(".bdh-tile", self.css)
 
 	def test_css_braces_balance(self):
 		# An unclosed block swallows every rule after it.
 		self.assertTrue(braces_balance(self.css))
-		self.assertTrue(braces_balance(DASHBOARDS_CSS.read_text()))
+		self.assertTrue(braces_balance(self.dashboards))
 
 
 if __name__ == "__main__":
