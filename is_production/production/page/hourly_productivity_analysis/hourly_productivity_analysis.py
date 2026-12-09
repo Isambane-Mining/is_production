@@ -449,56 +449,8 @@ def excavator_availability_category(available, production_required, verified=Tru
 
 
 def load_excavator_pbm(site, start, end, assets):
-    """Load permitted Breakdown and Planned Maintenance records, including A&U exclusions."""
-    aliases = sorted({
-        value
-        for asset in assets
-        for value in (asset.get("name"), asset.get("asset_name"))
-        if value
-    })
-    if not aliases:
-        return []
-
-    names = summary._permitted_rows(
-        "Plant Breakdown or Maintenance",
-        {
-            "location": site,
-            "asset_name": ["in", aliases],
-            "downtime_type": ["in", ["Breakdown", "Planned Maintenance"]],
-            "docstatus": ["<", 2],
-            "breakdown_start_datetime": ["<", end],
-        },
-        order_by="breakdown_start_datetime asc",
-        or_filters=[
-            ["resolved_datetime", ">", start],
-            ["open_closed", "=", "Open"],
-            ["resolved_datetime", "is", "not set"],
-        ],
-    )
-
-    required_fields = (
-        "location", "asset_name", "downtime_type",
-        "breakdown_start_datetime", "resolved_datetime",
-        "open_closed", "breakdown_reason", "resolution_summary",
-        "exclude_from_au", "docstatus",
-    )
-
-    records = []
-    for row in names:
-        doc = frappe.get_doc("Plant Breakdown or Maintenance", row.name)
-        doc.check_permission("read")
-        before = doc.as_dict()
-        doc.apply_fieldlevel_read_permissions()
-        after = doc.as_dict()
-
-        if any(before.get(field) != after.get(field) for field in required_fields):
-            raise frappe.PermissionError(
-                "Read access to Plant Breakdown or Maintenance calculation fields is required"
-            )
-
-        records.append(after)
-
-    return records
+    """Compatibility wrapper around the shared PBM collection."""
+    return summary.load_pbm_records(site, start, end, assets)
 
 
 def build_excavator_availability(
@@ -1320,13 +1272,7 @@ def _get_analysis(site, from_date, to_date, machine_scope="all", *, include_mach
         return error
     _, documents, assets, breakdowns = summary.load_sources(site, start, end, plans=plans)
 
-    availability_breakdowns = (
-        [
-            row for row in load_excavator_pbm(site, start, end, assets)
-            if row.get("downtime_type") in ("Breakdown", "Planned Maintenance")
-        ]
-        if include_machine_targets else breakdowns
-    )
+    availability_breakdowns = breakdowns
 
     try:
         fatigue = load_fatigue(site)
