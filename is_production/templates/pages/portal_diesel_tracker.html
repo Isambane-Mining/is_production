@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<head>
+<!-- The Diesel L/BCM Tracker. Context: portal_diesel_tracker.py; data: is_production/production/controllers/diesel_tracker.py;
+     style: public/css/dashboards.css (scoped to body.diesel-tracker-page); script: public/diesel_tracker/.
+     Chart.js 4.4.1 (MIT) is vendored from cdnjs in public/diesel_tracker/vendor. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Diesel L/BCM Tracker</title>
+<link rel="icon" href="{{ favicon }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/assets/is_production/css/dashboards.css?v={{ asset_version }}">
+<script>window.DIESEL_TRACKER = {{ diesel_tracker | tojson }};</script>
+</head>
+<body class="diesel-tracker-page">
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <div class="eyebrow"><a class="desk-link" href="/app/production">Production</a> · Fleet fuel efficiency</div>
+      <h1>Diesel L/BCM Tracker</h1>
+      <p class="muted small" id="modeNote">Loading saved data…</p>
+    </div>
+    <div class="filters">
+      <label class="f">Site <select id="fSite"></select></label>
+      <label class="f">Month <select id="fMonth"></select></label>
+      <label class="f">From <input type="date" id="fFrom"></label>
+      <label class="f">To <input type="date" id="fTo"></label>
+    </div>
+  </header>
+
+  <div class="sync-bar" id="syncBar" hidden>
+    <span id="syncNote"></span>
+    <button class="btn-ghost" id="btnSync" type="button" data-need="sync">Update now</button>
+  </div>
+
+  <section class="card empty" id="emptyState" hidden>
+    <h2>No production records yet</h2>
+    <p id="emptyText">The sites, machines, diesel and volumes come in every hour from the submitted Daily Diesel Sheets and Hourly Production.</p>
+  </section>
+
+  <section class="overview">
+    <div class="card gauge-card">
+      <div class="card-head">
+        <div>
+          <h2>Overall L/BCM</h2>
+          <div class="muted small" id="gaugeScope">All sites</div>
+        </div>
+      </div>
+      <svg id="gauge" viewBox="0 0 300 172" role="img" aria-label="Litres per bank cubic metre gauge">
+        <g id="gaugeBands"></g>
+        <g id="gaugeTicks"></g>
+        <g id="needle">
+          <polygon id="needleShape" points="150,145 150,155 38,150" />
+        </g>
+        <circle cx="150" cy="150" r="11" id="hubOuter" />
+        <circle cx="150" cy="150" r="4.5" id="hubInner" />
+      </svg>
+      <div class="gauge-value num" id="gaugeValue">–<small>L/bcm</small></div>
+      <div><span class="pill none" id="gaugePill">No data</span></div>
+      <div class="legend" id="gaugeLegend"></div>
+    </div>
+
+    <div class="right-col">
+      <div class="kpis">
+        <div class="kpi"><span class="eyebrow">Diesel used</span><b id="kDiesel">0</b><span class="unit">litres</span></div>
+        <div class="kpi"><span class="eyebrow">Waste moved</span><b id="kWaste">0</b><span class="unit">bcm, actual</span></div>
+        <div class="kpi"><span class="eyebrow">Coal moved</span><b id="kCoal">0</b><span class="unit" id="kCoalUnit">tons, actual</span></div>
+        <div class="kpi" id="kBcmCard"><span class="eyebrow">Total volume</span><b id="kBcm">0</b><span class="unit" id="kBcmUnit">bcm, actual (waste + coal)</span></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Diesel litres per bcm, by equipment</h2>
+          <span class="muted small" id="chartNote"></span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="eqChart" aria-label="Bar chart of litres per bcm for each piece of equipment"></canvas>
+          <div class="chart-empty" id="chartEmpty" hidden>No equipment moved any volume in this period.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="burnSection">
+    <div class="card-head">
+      <h2>Burn rate, litres per engine hour</h2>
+      <span class="muted small" id="burnPeriod"></span>
+    </div>
+    <div class="burn-grid">
+      <div class="burn" data-fleet="adt">
+        <div class="burn-head"><h3>ADTs</h3><span class="burn-fleet num" id="burnFleet_adt"></span></div>
+        <div class="chart-wrap burn-wrap">
+          <canvas id="burnChart_adt" aria-label="Bar chart of the litres per engine hour of each ADT, with its OEM burn rate"></canvas>
+          <div class="chart-empty" id="burnEmpty_adt" hidden></div>
+        </div>
+        <p class="hint burn-hint" id="burnHint_adt"></p>
+      </div>
+      <div class="burn" data-fleet="excavator">
+        <div class="burn-head"><h3>Excavators</h3><span class="burn-fleet num" id="burnFleet_excavator"></span></div>
+        <div class="chart-wrap burn-wrap">
+          <canvas id="burnChart_excavator" aria-label="Bar chart of the litres per engine hour of each excavator, with its OEM burn rate"></canvas>
+          <div class="chart-empty" id="burnEmpty_excavator" hidden></div>
+        </div>
+        <p class="hint burn-hint" id="burnHint_excavator"></p>
+      </div>
+      <div class="burn" data-fleet="dozer">
+        <div class="burn-head"><h3>Dozers</h3><span class="burn-fleet num" id="burnFleet_dozer"></span></div>
+        <div class="chart-wrap burn-wrap">
+          <canvas id="burnChart_dozer" aria-label="Bar chart of the litres per engine hour of each dozer, with its OEM burn rate"></canvas>
+          <div class="chart-empty" id="burnEmpty_dozer" hidden></div>
+        </div>
+        <p class="hint burn-hint" id="burnHint_dozer"></p>
+      </div>
+    </div>
+    <div class="legend burn-legend">
+      <span><i style="background:var(--good)"></i>Within the OEM rate</span>
+      <span><i style="background:var(--avg)"></i>Up to 10% over</span>
+      <span><i style="background:var(--bad)"></i>More than 10% over</span>
+      <span><i style="background:var(--accent)"></i>No OEM rate for the model</span>
+      <span><i class="tick"></i>OEM burn rate</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Equipment summary</h2>
+      <span class="muted small"><span id="periodLabel"></span> · each machine on its tallied loads</span>
+    </div>
+    <div class="table-wrap">
+      <table id="eqTableWrap">
+        <thead><tr><th>Equipment</th><th>Type</th><th>Site</th><th class="r">Diesel (L)</th><th class="r">Coal (t)</th><th class="r">Waste (bcm)</th><th class="r">Total bcm</th><th class="r">L/bcm</th><th>Status</th></tr></thead>
+        <tbody id="eqTable"></tbody>
+      </table>
+    </div>
+    <div class="form-actions" id="eqMoreWrap" hidden><button class="btn-ghost" type="button" id="btnEqMore">Show all machines</button></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>How it is worked out</h2></div>
+    <div class="explain">
+      <p class="small">Everything comes from the production records, every hour: diesel from the submitted Daily Diesel Sheets; the tallies from Hourly Production, the truck loads each excavator filled and each truck hauled, and production dozing. A truck's loads are its excavator's bcm, so the site counts them once.</p>
+      <p class="small">The site's volume is the actual volume, as in the Monthly Production Planning: the tallies with the surveys applied. Within a production month, the last survey's variance falls on the days up to the survey, in proportion to their tallies, and the days after it count as tallied; so a whole production month comes to the plan's Monthly Actual BCMs. Coal: the surveyed coal tons up to the survey, then the tallied coal × 1.5 t/bcm.</p>
+      <p class="small">Overall L/BCM = the site's diesel litres ÷ its actual bcm. A machine's L/BCM = its diesel ÷ its own tallied bcm (the surveys are by site, not by machine). Machines that moved no volume (water carts, graders, light vehicles) show their diesel but no L/BCM.</p>
+      <p class="small">Burn rate = diesel litres ÷ engine hours, for each ADT, excavator and dozer and for each fleet. Engine hours come from the Pre-Use Hours sheets: the night shift's closing hour-meter reading less the day shift's opening one, as in the Monthly Diesel Reconciliation. The OEM burn rate is the model's (OEM Diesel Burn Rate) at the end of the period.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Entries in this period</h2>
+      <span class="muted small" id="entryCount"></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Site</th><th>Equipment</th><th class="r">Diesel (L)</th><th class="r">Coal (t)</th><th class="r">Waste (bcm)</th><th class="r">L/bcm</th></tr></thead>
+        <tbody id="entryTable"></tbody>
+      </table>
+    </div>
+    <div class="form-actions" id="moreWrap" hidden><button class="btn-ghost" type="button" id="btnMore">Show all entries</button></div>
+  </section>
+
+  <section id="setup" class="setup">
+    <div class="card">
+      <div class="card-head"><h2>Sites and equipment</h2></div>
+      <div class="stack" id="siteList"></div>
+    </div>
+    <form class="card stack" id="settingsForm" autocomplete="off">
+      <h3>Gauge</h3>
+      <label class="f">Green up to (L/bcm) <input type="number" id="stGreen" min="0" step="0.01" required></label>
+      <label class="f">Amber up to (L/bcm) <input type="number" id="stAmber" min="0" step="0.01" required></label>
+      <label class="f">Gauge maximum (L/bcm) <input type="number" id="stMax" min="0.1" step="0.1" required></label>
+      <p class="hint" style="margin:0">Above the amber limit shows red. A Production Manager changes these.</p>
+      <div data-need="settings"><button class="btn" type="submit">Save settings</button></div>
+    </form>
+  </section>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="/assets/is_production/diesel_tracker/vendor/chart.umd.min.js?v={{ asset_version }}"></script>
+<script src="/assets/is_production/diesel_tracker/diesel_tracker.js?v={{ asset_version }}"></script>
+</body>
+</html>
