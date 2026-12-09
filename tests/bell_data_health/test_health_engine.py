@@ -1,10 +1,14 @@
 """Unit tests for the Bell data-health engine (no Frappe needed).
 
-Run: python -m unittest is_production.production.bell_iot.test_health_engine
+Run from the repo root: python -m unittest discover -s tests/bell_data_health
 """
 
+import sys
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from unittest import TestCase
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from is_production.production.bell_iot import health_engine as engine
 
