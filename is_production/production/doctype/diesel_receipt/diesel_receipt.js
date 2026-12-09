@@ -33,12 +33,14 @@ frappe.ui.form.on('Diesel Receipt', {
         });
     },
     refresh: function(frm) {
+        show_attach_hint(frm);
         if (frm.doc.docstatus === 0 && frm.doc.diesel_) {
             frm.add_custom_button(__('Read Scan'), () => scan_diesel_sheet(frm));
         }
     },
     diesel_: function(frm) {
         // A new scan was attached: read it straight away. Removed: clear the crops.
+        show_attach_hint(frm);
         if (frm.doc.diesel_ && frm.doc.docstatus === 0) {
             scan_diesel_sheet(frm);
         } else if (!frm.doc.diesel_) {
@@ -96,6 +98,15 @@ frappe.ui.form.on('Diesel Receipt', {
 // ---------------------------------------------------------------------------
 // Reading a scanned diesel sheet
 // ---------------------------------------------------------------------------
+
+function show_attach_hint(frm) {
+    // Attaching the scan first fills in the most; typing first means fewer suggestions get used.
+    if (frm.doc.docstatus === 0 && !frm.doc.diesel_) {
+        frm.set_intro(__('Attach scan first, please.'), 'blue');
+    } else {
+        frm.set_intro('');
+    }
+}
 
 function scan_diesel_sheet(frm) {
     return frappe.call({

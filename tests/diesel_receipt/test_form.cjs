@@ -28,12 +28,13 @@ const SCAN = {
 };
 
 function fixture(doc = {}, scan = SCAN) {
-    const events = {}, calls = [], dialogs = [], set = [], alerts = [], queries = {}, descriptions = {};
+    const events = {}, calls = [], dialogs = [], set = [], alerts = [], queries = {}, descriptions = {}, intro = {text: null};
     const frm = {
         doctype: 'Diesel Receipt',
         doc: {name: 'new-diesel-receipt-1', docstatus: 0, diesel_: '/private/files/06567.pdf', ...doc},
         set_query: (field, fn) => { queries[field] = fn; },
         set_df_property: (field, prop, value) => { if (prop === 'description') descriptions[field] = value; },
+        set_intro: (text) => { intro.text = text; },
         add_custom_button: () => {},
         set_value: async (field, value) => {
             set.push(field);
@@ -62,7 +63,7 @@ function fixture(doc = {}, scan = SCAN) {
     const source = fs.readFileSync(path.join(__dirname,
         '../../is_production/production/doctype/diesel_receipt/diesel_receipt.js'), 'utf8');
     vm.runInNewContext(source, context);
-    return {events: events['Diesel Receipt'], frm, calls, dialogs, set, alerts, queries, descriptions};
+    return {events: events['Diesel Receipt'], frm, calls, dialogs, set, alerts, queries, descriptions, intro};
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -157,4 +158,22 @@ test('no CSS in the form script: styles live in public/css/diesel_receipt.css', 
     assert.doesNotMatch(source, /style\s*=|\.css\(|\.style\./);
     const css = fs.readFileSync(path.join(__dirname, '../../is_production/public/css/diesel_receipt.css'), 'utf8');
     for (const cls of ['.diesel-scan-crop', '.diesel-scan-list']) assert.ok(css.includes(cls), cls);
+});
+
+test('new receipts ask for the scan first, until one is attached', async () => {
+    const f = fixture({diesel_: ''});
+    f.events.refresh(f.frm);
+    assert.equal(f.intro.text, 'Attach scan first, please.');
+
+    f.frm.doc.diesel_ = '/private/files/06567.pdf';
+    await attach(f);
+    assert.equal(f.intro.text, '');
+
+    f.frm.doc.diesel_ = '';
+    f.events.diesel_(f.frm);
+    assert.equal(f.intro.text, 'Attach scan first, please.');
+
+    const submitted = fixture({diesel_: '', docstatus: 1});
+    submitted.events.refresh(submitted.frm);
+    assert.equal(submitted.intro.text, '');
 });
