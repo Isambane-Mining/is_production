@@ -1,0 +1,39 @@
+{
+ "doctype": "DocType",
+ "name": "Mining Prospect Fatal Flaw",
+ "module": "Production",
+ "engine": "InnoDB",
+ "field_order": [
+  "fatal_flaw_test",
+  "typical_trigger",
+  "action"
+ ],
+ "fields": [
+  {
+   "fieldname": "fatal_flaw_test",
+   "label": "Fatal-Flaw Test",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "typical_trigger",
+   "label": "Typical Trigger",
+   "fieldtype": "Small Text",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "Action",
+   "fieldtype": "Select",
+   "options": "Reject / Hold",
+   "default": "Reject / Hold",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "istable": 1,
+ "editable_grid": 1,
+ "permissions": []
+}

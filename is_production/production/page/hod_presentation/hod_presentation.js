@@ -1148,6 +1148,38 @@ if (typeof document !== "undefined") {
     });
 }
 
+
+function hodHasIncident(reason) {
+    const words = String(reason || '').toLowerCase().match(/[a-z]+/g) || [];
+    const targets = ['incident', 'accident'];
+
+    return words.some(word => {
+        if (['incidents', 'accidents', 'accidentally', 'accidental', 'incendent'].includes(word)) {
+            return true;
+        }
+
+        return targets.some(target => {
+            if (word === target) return true;
+            if (Math.abs(word.length - target.length) > 1) return false;
+
+            let i = 0, j = 0, errors = 0;
+
+            while (i < word.length && j < target.length) {
+                if (word[i] === target[j]) {
+                    i++;
+                    j++;
+                } else {
+                    if (++errors > 1) return false;
+                    if (word.length >= target.length) i++;
+                    if (word.length <= target.length) j++;
+                }
+            }
+
+            return errors + (word.length - i) + (target.length - j) <= 1;
+        });
+    });
+}
+
 function hodProblemMachinesPanel(engineering) {
     const breakdown = engineering?.breakdown_summary || {};
     const machines = breakdown.top_machines || [];
@@ -1173,7 +1205,7 @@ function hodProblemMachinesPanel(engineering) {
                         </thead>
                         <tbody>
                             ${machines.length ? machines.map((item, index) => `
-                                <tr>
+                                <tr class="${hodHasIncident(item.reason) ? 'hod-incident-row' : ''}">
                                     <td>${index + 1}</td>
                                     <td class="${item.is_spare ? 'hod-spare-highlight' : ''}">${hodEscape(item.fleet)}</td>
                                     <td class="${item.is_spare ? 'hod-spare-highlight' : ''}">${hodEscape(item.category)}</td>
