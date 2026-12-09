@@ -19,15 +19,26 @@
   padding-left: 1.2em;
 }
 
-/* Choosing which row of a multi-row sheet a receipt is for */
+/* Choosing which row of a multi-row sheet a receipt is for.
+   Strips are centred at a fixed, readable height (the server renders them at
+   56 px; see ROW_IMAGE_HEIGHT). On a narrow screen a strip scrolls inside its
+   own box rather than pushing the dialog off screen. */
 .diesel-scan-row-option {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.diesel-scan-row-option b {
+  display: block;
+  margin-bottom: 2px;
 }
 
 .diesel-scan-row {
-  display: block;
-  max-width: 100%;
-  height: auto;
+  display: inline-block;
+  height: 56px;
+  width: auto;
+  max-width: none;
   border: 1px solid var(--border-color, #d1d8dd);
   border-radius: 4px;
 }

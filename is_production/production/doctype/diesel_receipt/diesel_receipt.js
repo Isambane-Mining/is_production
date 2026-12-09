@@ -190,6 +190,7 @@ function show_scan_review(frm, scan) {
 
     dialog = new frappe.ui.Dialog({
         title: __('Suggested from the scan'),
+        size: row_fields.length ? 'extra-large' : undefined,  // room for the row strips at a readable size
         fields: [
             ...row_fields,
             {

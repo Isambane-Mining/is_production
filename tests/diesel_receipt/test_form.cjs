@@ -206,16 +206,28 @@ test('a sheet with several rows shows the suggested row and lets the clerk pick 
     assert.equal(row.options, '1\n2');
     assert.match(dialog.opts.fields.find(x => x.fieldname === 'rows_preview').options, /Row 1[\s\S]*AAAA[\s\S]*Row 2[\s\S]*BBBB/);
 
+    assert.equal(dialog.opts.size, 'extra-large');
+
     dialog.values.row = '1';
     row.onchange();
     assert.match(f.descriptions.open_reading_ltrs, /AAAA/);
     assert.match(f.descriptions.litres_dispensed, /AAAA/);
 });
 
-test('a single-row sheet has no row picker', async () => {
+test('a single-row sheet has no row picker and a normal-sized dialog', async () => {
     const f = fixture();
     await attach(f);
     assert.ok(!f.dialogs[0].opts.fields.some(x => x.fieldname === 'row'));
+    assert.equal(f.dialogs[0].opts.size, undefined);
+});
+
+test('row strips are rendered at the height the stylesheet shows them', () => {
+    const css = fs.readFileSync(path.join(__dirname, '../../is_production/public/css/diesel_receipt.css'), 'utf8');
+    const py = fs.readFileSync(path.join(__dirname,
+        '../../is_production/production/doctype/diesel_receipt/sheet_reader.py'), 'utf8');
+    const shown = css.match(/\.diesel-scan-row \{[^}]*height: (\d+)px/)[1];
+    const rendered = py.match(/ROW_IMAGE_HEIGHT = (\d+)/)[1];
+    assert.equal(shown, rendered);
 });
 
 test('readings printed on a delivery ticket are filled in', async () => {

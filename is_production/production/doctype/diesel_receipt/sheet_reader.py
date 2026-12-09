@@ -31,7 +31,7 @@ import numpy as np
 DPI = 300
 TARGET_LONG_SIDE = 3300  # A4 at 300 dpi
 CROP_HEIGHT = 110  # px; crops are scaled to this height for the form
-ROW_IMAGE_HEIGHT = 50  # px; whole-row strips for choosing a row
+ROW_IMAGE_HEIGHT = 56  # px; row strips for choosing a row (shown at this size: keep in step with diesel_receipt.css)
 TICKET_LINE_HEIGHT = 60  # px; a printed line of a delivery ticket
 MAX_ROWS = 15  # filled-in rows looked at on one sheet
 
@@ -369,6 +369,11 @@ def read_daily_sheet(table: Table) -> dict:
 	if first + 1 >= len(table.ys):
 		raise SheetError("Found the headings but no rows below them.")
 
+	# Row strips run from FLEET No. to TIME: what tells rows apart, without the
+	# equipment and signature columns (a third narrower, so readable at a fitting size).
+	c0, c1 = table.columns.get("fleet_no"), table.columns.get("time")
+	strip = (table.xs[c0], table.xs[c1 + 1]) if c0 is not None and c1 is not None and c1 >= c0 else (table.xs[0], table.xs[-1])
+
 	rows, row_images, widths = [], [], []
 	for r in range(first, min(len(table.ys) - 1, first + MAX_ROWS)):
 		if r > first and not _row_is_filled(table, r):
@@ -376,7 +381,7 @@ def read_daily_sheet(table: Table) -> dict:
 		top, bottom = table.ys[r], table.ys[r + 1]
 		cells = {col: crop(table, top, bottom, table.xs[c], table.xs[c + 1]) for col, c in table.columns.items() if col in HANDWRITTEN_COLUMNS}
 		rows.append({k: v for k, v in cells.items() if v})
-		row_images.append(crop(table, top, bottom, table.xs[0], table.xs[-1], height=ROW_IMAGE_HEIGHT))
+		row_images.append(crop(table, top, bottom, *strip, height=ROW_IMAGE_HEIGHT))
 		widths.append(_ink_width(table, r, "total_litres"))
 
 	crops = {}
