@@ -407,43 +407,10 @@ def select_plan(plans, site, date):
 
 
 def load_pbm_records(site, start, end, assets):
-    """Shared permission-checked PBM collection for availability and utilisation."""
-    frappe.has_permission(
-        "Plant Breakdown or Maintenance", "read", throw=True
-    )
+    """Compatibility wrapper around Engineering's shared PBM service."""
+    from engineering.controllers.pbm import get_pbm_records
 
-    aliases = sorted({
-        value
-        for asset in assets
-        for value in (asset.get("name"), asset.get("asset_name"))
-        if value
-    })
-
-    if not aliases:
-        return []
-
-    rows = _permitted_rows(
-        "Plant Breakdown or Maintenance",
-        {
-            "location": site,
-            "asset_name": ["in", aliases],
-            "downtime_type": ["in", ["Breakdown", "Planned Maintenance"]],
-            "docstatus": ["<", 2],
-            "exclude_from_au": 0,
-            "breakdown_start_datetime": ["<", end],
-        },
-        order_by="breakdown_start_datetime asc",
-        or_filters=[
-            ["resolved_datetime", ">", start],
-            ["open_closed", "=", "Open"],
-            ["resolved_datetime", "is", "not set"],
-        ],
-    )
-
-    return [
-        _read_document("Plant Breakdown or Maintenance", row.name)
-        for row in rows
-    ]
+    return get_pbm_records(site, start, end, assets)
 
 
 def load_sources(site, start, end, *, plans=None):
