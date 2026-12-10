@@ -13,6 +13,7 @@ const SCAN_FIELD_ORDER = [
 // Which parts of the scan to show under which field, for the clerk to type from.
 const SCAN_CROPS = {
     diesel_receipt: ['receipt_number'],
+    location: ['site'],
     date_time_diesel_receipt: ['date', 'time'],
     asset_name: ['fleet_no'],
     bowser_plant_hours_km: ['hours_km'],

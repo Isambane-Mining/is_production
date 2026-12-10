@@ -106,6 +106,13 @@ def build_suggestions(sheet: dict, docname: str | None = None) -> dict:
 		result.notes.append(_("Read from a printed bulk delivery ticket."))
 	else:
 		number, warning = parse_receipt_number(raw)
+	if sheet.get("kind") == "control_sheet":
+		result.notes.append(
+			_(
+				"Diesel Delivery Control Sheet: the Opening Reading is the truck's Reading Before, "
+				"the Closing Reading its Reading After."
+			)
+		)
 	fields["diesel_receipt"] = FieldValue(number, raw, "missing" if not number else ("check" if warning else "ok"))
 	if warning:
 		result.warnings.append(warning)
@@ -411,6 +418,7 @@ CROP_HEIGHT = 110  # px; crops are scaled to this height for the form
 ROW_IMAGE_HEIGHT = 56  # px; row strips for choosing a row (shown at this size: keep in step with .diesel-scan-row in dashboards.css)
 TICKET_LINE_HEIGHT = 60  # px; a printed line of a delivery ticket
 MAX_ROWS = 15  # filled-in rows looked at on one sheet
+LINE_THICKEN = 5  # px; lets slightly tilted or bowed grid lines count as lines
 
 # Column headings as printed, in their usual order.
 COLUMNS = {
@@ -528,8 +536,13 @@ def _line_positions(mask: np.ndarray, axis: int, min_fraction: float) -> list[in
 def _grid(gray: np.ndarray):
 	bw = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 35, 15)
 	h, w = bw.shape
-	horiz = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (w // 8, 1)))
-	vert = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, h // 12)))
+	# Thicken lines across their length first: a line tilted or bowed by a fraction
+	# of a degree (sheets 04663, 04203) then still runs unbroken through the band.
+	thick = LINE_THICKEN
+	along = cv2.dilate(bw, cv2.getStructuringElement(cv2.MORPH_RECT, (1, thick)))
+	down = cv2.dilate(bw, cv2.getStructuringElement(cv2.MORPH_RECT, (thick, 1)))
+	horiz = cv2.morphologyEx(along, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (w // 8, 1)))
+	vert = cv2.morphologyEx(down, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, h // 12)))
 	ys = _line_positions(horiz, 1, 0.3)
 	xs = _line_positions(vert, 0, 0.3)
 	ink = cv2.subtract(bw, cv2.dilate(cv2.bitwise_or(horiz, vert), np.ones((3, 3), np.uint8)))
@@ -660,17 +673,25 @@ def find_receipt_number(table: Table) -> tuple[str | None, tuple[int, int, int, 
 	Only the right half is searched: the Isambane logo on the left is red too.
 	"""
 	offset = table.page.shape[1] // 2
-	above = table.page[: table.ys[0], offset:]
-	b, g, r = (above[:, :, i].astype(int) for i in range(3))
+	number, box = _red_number(table.page[: table.ys[0], offset:], table.page.shape[1])
+	if not number:
+		return _black_serial(table, offset)
+	y0, y1, x0, x1 = box
+	return number, (y0, y1, x0 + offset, x1 + offset)
+
+
+def _red_number(region: np.ndarray, page_width: int) -> tuple[str | None, tuple[int, int, int, int] | None]:
+	"""A number printed in red in `region` (BGR): (digits, box within the region)."""
+	b, g, r = (region[:, :, i].astype(int) for i in range(3))
 	red = ((r - np.maximum(g, b)) > 40) & (r > 120)
 	if red.sum() < 50:
 		return None, None
-	n, labels, stats, _ = cv2.connectedComponentsWithStats(red.astype(np.uint8), 8)
+	n, _labels, stats, _centroids = cv2.connectedComponentsWithStats(red.astype(np.uint8), 8)
 	big = sorted((i for i in range(1, n) if stats[i][4] > 30), key=lambda i: stats[i][0])
 	if not big:
 		return None, None
 	# Keep the right-most group of red marks (a wide gap separates it from anything else).
-	gap = max(60, table.page.shape[1] // 40)
+	gap = max(60, page_width // 40)
 	for k in range(len(big) - 1, 0, -1):
 		prev_right = max(stats[i][0] + stats[i][2] for i in big[:k])
 		if stats[big[k]][0] - prev_right > gap:
@@ -684,7 +705,28 @@ def find_receipt_number(table: Table) -> tuple[str | None, tuple[int, int, int, 
 	text = cv2.erode(text, np.ones((2, 2), np.uint8))
 	text = cv2.copyMakeBorder(text, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255)
 	digits = re.findall(r"\d{4,7}", _ocr(text, "--psm 7 -c tessedit_char_whitelist=I0123456789").replace("I", "1"))
-	return (max(digits, key=len) if digits else None), (y0, y1, x0 + offset, x1 + offset)
+	return (max(digits, key=len), (y0, y1, x0, x1)) if digits else (None, None)
+
+
+def _black_serial(table: Table, offset: int) -> tuple[str | None, tuple[int, int, int, int] | None]:
+	"""The serial when it isn't red: black-and-white scans (CamScanner) print it black.
+
+	Read the top right above the table for "I 05293": an I (often read as 1) and
+	five digits, or five digits starting with 0. Handwritten dips have fewer digits.
+	"""
+	import pytesseract
+
+	above = table.gray[: table.ys[0], offset:]
+	if above.shape[0] < 20:
+		return None, None
+	for mode in ("--psm 11", "--psm 6"):
+		data = pytesseract.image_to_data(above, config=mode, output_type=pytesseract.Output.DICT)
+		for i, word in enumerate(data["text"]):
+			m = re.fullmatch(r"[I1l|](\d{5})|(0\d{4})", word.strip())
+			if m:
+				x, y, w, h = data["left"][i], data["top"][i], data["width"][i], data["height"][i]
+				return "1" + (m.group(1) or m.group(2)), (y, y + h, x + offset, x + w + offset)
+	return None, None
 
 
 def find_date_box(table: Table) -> tuple[int, int, int, int] | None:
@@ -700,8 +742,9 @@ def find_date_box(table: Table) -> tuple[int, int, int, int] | None:
 		for i, word in enumerate(data["text"]):
 			word = word.strip()
 			if word.upper().startswith("DATE"):
-				# The label is 5 characters ("DATE:"); Tesseract may glue the handwriting onto it.
-				left = data["left"][i] + int(data["width"][i] * 5 / max(len(word), 5))
+				# Start at the label itself: Tesseract often glues the handwriting onto
+				# "DATE:", and guessing where the label ends cut dates short (04203).
+				left = data["left"][i]
 				rows = [y for y in table.ys if top <= y <= bottom]
 				return rows[0], rows[1] if len(rows) > 1 else bottom, left, table.xs[-1]
 	return None
@@ -730,11 +773,13 @@ def _ink_width(table: Table, row: int, column: str) -> int:
 
 
 def read_sheet(content: bytes, filename: str = "") -> dict:
-	"""Read a scanned Daily Diesel Sheet, or a printed bulk delivery ticket.
+	"""Read a scanned Daily Diesel Sheet, a printed bulk delivery ticket, or a
+	Diesel Delivery Control Sheet.
 
-	Returns {"kind": "sheet" | "ticket",
+	Returns {"kind": "sheet" | "ticket" | "control_sheet",
 	         "receipt_number": "106567" or None,
-	         "crops": {name: image data URL} for the whole document (serial, date; all of a ticket),
+	         "crops": {name: image data URL} for the whole document (serial, date; all of a ticket
+	                  or control sheet),
 	         "rows": [{column: image data URL}] for each filled-in row of a sheet,
 	         "row_images": [image data URL of each whole row],
 	         "row": index of the row this receipt is probably for,
@@ -745,9 +790,9 @@ def read_sheet(content: bytes, filename: str = "") -> dict:
 	try:
 		table = find_table(page)
 	except SheetError:
-		ticket = read_ticket(page)
-		if ticket:
-			return ticket
+		printed = read_printed_form(page)
+		if printed:
+			return printed
 		raise
 	return read_daily_sheet(table)
 
@@ -806,50 +851,118 @@ TICKET_FIELDS = {
 }
 
 
-def _text_lines(gray: np.ndarray) -> list[tuple[str, tuple[int, int, int, int]]]:
-	"""Tesseract's lines of text, each with its box (top, bottom, left, right)."""
+def _text_lines(gray: np.ndarray) -> tuple[list, list]:
+	"""Tesseract's lines and words of text, each with its box (top, bottom, left, right)."""
 	import pytesseract
 
 	try:
 		data = pytesseract.image_to_data(gray, config="--psm 4", output_type=pytesseract.Output.DICT)
 	except pytesseract.TesseractNotFoundError as exc:
 		raise SheetError("Tesseract is not installed on the server (sudo apt install tesseract-ocr).") from exc
-	lines = {}
+	lines, words = {}, []
 	for i, word in enumerate(data["text"]):
 		if not word.strip():
 			continue
 		key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
 		x, y, w, h = data["left"][i], data["top"][i], data["width"][i], data["height"][i]
+		words.append((word, (y, y + h, x, x + w), key))
 		if key in lines:
 			text, (t, b, l, r) = lines[key]
 			lines[key] = (f"{text} {word}", (min(t, y), max(b, y + h), min(l, x), max(r, x + w)))
 		else:
 			lines[key] = (word, (y, y + h, x, x + w))
-	return list(lines.values())
+	return list(lines.values()), words
 
 
-def read_ticket(page: np.ndarray) -> dict | None:
-	"""A printed bulk delivery ticket: every value is printed, so Tesseract reads it."""
+def read_printed_form(page: np.ndarray) -> dict | None:
+	"""A page without a diesel sheet table: a printed delivery ticket or a Diesel
+	Delivery Control Sheet. Turned until Tesseract finds one of their titles."""
 	for turn in (None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_180, cv2.ROTATE_90_COUNTERCLOCKWISE):
 		upright = page if turn is None else cv2.rotate(page, turn)
-		lines = _text_lines(cv2.cvtColor(upright, cv2.COLOR_BGR2GRAY))
+		lines, words = _text_lines(cv2.cvtColor(upright, cv2.COLOR_BGR2GRAY))
 		text = " ".join(t for t, _ in lines).upper()
-		if "DELIVERY" not in text or "TOTAL" not in text:
+		if "CONTROL SHEET" in text:
+			found = read_control_sheet(upright, words)
+		elif "DELIVERY" in text and "TOTAL" in text:
+			found = read_ticket(upright, lines)
+		else:
 			continue
-		values, crops = {}, {}
-		for line, (top, bottom, left, right) in lines:
-			for key, pattern in TICKET_FIELDS.items():
-				if key not in values and (m := re.search(pattern, line.upper())):
-					values[key] = m.group(1)
-					crops[key] = crop_image(upright, top, bottom, left, right, pad=(bottom - top) // 2, height=TICKET_LINE_HEIGHT)
-		if len(values) >= 3:
-			return {
-				"kind": "ticket",
-				"receipt_number": values.get("receipt_number"),
-				"ticket": values,
-				"crops": {k: v for k, v in crops.items() if v},
-				"rows": [],
-				"row_images": [],
-				"row": 0,
-			}
+		if found:
+			return found
 	return None
+
+
+def read_ticket(upright: np.ndarray, lines: list) -> dict | None:
+	"""A printed bulk delivery ticket: every value is printed, so Tesseract reads it."""
+	values, crops = {}, {}
+	for line, (top, bottom, left, right) in lines:
+		for key, pattern in TICKET_FIELDS.items():
+			if key not in values and (m := re.search(pattern, line.upper())):
+				values[key] = m.group(1)
+				crops[key] = crop_image(upright, top, bottom, left, right, pad=(bottom - top) // 2, height=TICKET_LINE_HEIGHT)
+	if len(values) < 3:
+		return None
+	return {
+		"kind": "ticket",
+		"receipt_number": values.get("receipt_number"),
+		"ticket": values,
+		"crops": {k: v for k, v in crops.items() if v},
+		"rows": [],
+		"row_images": [],
+		"row": 0,
+	}
+
+
+# ---------------------------------------------------------------------------
+# Diesel Delivery Control Sheets (tanker deliveries to a site)
+# ---------------------------------------------------------------------------
+
+# Where each handwritten box is on the printed form, measured from the title
+# "Diesel Delivery Control Sheet": (left, top, right, bottom), in title widths
+# from the title's top-left corner. The form is printed, so the boxes move and
+# scale with the title.
+CONTROL_SHEET_BOXES = {
+	"date": (0.0, 0.08, 0.49, 0.152),
+	"site": (0.0, 0.157, 0.49, 0.233),
+	"time": (0.49, 0.157, 1.06, 0.233),
+	"fleet_no": (-0.795, 1.905, -0.535, 1.99),  # truck Reg No
+	"closing": (-0.53, 1.905, -0.185, 1.99),  # Reading After
+	"hours_km": (-0.18, 1.79, 0.045, 2.015),  # "K.M" written beside it
+	"opening": (0.05, 1.905, 0.425, 1.99),  # Reading Before
+	"total_litres": (0.665, 1.905, 0.93, 1.99),  # = litres (I)
+}
+CONTROL_SHEET_TITLE = ("DIESEL", "DELIVERY", "CONTROL", "SHEET")
+
+
+def read_control_sheet(upright: np.ndarray, words: list) -> dict | None:
+	"""Crop the handwritten boxes of a Diesel Delivery Control Sheet and read its
+	red printed number (No.)."""
+	title = [w for w in words if re.sub(r"[^A-Z]", "", w[0].upper()) in CONTROL_SHEET_TITLE]
+	control = next((w for w in title if "CONTROL" in w[0].upper()), None)
+	if not control:
+		return None
+	title = [w for w in title if w[2] == control[2]]  # the words of the title's own line
+	top = min(b[0] for _, b, _ in title)
+	left = min(b[2] for _, b, _ in title)
+	unit = max(b[3] for _, b, _ in title) - left
+	if unit < 100:
+		return None
+
+	crops = {}
+	for key, (x0, y0, x1, y1) in CONTROL_SHEET_BOXES.items():
+		box_top, box_bottom = top + int(y0 * unit), top + int(y1 * unit)
+		crops[key] = crop_image(upright, box_top, box_bottom, left + int(x0 * unit), left + int(x1 * unit), pad=0)
+
+	# The red "No." is above the title, on the right.
+	number, box = _red_number(upright[: top, left + unit // 2 :], upright.shape[1])
+	if box:
+		y0, y1, x0, x1 = box
+		crops["receipt_number"] = crop_image(upright, y0, y1, x0 + left + unit // 2, x1 + left + unit // 2, pad=30)
+	return {
+		"kind": "control_sheet",
+		"receipt_number": number,
+		"crops": {k: v for k, v in crops.items() if v},
+		"rows": [],
+		"row_images": [],
+		"row": 0,
+	}
