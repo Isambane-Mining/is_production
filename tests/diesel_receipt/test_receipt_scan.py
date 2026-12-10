@@ -356,8 +356,10 @@ class SheetReaderTests(unittest.TestCase):
 
 		import make_sheet
 
-		rs.load_scan_packages()
-		cls.cv2, cls.np, cls.make, cls.sr = cv2, np, make_sheet, rs
+		from is_production.production.controllers import diesel_sheet_scan as sr
+
+		sr.load_scan_packages()
+		cls.cv2, cls.np, cls.make, cls.sr = cv2, np, make_sheet, sr
 
 	def image(self, data_url):
 		raw = base64.b64decode(data_url.split(",", 1)[1])

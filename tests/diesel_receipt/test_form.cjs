@@ -224,7 +224,7 @@ test('a single-row sheet has no row picker and a normal-sized dialog', async () 
 test('row strips are rendered at the height the stylesheet shows them', () => {
     const css = fs.readFileSync(path.join(__dirname, '../../is_production/public/css/dashboards.css'), 'utf8');
     const py = fs.readFileSync(path.join(__dirname,
-        '../../is_production/production/doctype/diesel_receipt/diesel_receipt.py'), 'utf8');
+        '../../is_production/production/controllers/diesel_sheet_scan.py'), 'utf8');
     const shown = css.match(/\.diesel-scan-row \{[^}]*height: (\d+)px/)[1];
     const rendered = py.match(/ROW_IMAGE_HEIGHT = (\d+)/)[1];
     assert.equal(shown, rendered);
