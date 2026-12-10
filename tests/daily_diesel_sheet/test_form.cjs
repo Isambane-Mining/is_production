@@ -174,7 +174,7 @@ const field = (dialog, name) => dialog.opts.fields.find(x => x.fieldname === nam
 const rows_of = (f) => f.frm.doc.daily_diesel_entries;
 // The scan rows shown under the table, by their number in the No. column.
 const scan_rows_shown = (f) => [...(f.options.scan_rows || '').matchAll(/<span>(\d+)<\/span>/g)].map(m => Number(m[1]));
-const entered = (n) => ({asset_name: `IS010${n}`, close_reading: 1234567.8 + 100 * n, time_issued: `06:0${n}:00`});
+const entered = (n) => ({asset_name: `IS010${n}`, close_reading: 1240000 + 1000 * n, time_issued: `06:0${n}:00`});  // readings go up, like the meter
 
 test('a new sheet starts with one empty row, drawn', () => {
     const f = fixture();
@@ -241,11 +241,11 @@ test('one empty row below the typed rows; each row typed in takes its scan row o
     await attach(f);
     await f.dialogs[0].opts.primary_action({});
 
-    f.type_row(rows_of(f)[0], {asset_name: 'IS0101'});
+    f.type_row(rows_of(f)[0], {asset_name: 'IS0101', hours_km: '8293'});
     assert.equal(rows_of(f).length, 1);  // row 1 still being typed: no new row yet
     assert.deepEqual(scan_rows_shown(f), [1, 2, 3]);
-    f.type_row(rows_of(f)[0], {close_reading: 1235067.9, time_issued: '06:16:00'});
-    assert.equal(rows_of(f).length, 2);  // row 1 entered: an empty row 2 below it
+    f.type_row(rows_of(f)[0], {close_reading: 1235067.9});
+    assert.equal(rows_of(f).length, 2);  // its closing reading entered: an empty row 2 below it
     assert.equal(rows_of(f)[1].open_reading, 1235067.9);  // opening chained from row 1
     assert.equal(rows_of(f)[1].close_reading, null);
     assert.deepEqual(scan_rows_shown(f), [2, 3]);  // scan row 1 gone; 2 is right under empty row 2
@@ -294,6 +294,24 @@ test('the empty row is dropped on save, and not put back when the saved sheet lo
     f.run('refresh');
     assert.equal(rows_of(f).length, 1);
     f.type_row(rows_of(f)[0], {hours_km: '8293'});  // editing again brings the empty row back
+    assert.equal(rows_of(f).length, 2);
+});
+
+test('the closing reading alone opens the next row, typed in any order', () => {
+    const f = fixture();
+    f.type_row(rows_of(f)[0], {close_reading: 1235067.9});
+    assert.equal(rows_of(f).length, 2);
+    assert.equal(rows_of(f)[1].open_reading, 1235067.9);
+    f.type_row(rows_of(f)[0], {asset_name: 'IS0101', time_issued: '06:16:00'});  // the rest of row 1 later
+    assert.equal(rows_of(f).length, 2);  // still one empty row
+});
+
+test('a closing reading below the opening (a typing slip) doesn\'t open the next row', () => {
+    const f = fixture();
+    f.frm.doc.daily_diesel_entries[0].open_reading = 1234567.8;
+    f.type_row(rows_of(f)[0], {close_reading: 123456.7});
+    assert.equal(rows_of(f).length, 1);
+    f.type_row(rows_of(f)[0], {close_reading: 1235067.9});  // corrected
     assert.equal(rows_of(f).length, 2);
 });
 

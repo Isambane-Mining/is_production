@@ -167,8 +167,9 @@ const DDS_ROW_CROPS = {
     employee_name: 'received_by',
 };
 
-// A row is entered once these are filled in: then the next, empty, row is added below it.
-const DDS_ENTRY_FIELDS = ['asset_name', 'close_reading', 'time_issued'];
+// A row is entered once its closing reading is: then the next, empty, row is added below it
+// (its opening is that closing) and the row's scan row comes off the top.
+const DDS_ENTRY_FIELDS = ['close_reading'];
 // A row with none of these is empty (its opening may already be chained from the row above).
 const DDS_VALUE_FIELDS = ['asset_name', 'hours_km', 'close_reading', 'time_issued', 'employee_name'];
 
@@ -226,7 +227,11 @@ function dds_row_is_empty(row) {
 }
 
 function dds_row_is_entered(row) {
-    return DDS_ENTRY_FIELDS.every(f => dds_has_value(row[f]));
+    // A closing below the opening is a typing slip (the existing handler warns about it):
+    // don't open the next row on it.
+    const below_opening = dds_has_value(row.open_reading) && dds_has_value(row.close_reading)
+        && row.close_reading < row.open_reading;
+    return DDS_ENTRY_FIELDS.every(f => dds_has_value(row[f])) && !below_opening;
 }
 
 function dds_row_changed(frm) {
