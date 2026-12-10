@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import frappe
 from frappe import _
@@ -46,6 +46,10 @@ class DailyDieselSheet(Document):
 HISTORY_LIMIT = 20000  # past sheets looked at to learn sites, bowsers, operators and shifts
 NEIGHBOURHOOD = 50  # sheets this close in number are probably from the same book
 RECENT = 30  # a site's latest sheets, for what's usual there now
+# Sheet numbers are reused: Uitgevallen's books ran 01675-01775 to June 2026, Koppie's from
+# July, Kriel's 017xx now. On rico, voting on sheets from the last 60 days put 1057 of 1092
+# sheets at the right site and none at a wrong one; all history, 807 right and 44 wrong.
+BOOK_DAYS = 60
 SHIFT_ORDER = {"Day": 0, "Morning": 0, "Afternoon": 1, "Night": 2, "Night Shift": 2}
 
 
@@ -174,7 +178,10 @@ def build_suggestions(sheets: list[dict], docname: str | None = None) -> dict:
 		)
 
 	# 2. Site: the site of the sheets numbered around this one, when they agree.
-	site, sure, candidates = site_by_number(numbers, history)
+	# The books in use now: sheets from the last BOOK_DAYS, unless none are numbered nearby.
+	recent = recent_sheets(history)
+	book = recent if _neighbours(numbers, recent) else history
+	site, sure, candidates = site_by_number(numbers, book)
 	if site and sure:
 		fields["location"] = FieldValue(site)
 	elif candidates:
@@ -204,7 +211,7 @@ def build_suggestions(sheets: list[dict], docname: str | None = None) -> dict:
 
 	if site:
 		# 3. Bowser: the one the nearby sheets of this site are for; else the usual one there.
-		bowser, sure_bowser = vote(_neighbours(numbers, history, site), "asset_name")
+		bowser, sure_bowser = vote(_neighbours(numbers, book, site), "asset_name")
 		if not sure_bowser:
 			usual_bowser, only = usual(history, site, "asset_name")
 			bowser = usual_bowser or bowser
@@ -234,14 +241,16 @@ def build_suggestions(sheets: list[dict], docname: str | None = None) -> dict:
 			result.opening = last_closing(bowser, history)
 
 	# 7. Date: from the sheets either side of this one in its book.
-	day, how = estimate_date(numbers, history, site)
+	day, how = estimate_date(numbers, book, site)
 	fields["daily_sheet_date"] = FieldValue(
 		f"{day:%Y-%m-%d}" if day else None, status="check" if day else "type"
 	)
 	if how:
 		result.notes.append(how + " " + _("Correct the date from the scan if needed."))
 
-	warn_if_duplicate(result, numbers, site, history)
+	# The site's whole history, or with no site only recent sheets: old books of other
+	# companies reused these numbers.
+	warn_if_duplicate(result, numbers, site, history if site else recent)
 	return result.to_dict()
 
 
@@ -387,6 +396,15 @@ def format_ref(numbers: list[int], site: str | None, history: list) -> str:
 # Sheet fields name, daily_diesel_sheet_ref, location, asset_name, employee_name,
 # shift, daily_sheet_date and creation. No Frappe calls here: the data comes from
 # sheet_history().
+
+
+def recent_sheets(history: list) -> list:
+	"""Sheets dated within BOOK_DAYS of the newest one: the books in use now."""
+	days = [d for s in history if (d := _day(s.get("daily_sheet_date")))]
+	if not days:
+		return history
+	since = max(days) - timedelta(days=BOOK_DAYS)
+	return [s for s in history if (d := _day(s.get("daily_sheet_date"))) and d >= since]
 
 
 def _neighbours(numbers: list[int], history: list, site: str | None = None) -> list:

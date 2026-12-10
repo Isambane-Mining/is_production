@@ -28,7 +28,7 @@ const SCAN = {
 
 function fixture(doc = {}, scan = SCAN) {
     const handlers = {}, calls = [], dialogs = [], set = [], alerts = [], descriptions = {}, intro = {text: null};
-    const row_descriptions = {}, buttons = [], options = {};
+    const row_descriptions = {}, buttons = [], options = {}, refreshed = [], model_set = [];
     const locals = {'Daily Diesel Entries': {}};
     let next = 1;
     const trigger = (doctype, name, ...args) => (handlers[doctype] || []).forEach(h => h[name] && h[name](...args));
@@ -49,7 +49,7 @@ function fixture(doc = {}, scan = SCAN) {
         },
         set_intro: (text) => { intro.text = text; },
         add_custom_button: (label) => buttons.push(label),
-        refresh_field: () => {},
+        refresh_field: (field) => refreshed.push(field),
         set_value: async (field, value) => {
             set.push(field);
             frm.doc[field] = value;
@@ -91,6 +91,7 @@ function fixture(doc = {}, scan = SCAN) {
             call: opts => { calls.push(opts); return Promise.resolve({message: JSON.parse(JSON.stringify(scan))}); },
             model: {
                 set_value: async (cdt, cdn, field, value) => {
+                    model_set.push(field);
                     locals[cdt][cdn][field] = value;
                     trigger(cdt, field, frm, cdt, cdn);
                 },
@@ -115,7 +116,7 @@ function fixture(doc = {}, scan = SCAN) {
             trigger('Daily Diesel Entries', field, frm, row.doctype, row.name);
         }
     };
-    return {handlers, frm, calls, dialogs, set, alerts, descriptions, intro, buttons, open_row, run, row_descriptions, options, type_row};
+    return {handlers, frm, calls, dialogs, set, alerts, descriptions, intro, buttons, open_row, run, row_descriptions, options, type_row, refreshed, model_set};
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -169,6 +170,10 @@ test('Fill in Form sets the header, Site first, adds a row per scanned row and t
     assert.ok(!f.set.includes('shift'));
     assert.equal(f.frm.doc.daily_diesel_entries.length, 3);
     assert.equal(f.frm.doc.daily_diesel_entries[0].open_reading, 1234567.8);
+    // The table is drawn once: the opening goes in with the row, not through the handlers
+    // that redraw it (it collapsed and grew back).
+    assert.deepEqual(f.refreshed.filter(x => x === 'daily_diesel_entries'), ['daily_diesel_entries']);
+    assert.deepEqual(f.model_set, []);
     // Blank, not 0.0, in the grid: Frappe formats undefined Floats as 0.0 and null as ''.
     assert.equal(f.frm.doc.daily_diesel_entries[1].open_reading, null);
     assert.equal(f.frm.doc.daily_diesel_entries[1].close_reading, null);
@@ -335,4 +340,19 @@ test('the field under the table is in the doctype, and the JSON keeps its layout
     const sorted = v => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object'
         ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v);
     assert.equal(text, JSON.stringify(sorted(meta), null, 1) + '\n');  // as the file was: sorted keys, 1 space
+});
+
+test('kept rows without an opening get it through Frappe, so it chains to what was typed', async () => {
+    const typed = [
+        {doctype: 'Daily Diesel Entries', name: 'typed-1', idx: 1, asset_name: 'IS0101', close_reading: 1235067.9},
+        {doctype: 'Daily Diesel Entries', name: 'typed-2', idx: 2, asset_name: 'IS0102'},
+    ];
+    const f = fixture({daily_diesel_entries: typed});
+    await attach(f);
+    await f.dialogs[0].opts.primary_action({replace_rows: 0});
+    assert.deepEqual(f.model_set, ['open_reading']);
+    const [first, second] = f.frm.doc.daily_diesel_entries;
+    assert.equal(first.open_reading, 1234567.8);
+    assert.equal(Math.round(first.litres_issued * 10) / 10, 500.1);  // the existing handler ran
+    assert.equal(second.open_reading, 1235067.9);
 });

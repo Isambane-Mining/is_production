@@ -400,21 +400,28 @@ async function dds_apply_scan(frm, scan, suggested, values) {
         await frm.set_value(fieldname, s.value);
     }
 
-    // One empty row per filled-in row on the scan.
+    // One empty row per filled-in row on the scan, row 1 with its suggested opening reading
+    // (the rows below open where the row above closes).
     const n_rows = (scan.rows || []).length;
     const existing = (frm.doc.daily_diesel_entries || []).length;
+    const opening = (scan.opening || {}).value;
     if (n_rows && (!existing || values.replace_rows)) {
         if (existing) frm.clear_table('daily_diesel_entries');
         // Readings null, not left out: Frappe shows a missing reading as 0.0, a null one as blank.
-        for (let i = 0; i < n_rows; i++) frm.add_child('daily_diesel_entries', {open_reading: null, close_reading: null});
+        // Row 1's opening goes in with the row and the table is drawn once: setting it afterwards
+        // runs the opening-reading handlers, which redraw the table three more times (it
+        // collapsed and grew back), with nothing to chain while no row has a closing reading.
+        for (let i = 0; i < n_rows; i++) {
+            const open_reading = i === 0 && dds_has_value(opening) ? opening : null;
+            frm.add_child('daily_diesel_entries', {open_reading, close_reading: null});
+        }
         frm.refresh_field('daily_diesel_entries');
-    }
-
-    // Row 1's opening reading; the rows below open where the row above closes.
-    const first = (frm.doc.daily_diesel_entries || [])[0];
-    const opening = (scan.opening || {}).value;
-    if (first && dds_has_value(opening) && !dds_has_value(first.open_reading)) {
-        await frappe.model.set_value(first.doctype, first.name, 'open_reading', opening);
+    } else {
+        // Rows the clerk typed are kept: set row 1's opening through Frappe, so it chains to them.
+        const first = (frm.doc.daily_diesel_entries || [])[0];
+        if (first && dds_has_value(opening) && !dds_has_value(first.open_reading)) {
+            await frappe.model.set_value(first.doctype, first.name, 'open_reading', opening);
+        }
     }
     dds_show_scan_rows(frm);
 }

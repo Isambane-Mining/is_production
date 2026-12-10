@@ -239,6 +239,31 @@ class SuggestionTests(FakeFrappeTestCase):
 		self.assertEqual(f["employee_name"], ("9105", "ok"))
 		self.assertEqual(out["opening"]["value"], 2_400_100.4)
 
+	def test_old_books_with_the_same_numbers_are_ignored(self):
+		"""101725 on rico: Uitgevallen's book used 01675-01775 a year earlier (01725 too), and
+		Koppie's book reused 01675+; Kriel's book is the one in use now."""
+		old = [
+			sheet(f"{n:05d}", "Uitgevallen", "EX601", "9107", f"2025-12-{1 + (n - 1700) // 4:02d}")
+			for n in range(1700, 1740)
+		]
+		old += [sheet(f"{n:05d}", "Koppie", "IS063", "9109", "2026-07-25") for n in range(1680, 1690)]
+		self.db["Daily Diesel Sheet"] = old + self.db["Daily Diesel Sheet"]
+		out, f = self.suggest(scan("101725"))
+		self.assertEqual(f["location"], ("Kriel Rehabilitation", "ok"))
+		self.assertEqual(f["daily_diesel_sheet_ref"], ("101725", "ok"))
+		self.assertEqual(f["asset_name"][0], "IS0124")
+		self.assertEqual(f["daily_sheet_date"], ("2026-12-03", "check"))  # from Kriel's 101724, not 2025
+		self.assertFalse(
+			any("already been captured" in w for w in out["warnings"])
+		)  # not Uitgevallen's 01725
+
+	def test_old_books_are_used_when_nothing_recent_is_nearby(self):
+		self.db["Daily Diesel Sheet"] = [
+			sheet(f"{n:05d}", "Uitgevallen", "EX601", "9107", "2025-12-01") for n in range(1600, 1610)
+		] + self.db["Daily Diesel Sheet"]
+		_, f = self.suggest(scan("101605"))  # nothing recent within 50
+		self.assertEqual(f["location"], ("Uitgevallen", "ok"))
+
 	def test_excavo_bankfontein(self):
 		out, f = self.suggest(scan("24785"))
 		self.assertEqual(f["daily_diesel_sheet_ref"], ("24785", "ok"))
