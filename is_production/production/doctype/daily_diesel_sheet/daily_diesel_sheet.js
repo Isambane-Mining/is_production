@@ -167,9 +167,10 @@ const DDS_ROW_CROPS = {
     employee_name: 'received_by',
 };
 
-// A row of the table is entered once these are filled in; until then its row of the
-// scan is shown under the table.
+// A row is entered once these are filled in: then the next, empty, row is added below it.
 const DDS_ENTRY_FIELDS = ['asset_name', 'close_reading', 'time_issued'];
+// A row with none of these is empty (its opening may already be chained from the row above).
+const DDS_VALUE_FIELDS = ['asset_name', 'hours_km', 'close_reading', 'time_issued', 'employee_name'];
 
 frappe.ui.form.on('Daily Diesel Sheet', {
     refresh: function(frm) {
@@ -179,6 +180,9 @@ frappe.ui.form.on('Daily Diesel Sheet', {
         }
         // The form is reused for every sheet opened: show only this sheet's scan.
         if (!dds_scan_of(frm)) dds_show_header_crops(frm, {crops: {}, rows: []});
+        // A new sheet starts with its one empty row. A saved one gets it back when a row is
+        // typed in: adding it on load would mark the saved sheet as changed.
+        if (frm.is_new()) dds_keep_one_empty_row(frm);
         dds_show_scan_rows(frm);
     },
     daily_diesel_sheet_attachment: function(frm) {
@@ -192,17 +196,23 @@ frappe.ui.form.on('Daily Diesel Sheet', {
             dds_show_scan_rows(frm);
         }
     },
+    validate: function(frm) {
+        // The empty row at the bottom isn't saved: Plant No. and Time Issued are required.
+        dds_drop_empty_rows(frm);
+    },
 });
 
 frappe.ui.form.on('Daily Diesel Entries', {
     form_render: function(frm, cdt, cdn) {
         dds_show_row_crops(frm, cdn);
     },
-    // Typing a row in takes its strip off the list under the table.
-    asset_name: frm => dds_show_scan_rows(frm),
-    close_reading: frm => dds_show_scan_rows(frm),
-    time_issued: frm => dds_show_scan_rows(frm),
-    daily_diesel_entries_remove: frm => dds_show_scan_rows(frm),
+    // Typing a row in: once it's entered, an empty row is added below it.
+    asset_name: frm => dds_row_changed(frm),
+    hours_km: frm => dds_row_changed(frm),
+    close_reading: frm => dds_row_changed(frm),
+    time_issued: frm => dds_row_changed(frm),
+    employee_name: frm => dds_row_changed(frm),
+    daily_diesel_entries_remove: frm => dds_row_changed(frm),
 });
 
 function dds_scan_of(frm) {
@@ -211,28 +221,67 @@ function dds_scan_of(frm) {
     return scan && scan.file_url === frm.doc.daily_diesel_sheet_attachment ? scan : null;
 }
 
+function dds_row_is_empty(row) {
+    return !DDS_VALUE_FIELDS.some(f => dds_has_value(row[f]));
+}
+
+function dds_row_is_entered(row) {
+    return DDS_ENTRY_FIELDS.every(f => dds_has_value(row[f]));
+}
+
+function dds_row_changed(frm) {
+    if (dds_keep_one_empty_row(frm)) frm.refresh_field('daily_diesel_entries');
+    dds_show_scan_rows(frm);
+}
+
+function dds_keep_one_empty_row(frm) {
+    // The table always ends in one empty row on a draft: added once the last row is entered,
+    // with its opening where that row closed. Returns whether the table changed.
+    if (frm.doc.docstatus !== 0) return false;
+    // frappe.model.clear_doc puts a new list on the doc, so read it afresh each time.
+    const table = () => frm.doc.daily_diesel_entries || (frm.doc.daily_diesel_entries = []);
+    let changed = false;
+    // More than one empty row at the bottom (Add Row, or rows deleted): keep one.
+    while (table().length >= 2 && dds_row_is_empty(table().at(-1)) && dds_row_is_empty(table().at(-2))) {
+        frappe.model.clear_doc(table().at(-1).doctype, table().at(-1).name);
+        changed = true;
+    }
+    const last = table().at(-1);
+    if (!last || dds_row_is_entered(last)) {
+        // Readings null, not left out: Frappe shows a missing reading as 0.0, a null one as blank.
+        const open_reading = last && dds_has_value(last.close_reading) ? last.close_reading : null;
+        frm.add_child('daily_diesel_entries', {open_reading, close_reading: null});
+        changed = true;
+    }
+    return changed;
+}
+
+function dds_drop_empty_rows(frm) {
+    // Empty rows at the bottom are dropped before saving.
+    const table = () => frm.doc.daily_diesel_entries || [];
+    let dropped = false;
+    while (table().length && dds_row_is_empty(table().at(-1))) {
+        frappe.model.clear_doc(table().at(-1).doctype, table().at(-1).name);
+        dropped = true;
+    }
+    if (dropped) frm.refresh_field('daily_diesel_entries');
+}
+
 function dds_show_scan_rows(frm) {
-    // Under the table: each row of the scan that still needs typing in, numbered like the table.
+    // Under the table, so right under the row being typed (the last one): its row of the scan.
     const scan = dds_scan_of(frm);
     const esc = frappe.utils.escape_html;
     let inner = '';
-    if (scan && (scan.row_images || []).length) {
-        const rows = frm.doc.daily_diesel_entries || [];
-        const todo = [], done = [];
-        scan.row_images.forEach((src, i) => {
-            if (!dds_is_scan_image(src)) return;
-            const row = rows[i];
-            (!row || DDS_ENTRY_FIELDS.some(f => !dds_has_value(row[f])) ? todo : done).push({src, n: i + 1});
-        });
-        const strips = todo.map(({src, n}) =>
-            `<div class="diesel-scan-row-option"><b>${__('Row {0}', [n])}</b><img class="diesel-scan-row" src="${src}" alt="${__('Row {0}', [n])}"></div>`);
-        const heading = todo.length
-            ? __('Rows on the scan still to enter')
-            : __('All {0} rows on the scan are entered.', [done.length]);
-        const entered = todo.length && done.length
-            ? `<p class="text-muted small">${esc(__('Entered: rows {0}. Open a row to see its part of the scan.', [done.map(d => d.n).join(', ')]))}</p>`
-            : '';
-        inner = `<p class="text-muted small">${esc(heading)}</p>${strips.join('')}${entered}`;
+    const rows = frm.doc.daily_diesel_entries || [];
+    const n_scan = scan ? (scan.row_images || []).length : 0;
+    if (n_scan && rows.length) {
+        const n = rows.length;  // the last row: empty or being typed
+        const src = scan.row_images[n - 1];
+        if (n <= n_scan && dds_is_scan_image(src)) {
+            inner = `<div class="diesel-scan-row-option"><b>${esc(__('Row {0} on the scan', [n]))}</b><img class="diesel-scan-row" src="${src}" alt="${esc(__('Row {0}', [n]))}"></div>`;
+        } else if (n > n_scan) {
+            inner = `<p class="text-muted small">${esc(__('All {0} rows on the scan are entered.', [n_scan]))}</p>`;
+        }
     }
     // Never empty: Frappe only redraws an HTML field that has content.
     frm.set_df_property('scan_rows', 'options', `<div>${inner}</div>`);
@@ -307,7 +356,7 @@ function dds_show_review(frm, scan) {
         return {fieldname, s, current, differs};
     });
     const conflicts = suggested.filter(r => r.differs);
-    const existing = (frm.doc.daily_diesel_entries || []).length;
+    const existing = (frm.doc.daily_diesel_entries || []).filter(r => !dds_row_is_empty(r)).length;
     const n_rows = (scan.rows || []).length;
 
     const badge = status => ({
@@ -339,7 +388,7 @@ function dds_show_review(frm, scan) {
 
     let rows_text = '';
     if (n_rows && !existing) {
-        rows_text = __('The scan has {0} filled-in rows: {0} empty rows will be added to the table. Open each row to type it from its part of the scan.', [n_rows]);
+        rows_text = __('The scan has {0} filled-in rows. Type them into the table one at a time: each row of the scan is shown under the table while its row is typed.', [n_rows]);
     } else if (n_rows) {
         rows_text = __('The scan has {0} filled-in rows; the table already has {1}.', [n_rows, existing]);
     }
@@ -373,7 +422,7 @@ function dds_show_review(frm, scan) {
             {
                 fieldtype: 'Check',
                 fieldname: 'replace_rows',
-                label: __('Replace the {0} rows in the table with {1} empty rows', [existing, n_rows]),
+                label: __('Clear the {0} rows already in the table', [existing]),
                 hidden: !(existing && n_rows),
             },
             {fieldtype: 'Section Break', label: __('Rows on the scan'), collapsible: 1, hidden: !n_rows},
@@ -400,29 +449,23 @@ async function dds_apply_scan(frm, scan, suggested, values) {
         await frm.set_value(fieldname, s.value);
     }
 
-    // One empty row per filled-in row on the scan, row 1 with its suggested opening reading
-    // (the rows below open where the row above closes).
-    const n_rows = (scan.rows || []).length;
-    const existing = (frm.doc.daily_diesel_entries || []).length;
+    // The table's one empty row; row 1 gets the suggested opening. The table is drawn once:
+    // the opening goes straight into the row, not through the opening-reading handlers
+    // (they redraw the table three more times).
     const opening = (scan.opening || {}).value;
-    if (n_rows && (!existing || values.replace_rows)) {
-        if (existing) frm.clear_table('daily_diesel_entries');
-        // Readings null, not left out: Frappe shows a missing reading as 0.0, a null one as blank.
-        // Row 1's opening goes in with the row and the table is drawn once: setting it afterwards
-        // runs the opening-reading handlers, which redraw the table three more times (it
-        // collapsed and grew back), with nothing to chain while no row has a closing reading.
-        for (let i = 0; i < n_rows; i++) {
-            const open_reading = i === 0 && dds_has_value(opening) ? opening : null;
-            frm.add_child('daily_diesel_entries', {open_reading, close_reading: null});
-        }
-        frm.refresh_field('daily_diesel_entries');
-    } else {
-        // Rows the clerk typed are kept: set row 1's opening through Frappe, so it chains to them.
-        const first = (frm.doc.daily_diesel_entries || [])[0];
-        if (first && dds_has_value(opening) && !dds_has_value(first.open_reading)) {
+    if (values.replace_rows) frm.clear_table('daily_diesel_entries');
+    dds_keep_one_empty_row(frm);
+    const rows = frm.doc.daily_diesel_entries;
+    const first = rows[0];
+    if (first && dds_has_value(opening) && !dds_has_value(first.open_reading)) {
+        if (rows.length === 1 && dds_row_is_empty(first)) {
+            first.open_reading = opening;
+        } else {
+            // Rows the clerk typed are kept: set it through Frappe, so it chains to them.
             await frappe.model.set_value(first.doctype, first.name, 'open_reading', opening);
         }
     }
+    frm.refresh_field('daily_diesel_entries');
     dds_show_scan_rows(frm);
 }
 
