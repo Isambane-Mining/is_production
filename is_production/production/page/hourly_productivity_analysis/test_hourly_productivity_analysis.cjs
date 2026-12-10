@@ -253,7 +253,13 @@ test('combined page presents Current, Historical and Machines in order with sepa
 
 test('machine matrix displays source ADT availability and distinct utilisation without performance categories', () => {
   const data=fixture();
-  Object.assign(data.rows[0].cells[0],{completed:true,has_record:true,available:2.5,utilised:2});
+  data.rows[0].production_fleet_total = 3;
+  Object.assign(data.rows[0].cells[0],{
+    completed:true, has_record:true,
+    available:3, utilised:2,
+    production_available:2.5,
+    all_utilised:2
+  });
   const before=JSON.stringify(data);
   const html=renderMachineMatrix(data);
   assert.ok(html.includes('class="hm-avail">2.5</span>'));
@@ -459,3 +465,67 @@ test('ADT Util colour classification includes utilised spare machines', () => {
   assert.match(firstCell(html), /hm-red/);
 });
 
+
+
+test('ADT Util ratios use available production ADTs', () => {
+  const data = fixture();
+  const row = data.rows[0];
+
+  row.production_fleet_total = 8;
+  row.fleet_total = 10;
+  row.mpp_day_hours = 9;
+  row.mpp_night_hours = 0;
+  data.machine_scope = 'all';
+
+  for (const cell of row.cells) {
+    Object.assign(cell, {
+      completed: false,
+      has_record: false,
+      non_working_minutes: 0
+    });
+  }
+
+  const examples = [
+    {available: 8, utilised: 9},
+    {available: 6, utilised: 6},
+    {available: 6, utilised: 5}
+  ];
+
+  examples.forEach((example, index) => {
+    Object.assign(row.cells[index], {
+      completed: true,
+      has_record: true,
+      available: 10,
+      utilised: 7,
+      production_available: example.available,
+      production_utilised: example.utilised,
+      all_available: 10,
+      all_utilised: example.utilised
+    });
+  });
+
+  const html = renderMachineMatrix(data);
+  const cells = [
+    ...html.matchAll(/<td class="hpa-cell hm-cell hm-hour-cell[^"]*"[^>]*>([\s\S]*?)<\/td>/g)
+  ].slice(0, 3);
+
+  assert.equal(cells.length, 3);
+
+  assert.match(cells[0][0], /hm-green/);
+  assert.doesNotMatch(cells[0][0], /hm-green-anomaly/);
+  assert.match(cells[0][1], /hm-used">9<\/span>/);
+  assert.match(cells[0][1], /hm-avail">8<\/span>/);
+
+  assert.match(cells[1][0], /hm-green/);
+  assert.match(cells[1][1], /hm-used">6<\/span>/);
+  assert.match(cells[1][1], /hm-avail">6<\/span>/);
+
+  assert.match(cells[2][0], /hm-red/);
+  assert.match(cells[2][1], /hm-used">5<\/span>/);
+  assert.match(cells[2][1], /hm-avail">6<\/span>/);
+
+  assert.match(html, /112[,.]5%/);
+  assert.match(html, /100(?:[,.]0)?%/);
+  assert.match(html, /83[,.]3%/);
+  assert.match(html, /98[,.]6%/);
+});

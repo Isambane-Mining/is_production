@@ -912,6 +912,7 @@ def build_analysis(from_date, to_date, site, plans, assets, breakdowns, document
                     cells[-1].update(
                         production_available=production_hour["available"],
                         production_utilised=production_hour["utilised"],
+                        all_available=all_hours[hour_index]["available"],
                         all_utilised=all_hours[hour_index]["utilised"],
                     )
 
@@ -1799,10 +1800,15 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
             return "unknown"
 
         production = valid_nonnegative(row.get("production_fleet_total"))
-        available = valid_nonnegative(cell.get("available"))
-        utilised = valid_nonnegative(cell.get("all_utilised", cell.get("utilised")))
+        available = valid_nonnegative(cell.get("production_available"))
+        raw_utilised = (
+            cell.get("all_utilised")
+            if cell.get("all_utilised") is not None
+            else cell.get("utilised")
+        )
+        utilised = valid_nonnegative(raw_utilised)
 
-        if production is None or available is None or utilised is None or production <= 0:
+        if production is None or available is None or utilised is None or production <= 0 or available <= 0:
             return "unknown"
 
         expected = min(production, available)
@@ -1812,7 +1818,7 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
         if not verified or machine_scope == "spare":
             return False
 
-        available = valid_nonnegative(cell.get("available"))
+        available = valid_nonnegative(cell.get("all_available", cell.get("available")))
         utilised = valid_nonnegative(cell.get("all_utilised", cell.get("utilised")))
 
         if available is None or utilised is None:
@@ -1981,14 +1987,37 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
 
                 verified = bool(cell.get("completed") and cell.get("has_record"))
 
-                available_value = (
+                total_available_value = (
                     valid_nonnegative(cell.get("available")) if verified else None
                 )
-                utilised_value = (
-                    valid_nonnegative(cell.get("utilised")) if verified else None
-                )
 
-                # Match the displayed Utilised / Available values.
+                if machine_scope == "spare":
+                    available_value = total_available_value
+                    utilised_value = (
+                        valid_nonnegative(cell.get("utilised")) if verified else None
+                    )
+                else:
+                    production_count = valid_nonnegative(row.get("production_fleet_total"))
+                    production_available = (
+                        valid_nonnegative(cell.get("production_available"))
+                        if verified else None
+                    )
+                    available_value = (
+                        min(production_count, production_available)
+                        if production_count is not None
+                        and production_available is not None
+                        and production_available > 0
+                        else None
+                    )
+                    raw_utilised = (
+                        cell.get("all_utilised")
+                        if cell.get("all_utilised") is not None
+                        else cell.get("utilised")
+                    )
+                    utilised_value = (
+                        valid_nonnegative(raw_utilised) if verified else None
+                    )
+
                 value = (
                     f"{display_number(utilised_value, 0)} / "
                     f"{display_number(available_value, 2)}"
@@ -2005,11 +2034,11 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
                 if (
                     selected_range is not None
                     and verified
-                    and available_value is not None
+                    and total_available_value is not None
                     and total_value is not None
                     and total_value > 0
                 ):
-                    deficit = total_value - available_value
+                    deficit = total_value - total_available_value
                     epsilon = 1e-9
 
                     if selected_range == 0:
