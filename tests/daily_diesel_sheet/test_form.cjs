@@ -28,7 +28,7 @@ const SCAN = {
 
 function fixture(doc = {}, scan = SCAN) {
     const handlers = {}, calls = [], dialogs = [], set = [], alerts = [], descriptions = {}, intro = {text: null};
-    const row_descriptions = {}, buttons = [];
+    const row_descriptions = {}, buttons = [], options = {};
     const locals = {'Daily Diesel Entries': {}};
     let next = 1;
     const trigger = (doctype, name, ...args) => (handlers[doctype] || []).forEach(h => h[name] && h[name](...args));
@@ -43,7 +43,10 @@ function fixture(doc = {}, scan = SCAN) {
         doc: {name: 'new-daily-diesel-sheet-1', docstatus: 0, daily_diesel_sheet_attachment: '/private/files/04668.pdf', daily_diesel_entries: [], ...doc},
         fields_dict: {daily_diesel_entries: {grid}},
         set_query: () => {},
-        set_df_property: (field, prop, value) => { if (prop === 'description') descriptions[field] = value; },
+        set_df_property: (field, prop, value) => {
+            if (prop === 'description') descriptions[field] = value;
+            if (prop === 'options') options[field] = value;
+        },
         set_intro: (text) => { intro.text = text; },
         add_custom_button: (label) => buttons.push(label),
         refresh_field: () => {},
@@ -105,7 +108,14 @@ function fixture(doc = {}, scan = SCAN) {
     grid.grid_rows = new Proxy([], {get: (t, k) => (k in t ? t[k] : {toggle_editable: () => {}})});
     vm.runInNewContext(fs.readFileSync(SOURCE, 'utf8'), context);
     const run = (name) => trigger('Daily Diesel Sheet', name, frm);
-    return {handlers, frm, calls, dialogs, set, alerts, descriptions, intro, buttons, open_row, run, row_descriptions};
+    // Type a row in, as the clerk does in the grid: each value fires that field's handlers.
+    const type_row = (row, values) => {
+        for (const [field, value] of Object.entries(values)) {
+            row[field] = value;
+            trigger('Daily Diesel Entries', field, frm, row.doctype, row.name);
+        }
+    };
+    return {handlers, frm, calls, dialogs, set, alerts, descriptions, intro, buttons, open_row, run, row_descriptions, options, type_row};
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -268,4 +278,59 @@ test('no CSS in the form script: styles live in public/css/dashboards.css', () =
     for (const cls of ['.diesel-scan-crop', '.diesel-scan-list', '.diesel-scan-row-option', '.diesel-scan-row']) {
         assert.ok(css.includes(cls), cls);
     }
+});
+
+const strips_under_table = (f) => (f.options.scan_rows.match(/<b>Row \d+<\/b>/g) || []).map(b => b.replace(/<\/?b>/g, ''));
+
+test('the scan\'s rows are shown under the table until each is typed in', async () => {
+    const f = fixture();
+    await attach(f);
+    assert.deepEqual(strips_under_table(f), ['Row 1', 'Row 2', 'Row 3']);  // shown before Fill in Form too
+    await f.dialogs[0].opts.primary_action({});
+    assert.deepEqual(strips_under_table(f), ['Row 1', 'Row 2', 'Row 3']);
+    assert.match(f.options.scan_rows, /still to enter/);
+
+    const [first, second, third] = f.frm.doc.daily_diesel_entries;
+    f.type_row(first, {asset_name: 'IS0101', close_reading: 1235067.9});
+    assert.deepEqual(strips_under_table(f), ['Row 1', 'Row 2', 'Row 3']);  // Time Issued still empty
+    f.type_row(first, {time_issued: '06:16:00'});
+    assert.deepEqual(strips_under_table(f), ['Row 2', 'Row 3']);
+    assert.match(f.options.scan_rows, /Entered: rows 1\./);
+
+    f.type_row(second, {asset_name: 'IS0102', close_reading: 1235404.2, time_issued: '06:28:00'});
+    f.type_row(third, {asset_name: 'IS0103', close_reading: 1235584.2, time_issued: '06:37:00'});
+    assert.deepEqual(strips_under_table(f), []);
+    assert.match(f.options.scan_rows, /All 3 rows on the scan are entered\./);
+});
+
+test('rows the table already had count as entered when they are typed in', async () => {
+    const typed = [{doctype: 'Daily Diesel Entries', name: 'typed-1', idx: 1, asset_name: 'IS0101', close_reading: 5, time_issued: '06:00:00'}];
+    const f = fixture({daily_diesel_entries: typed});
+    await attach(f);
+    assert.deepEqual(strips_under_table(f), ['Row 2', 'Row 3']);  // the table has no rows 2 and 3 yet
+});
+
+test('the form opened for another sheet shows none of this scan', async () => {
+    const f = fixture();
+    await attach(f);
+    await f.dialogs[0].opts.primary_action({});
+    // Frappe reuses the form object: open another sheet, with its own attachment.
+    f.frm.doc = {name: 'Gwab-IS0127-2026-12-07-Day-1', docstatus: 0, daily_diesel_sheet_attachment: '/private/files/other.pdf',
+        daily_diesel_entries: [{doctype: 'Daily Diesel Entries', name: 'other-1', idx: 1}]};
+    f.run('refresh');
+    assert.equal(f.options.scan_rows, '<div></div>');
+    assert.equal(f.descriptions.location, '');
+    assert.equal(f.open_row(f.frm.doc.daily_diesel_entries[0]).hours_km, '');
+});
+
+test('the field under the table is in the doctype, and the JSON keeps its layout', () => {
+    const file = path.join(__dirname, '../../is_production/production/doctype/daily_diesel_sheet/daily_diesel_sheet.json');
+    const text = fs.readFileSync(file, 'utf8');
+    const meta = JSON.parse(text);
+    const order = meta.field_order;
+    assert.equal(order[order.indexOf('daily_diesel_entries') + 1], 'scan_rows');
+    assert.equal(meta.fields.find(x => x.fieldname === 'scan_rows').fieldtype, 'HTML');
+    const sorted = v => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object'
+        ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v);
+    assert.equal(text, JSON.stringify(sorted(meta), null, 1) + '\n');  // as the file was: sorted keys, 1 space
 });

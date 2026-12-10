@@ -167,12 +167,19 @@ const DDS_ROW_CROPS = {
     employee_name: 'received_by',
 };
 
+// A row of the table is entered once these are filled in; until then its row of the
+// scan is shown under the table.
+const DDS_ENTRY_FIELDS = ['asset_name', 'close_reading', 'time_issued'];
+
 frappe.ui.form.on('Daily Diesel Sheet', {
     refresh: function(frm) {
         dds_show_attach_hint(frm);
         if (frm.doc.docstatus === 0 && frm.doc.daily_diesel_sheet_attachment) {
             frm.add_custom_button(__('Read Scan'), () => dds_read_scan(frm));
         }
+        // The form is reused for every sheet opened: show only this sheet's scan.
+        if (!dds_scan_of(frm)) dds_show_header_crops(frm, {crops: {}, rows: []});
+        dds_show_scan_rows(frm);
     },
     daily_diesel_sheet_attachment: function(frm) {
         // A scan was attached: read it straight away. Removed: clear what it showed.
@@ -182,6 +189,7 @@ frappe.ui.form.on('Daily Diesel Sheet', {
         } else if (!frm.doc.daily_diesel_sheet_attachment) {
             frm.dds_scan = null;
             dds_show_header_crops(frm, {crops: {}, rows: []});
+            dds_show_scan_rows(frm);
         }
     },
 });
@@ -190,7 +198,45 @@ frappe.ui.form.on('Daily Diesel Entries', {
     form_render: function(frm, cdt, cdn) {
         dds_show_row_crops(frm, cdn);
     },
+    // Typing a row in takes its strip off the list under the table.
+    asset_name: frm => dds_show_scan_rows(frm),
+    close_reading: frm => dds_show_scan_rows(frm),
+    time_issued: frm => dds_show_scan_rows(frm),
+    daily_diesel_entries_remove: frm => dds_show_scan_rows(frm),
 });
+
+function dds_scan_of(frm) {
+    // The scan read for the attachment this sheet has now, if any.
+    const scan = frm.dds_scan;
+    return scan && scan.file_url === frm.doc.daily_diesel_sheet_attachment ? scan : null;
+}
+
+function dds_show_scan_rows(frm) {
+    // Under the table: each row of the scan that still needs typing in, numbered like the table.
+    const scan = dds_scan_of(frm);
+    const esc = frappe.utils.escape_html;
+    let inner = '';
+    if (scan && (scan.row_images || []).length) {
+        const rows = frm.doc.daily_diesel_entries || [];
+        const todo = [], done = [];
+        scan.row_images.forEach((src, i) => {
+            if (!dds_is_scan_image(src)) return;
+            const row = rows[i];
+            (!row || DDS_ENTRY_FIELDS.some(f => !dds_has_value(row[f])) ? todo : done).push({src, n: i + 1});
+        });
+        const strips = todo.map(({src, n}) =>
+            `<div class="diesel-scan-row-option"><b>${__('Row {0}', [n])}</b><img class="diesel-scan-row" src="${src}" alt="${__('Row {0}', [n])}"></div>`);
+        const heading = todo.length
+            ? __('Rows on the scan still to enter')
+            : __('All {0} rows on the scan are entered.', [done.length]);
+        const entered = todo.length && done.length
+            ? `<p class="text-muted small">${esc(__('Entered: rows {0}. Open a row to see its part of the scan.', [done.map(d => d.n).join(', ')]))}</p>`
+            : '';
+        inner = `<p class="text-muted small">${esc(heading)}</p>${strips.join('')}${entered}`;
+    }
+    // Never empty: Frappe only redraws an HTML field that has content.
+    frm.set_df_property('scan_rows', 'options', `<div>${inner}</div>`);
+}
 
 function dds_show_attach_hint(frm) {
     // Attaching the scan first fills in the most; typing first means fewer suggestions get used.
@@ -209,8 +255,9 @@ function dds_read_scan(frm) {
         freeze_message: __('Reading the diesel sheet...'),
     }).then(r => {
         if (!r.message) return;
-        frm.dds_scan = r.message;
+        frm.dds_scan = Object.assign(r.message, {file_url: frm.doc.daily_diesel_sheet_attachment});
         dds_show_header_crops(frm, r.message);
+        dds_show_scan_rows(frm);
         dds_show_review(frm, r.message);
     });
 }
@@ -237,7 +284,7 @@ function dds_show_header_crops(frm, scan) {
 function dds_show_row_crops(frm, cdn) {
     // Each row of the table shows its own row of the scan: the whole row under Plant No.,
     // and each cell under its field.
-    const scan = frm.dds_scan;
+    const scan = dds_scan_of(frm);
     const row = (frm.doc.daily_diesel_entries || []).find(r => r.name === cdn);
     const grid_row = frm.fields_dict.daily_diesel_entries.grid.grid_rows_by_docname[cdn];
     const fields = grid_row && grid_row.grid_form && grid_row.grid_form.fields_dict;
@@ -368,6 +415,7 @@ async function dds_apply_scan(frm, scan, suggested, values) {
     if (first && dds_has_value(opening) && !dds_has_value(first.open_reading)) {
         await frappe.model.set_value(first.doctype, first.name, 'open_reading', opening);
     }
+    dds_show_scan_rows(frm);
 }
 
 function dds_has_value(v) {
