@@ -377,6 +377,23 @@ class DailySheetReaderTests(unittest.TestCase):
 		self.assertEqual(set(page["crops"]), {"receipt_number", "date", "site", "shift", "top_right"})
 		self.assertFalse(page["other_layout"])
 
+	def test_row_strips_run_from_fleet_to_closing(self):
+		"""Daily Diesel Sheet's strips stop at CLOSING (four columns); Diesel Receipt's still
+		run to TIME (six), for telling a bowser refill by its TOTAL."""
+		import base64
+
+		import cv2
+		import numpy as np
+
+		def width(data_url):
+			raw = np.frombuffer(base64.b64decode(data_url.split(",", 1)[1]), np.uint8)
+			return cv2.imdecode(raw, cv2.IMREAD_COLOR).shape[1]
+
+		content = self.make.as_png(self.make.draw(rows=3))
+		daily = self.read(content)[0]["row_images"][0]
+		receipt = self.sr.read_sheet(content, "sheet.png")["row_images"][0]
+		self.assertAlmostEqual(width(daily) / width(receipt), 4 / 6, delta=0.05)
+
 	def test_photocopy_a_degree_off_straight(self):
 		pages = self.read(self.make.as_png(self.make.draw(rows=12, tilt=1.1, line=2)))
 		self.assertEqual((pages[0]["receipt_number"], len(pages[0]["rows"])), ("104206", 12))

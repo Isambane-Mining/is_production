@@ -405,7 +405,8 @@ async function dds_apply_scan(frm, scan, suggested, values) {
     const existing = (frm.doc.daily_diesel_entries || []).length;
     if (n_rows && (!existing || values.replace_rows)) {
         if (existing) frm.clear_table('daily_diesel_entries');
-        for (let i = 0; i < n_rows; i++) frm.add_child('daily_diesel_entries');
+        // Readings null, not left out: Frappe shows a missing reading as 0.0, a null one as blank.
+        for (let i = 0; i < n_rows; i++) frm.add_child('daily_diesel_entries', {open_reading: null, close_reading: null});
         frm.refresh_field('daily_diesel_entries');
     }
 

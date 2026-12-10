@@ -169,7 +169,9 @@ test('Fill in Form sets the header, Site first, adds a row per scanned row and t
     assert.ok(!f.set.includes('shift'));
     assert.equal(f.frm.doc.daily_diesel_entries.length, 3);
     assert.equal(f.frm.doc.daily_diesel_entries[0].open_reading, 1234567.8);
-    assert.equal(f.frm.doc.daily_diesel_entries[1].open_reading, undefined);
+    // Blank, not 0.0, in the grid: Frappe formats undefined Floats as 0.0 and null as ''.
+    assert.equal(f.frm.doc.daily_diesel_entries[1].open_reading, null);
+    assert.equal(f.frm.doc.daily_diesel_entries[1].close_reading, null);
 });
 
 test('the existing row handlers still chain readings after the scan fills the table', async () => {

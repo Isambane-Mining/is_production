@@ -533,7 +533,8 @@ def read_daily_sheets(content: bytes, filename: str = "") -> list[dict]:
 		except SheetError as exc:
 			error = exc
 			continue
-		sheets.append(read_daily_sheet(table, header=True))
+		# Strips to CLOSING: TOTAL LITERS and TIME aren't needed to tell its rows apart.
+		sheets.append(read_daily_sheet(table, header=True, strip_to="closing"))
 	if not sheets:
 		raise error or SheetError("No diesel sheet found in this file.")
 	return sheets
@@ -596,16 +597,19 @@ def header_crops(table: Table, date_box: tuple[int, int, int, int] | None) -> di
 	return {k: v for k, v in crops.items() if v}
 
 
-def read_daily_sheet(table: Table, header: bool = False) -> dict:
+def read_daily_sheet(table: Table, header: bool = False, strip_to: str = "time") -> dict:
 	"""A sheet's serial, date and filled-in rows; with header=True also its SITE, SHIFT
-	and bowser corner (Daily Diesel Sheet only: it costs a few more OCR passes)."""
+	and bowser corner (Daily Diesel Sheet only: it costs a few more OCR passes).
+
+	Row strips run from FLEET No. to `strip_to`: TIME for Diesel Receipt's row picker
+	(TOTAL tells a bowser refill from vehicle refuels), CLOSING for Daily Diesel Sheet."""
 	first = table.header + 1
 	if first + 1 >= len(table.ys):
 		raise SheetError("Found the headings but no rows below them.")
 
-	# Row strips run from FLEET No. to TIME: what tells rows apart, without the
-	# equipment and signature columns (a third narrower, so readable at a fitting size).
-	c0, c1 = table.columns.get("fleet_no"), table.columns.get("time")
+	# Without the equipment and signature columns, a strip is narrower, so readable at a
+	# fitting size.
+	c0, c1 = table.columns.get("fleet_no"), table.columns.get(strip_to)
 	strip = (
 		(table.xs[c0], table.xs[c1 + 1])
 		if c0 is not None and c1 is not None and c1 >= c0
