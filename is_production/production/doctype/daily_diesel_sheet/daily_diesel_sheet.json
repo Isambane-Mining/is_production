@@ -20,7 +20,8 @@
   "column_break_kcnd",
   "litres_issued_equipment",
   "section_break_ttmn",
-  "daily_diesel_entries"
+  "daily_diesel_entries",
+  "scan_rows"
  ],
  "fields": [
   {
@@ -100,6 +101,11 @@
    "options": "Daily Diesel Entries"
   },
   {
+   "fieldname": "scan_rows",
+   "fieldtype": "HTML",
+   "label": "Rows on the Scan"
+  },
+  {
    "fieldname": "daily_diesel_sheet_attachment",
    "fieldtype": "Attach",
    "label": "Attach manual Daily Diesel Sheet before document is submitted"
@@ -123,7 +129,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-10-08 14:42:23.621464",
+ "modified": "2026-12-10 12:20:00.000000",
  "modified_by": "Administrator",
  "module": "Production",
  "name": "Daily Diesel Sheet",

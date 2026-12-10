@@ -10,6 +10,8 @@ Gwab), Gwab has two bowsers and two tanks, and some receipt numbers hold junk.
 To also run the reader on the real scans (kept out of this public repo):
     DIESEL_SHEET_06567=/path/06567.pdf DIESEL_SHEET_04669=/path/04669.pdf \\
     DIESEL_SHEET_06339=/path/06339.pdf DIESEL_TICKET_38=/path/ticket-38.pdf \\
+    DIESEL_SHEET_04663=/path/04663.pdf DIESEL_SHEET_04203=/path/04203.pdf \\
+    DIESEL_SHEET_05293=/path/05293.pdf DIESEL_CONTROL_14088=/path/14088.pdf \\
         python -m unittest discover -s tests/diesel_receipt
 """
 
@@ -312,6 +314,15 @@ class FrappeGlueTests(unittest.TestCase):
 		self.assertEqual(f["bowser_plant_hours_km"], (None, "type"))
 		self.assertEqual(out["warnings"], [])
 
+	def test_control_sheet(self):
+		"""A Diesel Delivery Control Sheet: number printed, readings typed from the crops."""
+		scan = {"kind": "control_sheet", "receipt_number": "04667", "crops": {"opening": CROP}, "rows": [], "row": 0}
+		out, f = self.suggest(scan)
+		self.assertEqual(f["diesel_receipt"], ("04667", "ok"))
+		self.assertEqual(f["location"][0], "Gwab")  # 046xx
+		self.assertEqual(f["open_reading_ltrs"], (None, "type"))
+		self.assertTrue(any("Reading Before" in n and "Reading After" in n for n in out["notes"]))
+
 	def test_delivery_ticket_that_does_not_add_up(self):
 		scan = copy.deepcopy(TICKET_38)
 		scan["ticket"]["closing"] = "3335925"
@@ -345,8 +356,10 @@ class SheetReaderTests(unittest.TestCase):
 
 		import make_sheet
 
-		rs.load_scan_packages()
-		cls.cv2, cls.np, cls.make, cls.sr = cv2, np, make_sheet, rs
+		from is_production.production.controllers import diesel_sheet_scan as sr
+
+		sr.load_scan_packages()
+		cls.cv2, cls.np, cls.make, cls.sr = cv2, np, make_sheet, sr
 
 	def image(self, data_url):
 		raw = base64.b64decode(data_url.split(",", 1)[1])
@@ -390,6 +403,39 @@ class SheetReaderTests(unittest.TestCase):
 		h, w = page.shape[:2]
 		m = self.cv2.getRotationMatrix2D((w / 2, h / 2), 3, 1.0)
 		self.check_crops(self.sr.read_sheet(self.make.as_png(self.cv2.warpAffine(page, m, (w, h), borderValue=(255, 255, 255))), "photo.png"))
+
+	def test_thin_lines_tilted_too_little_to_straighten(self):
+		"""Sheets 04663 and 04203: thin grid lines a fraction of a degree off straight."""
+		page = self.make.draw_sheet(rotate=None, coloured=True, line=2)
+		h, w = page.shape[:2]
+		m = self.cv2.getRotationMatrix2D((w / 2, h / 2), 0.25, 1.0)
+		tilted = self.cv2.warpAffine(page, m, (w, h), borderValue=(255, 255, 255))
+		self.check_crops(self.sr.read_sheet(self.make.as_png(tilted), "sheet.png"))
+
+	def test_no_lines_for_deskew(self):
+		"""OpenCV 5.1's HoughLinesP returns an empty array, not None, when it finds no lines."""
+		from unittest import mock
+
+		page = self.make.draw_sheet(rotate=None)
+		for empty in (None, self.np.empty((0, 1, 4), self.np.int32), self.np.empty((0, 4), self.np.int32)):
+			with self.subTest(empty=None if empty is None else empty.shape):
+				with mock.patch.object(self.sr.cv2, "HoughLinesP", return_value=empty):
+					self.assertIs(self.sr.deskew(page), page)
+
+	def test_black_serial(self):
+		"""A black-and-white phone scan (CamScanner) prints the serial black, not pink."""
+		out = self.sr.read_sheet(self.make.as_png(self.make.draw_sheet(serial_colour=(40, 40, 40))), "sheet.png")
+		self.assertEqual(out["receipt_number"], "106567")
+		self.assertIn("receipt_number", out["crops"])
+
+	def test_control_sheet(self):
+		boxes = self.sr.CONTROL_SHEET_BOXES
+		for turn in (None, self.cv2.ROTATE_90_CLOCKWISE):
+			with self.subTest(turn=turn):
+				out = self.sr.read_sheet(self.make.as_png(self.make.draw_control_sheet(boxes, rotate=turn)), "control.png")
+				self.assertEqual((out["kind"], out["receipt_number"]), ("control_sheet", "14088"))
+				for i, key in enumerate(boxes, start=1):
+					self.assertEqual(self.column_of(out["crops"][key]), i, key)
 
 	def test_crops_are_small(self):
 		out = self.sr.read_sheet(self.make.as_pdf(self.make.draw_sheet()), "sheet.pdf")
@@ -441,6 +487,25 @@ class SheetReaderTests(unittest.TestCase):
 	@unittest.skipUnless(os.environ.get("DIESEL_SHEET_06339"), "set DIESEL_SHEET_06339 to the real scan's path")
 	def test_real_sheet_06339(self):
 		self._real("DIESEL_SHEET_06339", "106339", rows=5, row=2)  # row 3: the D/Bowser refill
+
+	@unittest.skipUnless(os.environ.get("DIESEL_SHEET_04663"), "set DIESEL_SHEET_04663 to the real scan's path")
+	def test_real_sheet_04663(self):
+		self._real("DIESEL_SHEET_04663", "104663")  # grid lines slightly tilted
+
+	@unittest.skipUnless(os.environ.get("DIESEL_SHEET_04203"), "set DIESEL_SHEET_04203 to the real scan's path")
+	def test_real_sheet_04203(self):
+		self._real("DIESEL_SHEET_04203", "104203")  # faint, slightly bowed grid lines
+
+	@unittest.skipUnless(os.environ.get("DIESEL_SHEET_05293"), "set DIESEL_SHEET_05293 to the real scan's path")
+	def test_real_sheet_05293(self):
+		self._real("DIESEL_SHEET_05293", "105293")  # black-and-white phone scan: serial printed black
+
+	@unittest.skipUnless(os.environ.get("DIESEL_CONTROL_14088"), "set DIESEL_CONTROL_14088 to the real scan's path")
+	def test_real_control_sheet_14088(self):
+		with open(os.environ["DIESEL_CONTROL_14088"], "rb") as f:
+			out = self.sr.read_sheet(f.read(), "control.pdf")
+		self.assertEqual((out["kind"], out["receipt_number"]), ("control_sheet", "14088"))
+		self.assertEqual(set(out["crops"]), set(self.sr.CONTROL_SHEET_BOXES) | {"receipt_number"})
 
 	@unittest.skipUnless(os.environ.get("DIESEL_TICKET_38"), "set DIESEL_TICKET_38 to the real ticket's path")
 	def test_real_ticket_38(self):
