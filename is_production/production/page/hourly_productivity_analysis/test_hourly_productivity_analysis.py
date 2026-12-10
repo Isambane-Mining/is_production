@@ -1312,50 +1312,23 @@ class TestHourlyProductivityAnalysis(TestCase):
         )
 
 
-    def test_shared_pbm_loader_applies_identical_au_filters(self):
-        record = {
-            "name": "PBM-TEST",
-            "location": "Koppie",
-            "asset_name": "IS535",
-            "downtime_type": "Breakdown",
-            "breakdown_start_datetime": "2026-12-02 07:00:00",
-            "resolved_datetime": None,
-            "open_closed": "Open",
-            "exclude_from_au": 0,
-            "breakdown_reason": "Test",
-            "resolution_summary": "",
-            "docstatus": 0,
-        }
+    def test_shared_pbm_loader_delegates_to_engineering_service(self):
+        record = {"name": "PBM-TEST"}
+        start = datetime(2026, 12, 2, 6)
+        end = datetime(2026, 12, 3, 6)
+        assets = [{"name": "IS535", "asset_name": "IS535"}]
 
-        row = Mock()
-        row.name = "PBM-TEST"
-
-        with patch.object(report.frappe, "has_permission") as permission, \
-             patch.object(
-                 report.summary, "_permitted_rows", return_value=[row]
-             ) as permitted, \
-             patch.object(
-                 report.summary, "_read_document", return_value=record
-             ):
+        with patch(
+            "engineering.controllers.pbm.get_pbm_records",
+            return_value=[record],
+        ) as shared:
             result = report.summary.load_pbm_records(
-                "Koppie",
-                datetime(2026, 12, 2, 6),
-                datetime(2026, 12, 3, 6),
-                [{"name": "IS535", "asset_name": "IS535"}],
+                "Koppie", start, end, assets
             )
 
-        permission.assert_called_once_with(
-            "Plant Breakdown or Maintenance", "read", throw=True
-        )
-
-        filters = permitted.call_args.args[1]
-        self.assertEqual(filters["exclude_from_au"], 0)
-        self.assertEqual(filters["docstatus"], ["<", 2])
-        self.assertEqual(
-            filters["downtime_type"],
-            ["in", ["Breakdown", "Planned Maintenance"]],
-        )
         self.assertEqual(result, [record])
+        shared.assert_called_once_with("Koppie", start, end, assets)
+
 
     def test_availability_loader_delegates_to_shared_pbm_loader(self):
         assets = [{"name": "IS535", "asset_name": "IS535"}]

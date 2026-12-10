@@ -346,6 +346,47 @@ class TestHourlyProductivityExcel(TestCase):
                 report.export_excel("Koppie", "2026-10-12", "2026-10-12")
 
 
+    def test_utilisation_export_uses_production_availability_denominator(self):
+        data = deepcopy(self.data)
+        row = data["rows"][0]
+        row["production_fleet_total"] = 8
+        row["fleet_total"] = 10
+
+        for index, utilised, production_available in (
+            (1, 9, 8),
+            (2, 6, 6),
+            (3, 5, 6),
+        ):
+            row["cells"][index].update({
+                "completed": True,
+                "has_record": True,
+                "available": 10,
+                "utilised": 7,
+                "production_available": production_available,
+                "production_utilised": utilised,
+                "all_available": 10,
+                "all_utilised": utilised,
+            })
+
+        response = {}
+
+        with patch.object(report, "get_machine_analysis", return_value=data), \
+                patch.object(report.frappe, "response", response):
+            report.export_machine_excel(
+                "Koppie", "2026-10-12", "2026-10-12",
+                machine_scope="production", view_mode="utilisation"
+            )
+
+        sheet = load_workbook(BytesIO(response["filecontent"]))["October 2026"]
+
+        self.assertEqual(sheet["E7"].value, "9 / 8")
+        self.assertEqual(sheet["F7"].value, "6 / 6")
+        self.assertEqual(sheet["G7"].value, "5 / 6")
+
+        self.assertEqual(sheet["E7"].fill.fgColor.rgb, "FF22C55E")
+        self.assertEqual(sheet["F7"].fill.fgColor.rgb, "FF22C55E")
+        self.assertEqual(sheet["G7"].fill.fgColor.rgb, "FFEF4444")
+
 class TestExcavatorAvailabilityExcel(TestCase):
 
     def test_workbook_exports_summary_hourly_segments_and_downtime(self):
@@ -450,3 +491,4 @@ class TestExcavatorAvailabilityExcel(TestCase):
 
         with ZipFile(BytesIO(content)) as archive:
             self.assertIsNone(archive.testzip())
+
