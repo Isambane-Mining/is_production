@@ -494,10 +494,12 @@ def deskew(page: np.ndarray) -> np.ndarray:
 	gray = cv2.cvtColor(page, cv2.COLOR_BGR2GRAY)
 	edges = cv2.Canny(gray, 50, 150)
 	lines = cv2.HoughLinesP(edges, 1, np.pi / 720, threshold=300, minLineLength=max(gray.shape) // 4, maxLineGap=10)
-	if lines is None:
+	# No lines: OpenCV 5.0 returns None, 5.1 an empty array (which gave a NaN tilt that blanked the page).
+	lines = np.asarray(lines if lines is not None else [], dtype=np.int32).reshape(-1, 4)  # 4 and 5 shapes differ
+	if not len(lines):
 		return page
 	angles = []
-	for x1, y1, x2, y2 in np.asarray(lines).reshape(-1, 4):  # OpenCV 4 and 5 shapes differ
+	for x1, y1, x2, y2 in lines:
 		a = np.degrees(np.arctan2(y2 - y1, x2 - x1))
 		a = (a + 45) % 90 - 45  # deviation from the nearest axis
 		angles.append(a)

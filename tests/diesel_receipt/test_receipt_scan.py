@@ -410,6 +410,16 @@ class SheetReaderTests(unittest.TestCase):
 		tilted = self.cv2.warpAffine(page, m, (w, h), borderValue=(255, 255, 255))
 		self.check_crops(self.sr.read_sheet(self.make.as_png(tilted), "sheet.png"))
 
+	def test_no_lines_for_deskew(self):
+		"""OpenCV 5.1's HoughLinesP returns an empty array, not None, when it finds no lines."""
+		from unittest import mock
+
+		page = self.make.draw_sheet(rotate=None)
+		for empty in (None, self.np.empty((0, 1, 4), self.np.int32), self.np.empty((0, 4), self.np.int32)):
+			with self.subTest(empty=None if empty is None else empty.shape):
+				with mock.patch.object(self.sr.cv2, "HoughLinesP", return_value=empty):
+					self.assertIs(self.sr.deskew(page), page)
+
 	def test_black_serial(self):
 		"""A black-and-white phone scan (CamScanner) prints the serial black, not pink."""
 		out = self.sr.read_sheet(self.make.as_png(self.make.draw_sheet(serial_colour=(40, 40, 40))), "sheet.png")
