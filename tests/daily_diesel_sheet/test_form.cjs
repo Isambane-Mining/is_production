@@ -26,14 +26,43 @@ const SCAN = {
     row_images: [CROP, CROP, CROP],
 };
 
-function fixture(doc = {}, scan = SCAN) {
+// Just enough DOM for the table's heading row as Frappe v16 draws it: .col cells with
+// data-fieldname and their widths inline.
+class El {
+    constructor(cls, attrs = {}, inner = '', children = []) {
+        this.cls = cls; this.attrs = attrs; this.innerHTML = inner; this.children = children;
+        this.classList = {contains: c => this.cls.split(/\s+/).includes(c)};
+    }
+    getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
+    cloneNode() { return new El(this.cls, {...this.attrs}, this.innerHTML, this.children.map(c => c.cloneNode())); }
+    querySelectorAll(sel) { return sel === '.col' ? this.children.filter(c => c.classList.contains('col')) : []; }
+    get outerHTML() {
+        const attrs = Object.entries(this.attrs).map(([k, v]) => ` ${k}="${v}"`).join('');
+        const inner = this.children.length ? this.children.map(c => c.outerHTML).join('') : this.innerHTML;
+        return `<div class="${this.cls}"${attrs}>${inner}</div>`;
+    }
+}
+
+function heading_row() {
+    const col = (name, width) => new El('col grid-static-col', {'data-fieldname': name, style: `flex: 1 0 ${width}px; width: ${width}px;`}, name);
+    return new El('data-row row m-0', {}, '', [
+        new El('row-check sortable-handle col', {}, '<input type="checkbox" class="grid-row-check">'),
+        new El('row-index sortable-handle grid-static-col col', {}, '<span>No.</span>'),
+        col('asset_name', 212), col('hours_km', 212), col('open_reading', 171), col('close_reading', 171),
+        new El('col grid-static-col pointer', {}, '<a>settings</a>'),
+    ]);
+}
+
+function fixture(doc = {}, scan = SCAN, {drawn = true} = {}) {
     const handlers = {}, calls = [], dialogs = [], set = [], alerts = [], descriptions = {}, intro = {text: null};
     const row_descriptions = {}, buttons = [], options = {}, refreshed = [], model_set = [];
     const locals = {'Daily Diesel Entries': {}};
     let next = 1;
     const trigger = (doctype, name, ...args) => (handlers[doctype] || []).forEach(h => h[name] && h[name](...args));
 
+    const heading = heading_row();
     const grid = {
+        wrapper: drawn ? [{querySelector: sel => (sel === '.grid-heading-row .data-row' ? heading : null)}] : [],
         grid_rows: [],
         grid_rows_by_docname: {},
         get_field: () => ({}),
@@ -49,7 +78,7 @@ function fixture(doc = {}, scan = SCAN) {
         },
         set_intro: (text) => { intro.text = text; },
         add_custom_button: (label) => buttons.push(label),
-        refresh_field: (field) => refreshed.push(field),
+        refresh_field: (field) => refreshed.push(field === 'daily_diesel_entries' ? `${field}:${frm.doc[field].length}` : field),
         set_value: async (field, value) => {
             set.push(field);
             frm.doc[field] = value;
@@ -126,6 +155,7 @@ function fixture(doc = {}, scan = SCAN) {
     const f = {handlers, frm, calls, dialogs, set, alerts, descriptions, intro, buttons, open_row, run, row_descriptions, options, type_row, refreshed, model_set};
     // The form loads (refresh) before the clerk does anything.
     run('refresh');
+    f.load_refreshed = refreshed.slice();
     buttons.length = 0;
     refreshed.length = 0;
     return f;
@@ -142,12 +172,16 @@ const html_of = (dialog) => dialog.opts.fields.find(x => x.fieldname === 'review
 const field = (dialog, name) => dialog.opts.fields.find(x => x.fieldname === name);
 
 const rows_of = (f) => f.frm.doc.daily_diesel_entries;
-const strip_under_table = (f) => ((f.options.scan_rows || '').match(/<b>(Row \d+ on the scan)<\/b>/) || [])[1] || null;
+// The scan rows shown under the table, by their number in the No. column.
+const scan_rows_shown = (f) => [...(f.options.scan_rows || '').matchAll(/<span>(\d+)<\/span>/g)].map(m => Number(m[1]));
 const entered = (n) => ({asset_name: `IS010${n}`, close_reading: 1234567.8 + 100 * n, time_issued: `06:0${n}:00`});
 
-test('a new sheet starts with one empty row', () => {
+test('a new sheet starts with one empty row, drawn', () => {
     const f = fixture();
     assert.equal(rows_of(f).length, 1);
+    // Redrawn with the row in it. The existing refresh handler redraws it before the row is
+    // added, so without this the table showed "No rows".
+    assert.equal(f.load_refreshed.filter(x => x.startsWith('daily_diesel_entries')).at(-1), 'daily_diesel_entries:1');
     assert.equal(rows_of(f)[0].open_reading, null);  // blank, not 0.0: Frappe shows undefined as 0.0
     assert.equal(rows_of(f)[0].close_reading, null);
 });
@@ -186,7 +220,7 @@ test('the dialog lists the suggestions, the first opening and the rows', async (
 test('nothing moves on Fill in Form: the table keeps its one row, row 1 gets the opening', async () => {
     const f = fixture();
     await attach(f);
-    assert.equal(strip_under_table(f), 'Row 1 on the scan');  // already under the empty row
+    assert.deepEqual(scan_rows_shown(f), [1, 2, 3]);  // all of them, as soon as the scan is read
     const before = rows_of(f)[0];
     await f.dialogs[0].opts.primary_action({});
     assert.ok(f.set.indexOf('location') < f.set.indexOf('asset_name'));
@@ -196,30 +230,55 @@ test('nothing moves on Fill in Form: the table keeps its one row, row 1 gets the
     assert.equal(rows_of(f).length, 1);
     assert.equal(rows_of(f)[0], before);
     assert.equal(rows_of(f)[0].open_reading, 1234567.8);
-    assert.equal(strip_under_table(f), 'Row 1 on the scan');
+    assert.deepEqual(scan_rows_shown(f), [1, 2, 3]);
     // Drawn once, the opening put straight in (not through the handlers that redraw the table).
-    assert.deepEqual(f.refreshed.filter(x => x === 'daily_diesel_entries'), ['daily_diesel_entries']);
+    assert.deepEqual(f.refreshed.filter(x => x.startsWith('daily_diesel_entries')), ['daily_diesel_entries:1']);
     assert.deepEqual(f.model_set, []);
 });
 
-test('one empty row below the typed rows, always; the strip under it is that row of the scan', async () => {
+test('one empty row below the typed rows; each row typed in takes its scan row off the top', async () => {
     const f = fixture();
     await attach(f);
     await f.dialogs[0].opts.primary_action({});
 
     f.type_row(rows_of(f)[0], {asset_name: 'IS0101'});
     assert.equal(rows_of(f).length, 1);  // row 1 still being typed: no new row yet
-    assert.equal(strip_under_table(f), 'Row 1 on the scan');
+    assert.deepEqual(scan_rows_shown(f), [1, 2, 3]);
     f.type_row(rows_of(f)[0], {close_reading: 1235067.9, time_issued: '06:16:00'});
     assert.equal(rows_of(f).length, 2);  // row 1 entered: an empty row 2 below it
     assert.equal(rows_of(f)[1].open_reading, 1235067.9);  // opening chained from row 1
     assert.equal(rows_of(f)[1].close_reading, null);
-    assert.equal(strip_under_table(f), 'Row 2 on the scan');
+    assert.deepEqual(scan_rows_shown(f), [2, 3]);  // scan row 1 gone; 2 is right under empty row 2
 
     f.type_row(rows_of(f)[1], entered(2));
+    assert.deepEqual(scan_rows_shown(f), [3]);
     f.type_row(rows_of(f)[2], entered(3));
     assert.equal(rows_of(f).length, 4);  // still one empty row, past the scan's 3
+    assert.deepEqual(scan_rows_shown(f), []);
     assert.match(f.options.scan_rows, /All 3 rows on the scan are entered\./);
+});
+
+test('each scan cell sits under its table column, at the table\'s own width', async () => {
+    const f = fixture();
+    await attach(f);
+    const html = f.options.scan_rows;
+    const first = html.match(/<div class="grid-row">(.*?)<\/div><\/div><div class="grid-row">/)[1]
+        .replace(/^<div class="data-row[^"]*">/, '');  // the row wrapper: its cells are next
+    const cols = [...first.matchAll(/<div class="([^"]*)"([^>]*)>(.*?)<\/div>/g)].map(m => ({cls: m[1], attrs: m[2], inner: m[3]}));
+    const by_field = Object.fromEntries(cols.filter(c => /data-fieldname/.test(c.attrs)).map(c => [c.attrs.match(/data-fieldname="([^"]+)"/)[1], c]));
+    assert.deepEqual(Object.keys(by_field), ['asset_name', 'hours_km', 'open_reading', 'close_reading']);
+    for (const c of Object.values(by_field)) assert.match(c.inner, /^<img class="dds-scan-cell" src="data:image\/jpeg;base64,/);
+    assert.match(by_field.open_reading.attrs, /width: 171px/);  // copied from the heading row, not set by the script
+    assert.equal(cols.find(c => c.cls.includes('row-check')).inner, '');  // no checkbox
+    assert.equal(cols.find(c => c.cls.includes('row-index')).inner, '<span>1</span>');
+    assert.equal(cols.find(c => c.cls.includes('pointer')).inner, '');  // no settings icon
+    assert.match(html, /^<div><div class="form-grid-container dds-scan-grid">/);
+});
+
+test('before the table is drawn, whole row strips are shown instead', async () => {
+    const f = fixture({}, SCAN, {drawn: false});
+    await attach(f);
+    assert.equal((f.options.scan_rows.match(/class="diesel-scan-row"/g) || []).length, 3);
 });
 
 test('the empty row is dropped on save, and not put back when the saved sheet loads', async () => {
@@ -364,7 +423,7 @@ test('only genuine JPEG crops are put on the page', async () => {
     assert.equal(f.descriptions.daily_sheet_date, '');
     assert.match(f.descriptions.shift, /<img/);
     assert.equal((field(f.dialogs[0], 'rows_preview').options.match(/<img/g) || []).length, 2);
-    assert.equal(f.options.scan_rows, '<div></div>');  // row 1's strip wasn't a JPEG
+    assert.doesNotMatch(f.options.scan_rows, /png/);  // only genuine JPEG crops
 });
 
 test('a scan with no rows and no suggestions still opens a normal dialog', async () => {

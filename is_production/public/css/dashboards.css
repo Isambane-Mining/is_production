@@ -7211,3 +7211,30 @@ body.diesel-tracker-page #toast.err { background: var(--bad); color: #fff; }
   border: 1px solid var(--isd-dashboard-border);
   border-radius: 4px;
 }
+
+/* =========================================================
+   Daily Diesel Sheet: the scan rows still to type, under the
+   Daily Diesel Entries table, each cell under its table column.
+   Used by daily_diesel_sheet.js; the rows copy the table's own
+   heading row, so the columns keep the table's widths.
+   ========================================================= */
+
+/* Taller than the table's 43px cells, so the handwriting is readable; not clickable */
+.dds-scan-grid .grid-row .data-row {
+  cursor: default;
+}
+
+.dds-scan-grid .grid-row .col {
+  height: 52px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  overflow: hidden;
+}
+
+.dds-scan-cell {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: left center;
+}

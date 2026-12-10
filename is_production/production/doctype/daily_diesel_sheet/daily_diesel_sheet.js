@@ -182,7 +182,7 @@ frappe.ui.form.on('Daily Diesel Sheet', {
         if (!dds_scan_of(frm)) dds_show_header_crops(frm, {crops: {}, rows: []});
         // A new sheet starts with its one empty row. A saved one gets it back when a row is
         // typed in: adding it on load would mark the saved sheet as changed.
-        if (frm.is_new()) dds_keep_one_empty_row(frm);
+        if (frm.is_new() && dds_keep_one_empty_row(frm)) frm.refresh_field('daily_diesel_entries');
         dds_show_scan_rows(frm);
     },
     daily_diesel_sheet_attachment: function(frm) {
@@ -268,23 +268,57 @@ function dds_drop_empty_rows(frm) {
 }
 
 function dds_show_scan_rows(frm) {
-    // Under the table, so right under the row being typed (the last one): its row of the scan.
+    // Under Daily Diesel Entries: the scan rows still to type, from the one for the table's
+    // last (empty) row down, each cell under its table column. Typing a row in adds the next
+    // empty row and takes its scan row off the top.
     const scan = dds_scan_of(frm);
     const esc = frappe.utils.escape_html;
+    const n_scan = scan ? (scan.rows || []).length : 0;
     let inner = '';
-    const rows = frm.doc.daily_diesel_entries || [];
-    const n_scan = scan ? (scan.row_images || []).length : 0;
-    if (n_scan && rows.length) {
-        const n = rows.length;  // the last row: empty or being typed
-        const src = scan.row_images[n - 1];
-        if (n <= n_scan && dds_is_scan_image(src)) {
-            inner = `<div class="diesel-scan-row-option"><b>${esc(__('Row {0} on the scan', [n]))}</b><img class="diesel-scan-row" src="${src}" alt="${esc(__('Row {0}', [n]))}"></div>`;
-        } else if (n > n_scan) {
+    if (n_scan) {
+        const from = Math.max((frm.doc.daily_diesel_entries || []).length - 1, 0);
+        if (from < n_scan) {
+            const header = dds_grid_header(frm);
+            const rows = [];
+            for (let i = from; i < n_scan; i++) rows.push(dds_scan_row_html(header, scan, i));
+            inner = `<div class="form-grid-container dds-scan-grid"><div class="form-grid"><div class="grid-body"><div class="rows">${rows.join('')}</div></div></div></div>`;
+        } else {
             inner = `<p class="text-muted small">${esc(__('All {0} rows on the scan are entered.', [n_scan]))}</p>`;
         }
     }
     // Never empty: Frappe only redraws an HTML field that has content.
     frm.set_df_property('scan_rows', 'options', `<div>${inner}</div>`);
+}
+
+function dds_grid_header(frm) {
+    // The table's heading row as drawn: its columns carry their widths and field names.
+    const grid = frm.fields_dict.daily_diesel_entries.grid;
+    const wrapper = grid && grid.wrapper && grid.wrapper[0];
+    return wrapper ? wrapper.querySelector('.grid-heading-row .data-row') : null;
+}
+
+function dds_scan_row_html(header, scan, i) {
+    // Scan row i laid out like a table row: a copy of the heading row (so every column has
+    // the table's own width), its number in No. and each cell's crop in its field's column.
+    const cells = scan.rows[i] || {};
+    if (!header) {
+        // The table isn't drawn yet: the whole row strip instead.
+        const src = scan.row_images[i];
+        return dds_is_scan_image(src)
+            ? `<div class="diesel-scan-row-option"><b>${i + 1}</b><img class="diesel-scan-row" src="${src}" alt=""></div>` : '';
+    }
+    const row = header.cloneNode(true);
+    for (const col of row.querySelectorAll('.col')) {
+        const key = DDS_ROW_CROPS[col.getAttribute('data-fieldname')];
+        if (col.classList.contains('row-index')) {
+            col.innerHTML = `<span>${i + 1}</span>`;
+        } else if (key && dds_is_scan_image(cells[key])) {
+            col.innerHTML = `<img class="dds-scan-cell" src="${cells[key]}" alt="">`;
+        } else {
+            col.innerHTML = '';
+        }
+    }
+    return `<div class="grid-row">${row.outerHTML}</div>`;
 }
 
 function dds_show_attach_hint(frm) {
