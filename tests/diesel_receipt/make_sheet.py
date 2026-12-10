@@ -27,13 +27,17 @@ COLUMN_COLOURS = [(0, 0, 0)] + [
 ]
 
 
-def draw_sheet(values=VALUES, rotate=cv2.ROTATE_90_COUNTERCLOCKWISE, second_row=None, coloured=False) -> np.ndarray:
+def draw_sheet(
+	values=VALUES, rotate=cv2.ROTATE_90_COUNTERCLOCKWISE, second_row=None, coloured=False, serial_colour=None, line=4
+) -> np.ndarray:
+	"""serial_colour: BGR of the printed serial (pink by default; black as on a
+	black-and-white scan). line: grid line thickness in px."""
 	w, h = 3300, 2550
 	page = np.full((h, w, 3), 255, np.uint8)
 	black, pink = (0, 0, 0), (110, 110, 235)  # BGR
 	plain, script = cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_SCRIPT_SIMPLEX
 
-	cv2.putText(page, values["receipt"], (2650, 220), plain, 2.2, pink, 6)
+	cv2.putText(page, values["receipt"], (2650, 220), plain, 2.2, serial_colour or pink, 6)
 	cv2.putText(page, "DAILY DIESEL SHEET", (1100, 300), plain, 2.0, black, 5)
 
 	# SHIFT / DATE box
@@ -47,9 +51,9 @@ def draw_sheet(values=VALUES, rotate=cv2.ROTATE_90_COUNTERCLOCKWISE, second_row=
 	xs = np.linspace(left, right, len(HEADINGS) + 1).astype(int)
 	ys = [520, 600] + [600 + 75 * (i + 1) for i in range(15)]
 	for y in ys:
-		cv2.line(page, (left, y), (right, y), black, 4)
+		cv2.line(page, (left, y), (right, y), black, line)
 	for x in xs:
-		cv2.line(page, (x, ys[0]), (x, ys[-1]), black, 4)
+		cv2.line(page, (x, ys[0]), (x, ys[-1]), black, line)
 	for i, heading in enumerate(HEADINGS):
 		cv2.putText(page, heading, (int(xs[i]) + 20, 575), plain, 1.15, black, 3)
 	for r, row in enumerate([values["row"], second_row]):
@@ -98,6 +102,44 @@ def draw_ticket(lines=TICKET, rotate=None) -> np.ndarray:
 	page = np.full((3508, 2480, 3), 255, np.uint8)
 	for i, line in enumerate(lines):
 		cv2.putText(page, line, (900, 1200 + i * 55), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (0, 0, 0), 2)
+	return cv2.rotate(page, rotate) if rotate is not None else page
+
+
+CONTROL_VALUES = {
+	"date": "03/12/2026",
+	"site": "Test Site",
+	"time": "11H17",
+	"fleet_no": "AB 124",
+	"closing": "2222049.9",
+	"hours_km": "14047",
+	"opening": "2214635.7",
+	"total_litres": "7413.9",
+}
+
+
+def draw_control_sheet(boxes: dict, values=CONTROL_VALUES, rotate=None) -> np.ndarray:
+	"""A Diesel Delivery Control Sheet: the printed title, a red No. above it on the
+	right, and each box (positions as in `boxes`, in title widths from the title's
+	top-left) handwritten in its own colour (COLUMN_COLOURS[1:], in box order)."""
+	page = np.full((3508, 2480, 3), 255, np.uint8)
+	black, pink = (0, 0, 0), (110, 110, 235)
+	plain, script = cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_SCRIPT_SIMPLEX
+	title = "Diesel Delivery Control Sheet"
+	(width, height), _ = cv2.getTextSize(title, plain, 1.8, 5)
+	x, baseline = 1000, 420
+	top = baseline - height
+	cv2.putText(page, title, (x, baseline), plain, 1.8, black, 5)
+	cv2.putText(page, "No.", (x + int(0.55 * width), top - 90), plain, 1.4, black, 4)
+	cv2.putText(page, "14088", (x + int(0.7 * width), top - 90), plain, 2.0, pink, 5)
+	cv2.putText(page, "Delivered from Truck", (x - int(0.75 * width), top + int(1.7 * width)), plain, 1.2, black, 3)
+	for i, (key, (x0, y0, x1, y1)) in enumerate(boxes.items()):
+		left, right = x + int(x0 * width), x + int(x1 * width)
+		box_top, box_bottom = top + int(y0 * width), top + int(y1 * width)
+		cv2.rectangle(page, (left, box_top), (right, box_bottom), black, 2)
+		scale = 0.6 * (box_bottom - box_top) / 30
+		(tw, _), _ = cv2.getTextSize(values[key], script, scale, 3)
+		scale *= min(1.0, 0.9 * (right - left) / tw)
+		cv2.putText(page, values[key], (left + 8, box_bottom - (box_bottom - box_top) // 4), script, scale, COLUMN_COLOURS[i + 1], 3)
 	return cv2.rotate(page, rotate) if rotate is not None else page
 
 
