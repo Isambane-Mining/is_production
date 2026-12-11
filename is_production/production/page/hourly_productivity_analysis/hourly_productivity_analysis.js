@@ -613,7 +613,7 @@
     if (!cell) return null;
 
     const production = Number(productionFleet);
-    const rawAvailable = cell.production_available;
+    const rawAvailable = cell.all_available;
     const rawUtilised = cell.all_utilised ?? cell.utilised;
 
     if (!Number.isFinite(production) || production <= 0 ||
@@ -674,27 +674,17 @@
         </div>`;
     }
 
-    const productionValues = scope === "spare"
-      ? null
-      : productionUtilisationValues(cell, row.production_fleet_total);
+    const utilised = verified && valid(cell.utilised)
+      ? fmt(cell.utilised, 0) : "—";
+    const available = verified && cell.availability_verified && valid(cell.available)
+      ? fmt(cell.available, 2) : "—";
 
-    const utilisedValue = scope === "spare"
-      ? cell.utilised : productionValues?.utilised;
-    const availableValue = scope === "spare"
-      ? cell.available : productionValues?.available;
-
-    const utilised = verified && valid(utilisedValue)
-      ? fmt(utilisedValue, 0) : "—";
-    const available = verified && valid(availableValue)
-      ? fmt(availableValue, 2) : "—";
-
-    const metricLabel = scope === "spare"
-      ? "Utilised / Available spare ADTs"
-      : "All utilised ADTs / Available production ADTs";
+    const scopeLabel = {all: "fleet", production: "production", spare: "spare"}[scope];
+    const metricLabel = `Utilised / Available ${scopeLabel} ADTs`;
 
     return `<h3>${escape(hourHeading(row, cell))}</h3>
       <div class="hm-popup-utilisation">
-        <strong>${escape(utilised)} / ${escape(available)}</strong>
+        <strong>${!verified ? "—" : `${escape(utilised)} / ${escape(available)}`}</strong>
         <span>${metricLabel}</span>
       </div>`;
   }
@@ -1037,21 +1027,14 @@
           ? Boolean(cell.availability_verified)
           : Boolean(cell.completed && cell.has_record);
         const total = Number(row.fleet_total);
-        const highlighted = verified &&
+        const showAvailability = cell.availability_verified && (isAvailability || verified);
+        const highlighted = showAvailability &&
           matchesUnavailableRange(total, cell.available, unavailableNumber);
-        const productionValues = !isAvailability && data.machine_scope !== 'spare'
-          ? productionUtilisationValues(cell, row.production_fleet_total)
-          : null;
 
-        const displayAvailable = !isAvailability && data.machine_scope !== 'spare'
-          ? productionValues?.available : cell.available;
-        const displayUtilised = !isAvailability && data.machine_scope !== 'spare'
-          ? productionValues?.utilised : cell.utilised;
-
-        const available = verified
-          ? metric(displayAvailable, 'hm-avail', 2) : '—';
+        const available = showAvailability
+          ? metric(cell.available, 'hm-avail', 2) : '—';
         const utilised = verified
-          ? metric(displayUtilised, 'hm-used', 0) : '—';
+          ? metric(cell.utilised, 'hm-used', 0) : '—';
 
         const totalFleet = metric(row.fleet_total, 'hm-total', 0);
 
@@ -1072,13 +1055,11 @@
           : (available === '—' && utilised === '—' ? '—' : `${utilised} / ${available}`);
 
         const productionVerified = verified && data.machine_scope !== 'spare';
-        // Use the exact Utilised / Available values displayed in the cell
-        // for performance and anomaly classification.
         const colour = machineColour(
           row.production_fleet_total,
-          cell.production_available ?? cell.available,
+          cell.all_available,
           cell.all_utilised ?? cell.utilised,
-          cell.all_available ?? cell.available,
+          cell.all_available,
           productionVerified
         );
 
@@ -1184,7 +1165,7 @@
           <h3><span class="hm-legend-heading-icon">◎</span>Production target</h3>
           <div class="hm-legend-formula">Expected = min(P, A)</div>
           <p><strong>P</strong> = MPP production ADT count</p>
-          <p><strong>A</strong> = available production ADTs</p>
+          <p><strong>A</strong> = available production and spare ADTs</p>
           <p>Actual utilisation includes production and spare ADTs.</p>
         </section>
         <section class="hm-legend-section hm-legend-classification">
