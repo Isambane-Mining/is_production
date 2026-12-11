@@ -207,14 +207,15 @@ def mpp_production_adt_roster(plan):
 
 
 def production_adt_availability_segments(
-    production_adts, assets, breakdowns, start, end, now, *, all_adts=None
+    production_adts, assets, breakdowns, start, end, now, *,
+    all_adts=None, include_excluded=False
 ):
     """Delegate to Engineering's shared time-weighted PBM calculation."""
     from engineering.controllers.pbm import get_adt_availability_segments
 
     return get_adt_availability_segments(
         production_adts, assets, breakdowns, start, end, now,
-        all_adts=all_adts,
+        all_adts=all_adts, include_excluded=include_excluded,
     )
 
 
@@ -947,6 +948,7 @@ def build_machine_availability_analysis(
                 hour_end,
                 now,
                 all_adts=timeline_scope,
+                include_excluded=True,
             )
 
             weighted_available = 0.0
@@ -1051,8 +1053,10 @@ def get_machine_availability(site, from_date, to_date, machine_scope="all"):
             "Plant Breakdown or Maintenance", "read", throw=True
         )
 
-        pbm_records = load_excavator_pbm(
-            site, start, end, assets
+        from engineering.controllers.pbm import get_pbm_records
+
+        pbm_records = get_pbm_records(
+            site, start, end, assets, include_excluded=True
         )
     except frappe.PermissionError:
         return {
@@ -1075,8 +1079,39 @@ def get_machine_availability(site, from_date, to_date, machine_scope="all"):
 
 @frappe.whitelist()
 def get_machine_analysis(site, from_date, to_date, machine_scope="all"):
-    """Add production-only ADT metrics without changing displayed scope counts."""
-    return _get_analysis(site, from_date, to_date, machine_scope, include_machine_targets=True)
+    """Use the ADT Avail timeline alongside Hourly Production utilisation."""
+    result = _get_analysis(
+        site, from_date, to_date, machine_scope, include_machine_targets=True
+    )
+    if not result.get("rows"):
+        return result
+
+    availability = get_machine_availability(site, from_date, to_date, machine_scope)
+    if not availability.get("rows"):
+        return availability
+
+    all_availability = availability
+    if machine_scope == "production":
+        all_availability = get_machine_availability(site, from_date, to_date, "all")
+        if not all_availability.get("rows"):
+            return all_availability
+
+    scoped = {row["date"]: row for row in availability["rows"]}
+    all_fleet = {row["date"]: row for row in all_availability["rows"]}
+    for row in result["rows"]:
+        timeline = scoped[row["date"]]
+        fleet_timeline = all_fleet[row["date"]]
+        row["fleet_total"] = timeline["fleet_total"]
+        for cell, available, fleet_available in zip(
+            row["cells"], timeline["cells"], fleet_timeline["cells"], strict=True
+        ):
+            cell.update(
+                available=available["available"],
+                availability_verified=available["availability_verified"],
+                all_available=(fleet_available["available"] if machine_scope != "spare" else None),
+                production_availability_segments=available["production_availability_segments"],
+            )
+    return result
 
 
 def _get_analysis(site, from_date, to_date, machine_scope="all", *, include_machine_targets=False):
@@ -1627,7 +1662,7 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
             return "unknown"
 
         production = valid_nonnegative(row.get("production_fleet_total"))
-        available = valid_nonnegative(cell.get("production_available"))
+        available = valid_nonnegative(cell.get("all_available"))
         raw_utilised = (
             cell.get("all_utilised")
             if cell.get("all_utilised") is not None
@@ -1651,7 +1686,7 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
         if available is None or utilised is None:
             return False
 
-        return utilised >= available + 1
+        return utilised > available
 
     months = OrderedDict()
     for row in data["rows"]:
@@ -1815,43 +1850,20 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
                 verified = bool(cell.get("completed") and cell.get("has_record"))
 
                 total_available_value = (
-                    valid_nonnegative(cell.get("available")) if verified else None
+                    valid_nonnegative(cell.get("available"))
+                    if verified and cell.get("availability_verified") else None
                 )
-
-                if machine_scope == "spare":
-                    available_value = total_available_value
-                    utilised_value = (
-                        valid_nonnegative(cell.get("utilised")) if verified else None
-                    )
-                else:
-                    production_count = valid_nonnegative(row.get("production_fleet_total"))
-                    production_available = (
-                        valid_nonnegative(cell.get("production_available"))
-                        if verified else None
-                    )
-                    available_value = (
-                        min(production_count, production_available)
-                        if production_count is not None
-                        and production_available is not None
-                        and production_available > 0
-                        else None
-                    )
-                    raw_utilised = (
-                        cell.get("all_utilised")
-                        if cell.get("all_utilised") is not None
-                        else cell.get("utilised")
-                    )
-                    utilised_value = (
-                        valid_nonnegative(raw_utilised) if verified else None
-                    )
+                available_value = total_available_value
+                utilised_value = (
+                    valid_nonnegative(cell.get("utilised")) if verified else None
+                )
 
                 value = (
                     f"{display_number(utilised_value, 0)} / "
                     f"{display_number(available_value, 2)}"
-                )
+                ) if verified else "—"
 
-                # Classification uses production-only ADT metrics,
-                # exactly as machineColour() does in the dashboard.
+                # Use the same fleet availability and production target as the dashboard.
                 colour = utilisation_colour(row, cell, verified)
                 anomaly = utilisation_anomaly(cell, verified)
 
@@ -1860,7 +1872,6 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
 
                 if (
                     selected_range is not None
-                    and verified
                     and total_available_value is not None
                     and total_value is not None
                     and total_value > 0
