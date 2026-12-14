@@ -25,7 +25,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Monthly Production Planning",
+   "label": "Monthly Production Planning (Capture)",
    "link_count": 0,
    "link_to": "Monthly Production Planning",
    "link_type": "DocType",
@@ -45,7 +45,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Dashboard Inputs",
+   "label": "Dashboard Inputs (Capture)",
    "link_count": 0,
    "link_to": "Define Monthly Production",
    "link_type": "DocType",
@@ -55,7 +55,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Production Efficiency Inputs",
+   "label": "Production Efficiency Inputs (Capture)",
    "link_count": 0,
    "link_to": "Hourly Site Control",
    "link_type": "DocType",
@@ -65,7 +65,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Drill Planning",
+   "label": "Drill Planning (Capture)",
    "link_count": 0,
    "link_to": "Drilling Meter Planning",
    "link_type": "DocType",
@@ -103,7 +103,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Hourly Production",
+   "label": "Hourly Production (Capture)",
    "link_count": 0,
    "link_to": "Hourly Production",
    "link_type": "DocType",
@@ -113,7 +113,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Machine Availability Hourly",
+   "label": "Machine Availability Hourly (Capture)",
    "link_count": 0,
    "link_to": "Machine Availability Hourly",
    "link_type": "DocType",
@@ -123,7 +123,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Capture Non Production Work Hour",
+   "label": "Non-Production Worked Hours (Capture)",
    "link_count": 0,
    "link_to": "Non-Production Worked Hours",
    "link_type": "DocType",
@@ -133,7 +133,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Pre-Use Hours",
+   "label": "Pre-Use Hours (Capture)",
    "link_count": 0,
    "link_to": "Pre-Use Hours",
    "link_type": "DocType",
@@ -143,7 +143,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Daily Diesel Sheet",
+   "label": "Daily Diesel Sheet (Capture)",
    "link_count": 0,
    "link_to": "Daily Diesel Sheet",
    "link_type": "DocType",
@@ -153,7 +153,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Hourly Drilling Report",
+   "label": "Hourly Drilling Report (Capture)",
    "link_count": 0,
    "link_to": "Hourly Drilling Report",
    "link_type": "DocType",
@@ -163,7 +163,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Survey",
+   "label": "Survey (Capture)",
    "link_count": 0,
    "link_to": "Survey",
    "link_type": "DocType",
@@ -173,7 +173,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Diesel Receipt",
+   "label": "Diesel Receipt (Capture)",
    "link_count": 0,
    "link_to": "Diesel Receipt",
    "link_type": "DocType",
@@ -203,7 +203,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Support Equipment",
+   "label": "Support Equipment (Capture)",
    "link_count": 0,
    "link_to": "Support Equipment",
    "link_type": "DocType",
@@ -301,7 +301,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Breakdowns",
+   "label": "Breakdowns (Capture)",
    "link_count": 0,
    "link_to": "Plant Breakdown or Maintenance",
    "link_type": "DocType",
@@ -321,7 +321,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Other Lost Hours",
+   "label": "Other Lost Hours (Capture)",
    "link_count": 0,
    "link_to": "Daily Lost Hours Recon",
    "link_type": "DocType",
@@ -470,7 +470,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Diesel Reconciliation",
+   "label": "Diesel Reconciliation (Capture)",
    "link_count": 0,
    "link_to": "Diesel Reconciliation",
    "link_type": "DocType",
@@ -598,7 +598,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-14 15:48:08.000000",
+ "modified": "2026-12-14 15:48:18.000000",
  "modified_by": "Administrator",
  "module": "Production",
  "name": "Production",
