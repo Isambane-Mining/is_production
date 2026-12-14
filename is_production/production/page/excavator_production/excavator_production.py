@@ -1,3 +1,4 @@
+import re
 from collections import defaultdict
 from decimal import Decimal
 
@@ -29,16 +30,19 @@ def get_data(site: str, prod_date: str, shift: str):
         return row.hour_sort_key or (int(number) if number.isdigit() else 0)
 
     parents.sort(key=order)
-    loads = frappe.db.sql("""
+    return summarise(parents, _loads(parents))
+
+
+def _loads(parents):
+    return frappe.db.sql("""
         SELECT t.parent, t.asset_name_shoval, t.excavator_plant_no, t.asset_name_truck,
-               t.truck_plant_no, t.exc_hauling_distance_meter, t.bcms, a.asset_category
+               t.truck_plant_no, t.exc_hauling_distance_meter, t.bcms, t.loads, a.asset_category
           FROM `tabTruck Loads` t
           LEFT JOIN `tabAsset` a ON a.name = t.asset_name_truck
          WHERE t.parenttype = 'Hourly Production' AND t.parentfield = 'truck_loads'
            AND t.parent IN %(parents)s
          ORDER BY t.parent, t.idx
     """, {"parents": tuple(row.name for row in parents)}, as_dict=True)
-    return summarise(parents, loads)
 
 
 def summarise(parents, loads):
@@ -67,3 +71,117 @@ def summarise(parents, loads):
             machines.append({"machine": machine, "bcm": float(entry["bcm"]), "groups": groups})
         result.append({"slot": parent["hour_slot"], "machines": machines})
     return result
+
+
+def distance(value):
+    """Return a label and midpoint in km. Never estimate open-ended ranges."""
+    raw = (value or "").strip()
+    match = re.fullmatch(r"(\d+)\s*[-–]\s*(\d+)", raw)
+    if match:
+        start, end = map(int, match.groups())
+        if 0 <= start <= end and end:
+            return f"{start / 1000:g}–{end / 1000:g} km", (start + end) / 2000
+    return (raw + " m" if raw else "Not recorded"), None
+
+
+def fleet(row, field, fallback):
+    return (row.get(field) or "").strip() or (row.get(fallback) or "").strip()
+
+
+class Production:
+    def __init__(self):
+        self.trucks = set()
+        self.bcm = Decimal(0)
+        self.loads = self.known = 0
+        self.weighted_km = 0
+        self.bands = defaultdict(set)
+
+    def add(self, row, truck):
+        self.bcm += Decimal(str(row.get("bcms") or 0))
+        if truck:
+            self.trucks.add(truck)
+        loads = int(row.get("loads") or 0)
+        if loads <= 0:
+            return
+        self.loads += loads
+        label, km = distance(row.get("exc_hauling_distance_meter"))
+        self.bands[label].add(truck or "No ID")
+        if km is not None:
+            self.known += loads
+            self.weighted_km += km * loads
+
+    @property
+    def average(self):
+        return self.weighted_km / self.known if self.known else None
+
+    def lines(self):
+        active = set()
+        for label in sorted(self.bands, key=lambda b: (b == "Not recorded", re.split(r"\D+", b)[0].zfill(8), b.replace("–", "~"))):
+            active.update(self.bands[label])
+            yield label, sorted(self.bands[label])
+        unused = self.trucks - active
+        if unused:
+            yield "No loads", sorted(unused)
+
+
+def aggregate(loads):
+    machines = defaultdict(Production)
+    total = Production()
+    for row in loads:
+        machine = fleet(row, "excavator_plant_no", "asset_name_shoval")
+        truck = fleet(row, "truck_plant_no", "asset_name_truck")
+        if not (machine and truck) and not (row.get("loads") or row.get("bcms")):
+            continue
+        if not machine:
+            truck = ""
+        machines[machine or "Unassigned"].add(row, truck)
+        total.add(row, truck)
+    return total, sorted(machines.items())
+
+
+def recorded_hours(parents):
+    hours = set()
+    for row in parents:
+        match = re.fullmatch(r"\s*(\d{1,2}):00\s*[-–]\s*(\d{1,2}):00\s*", row["hour_slot"] or "")
+        if match:
+            start, end = map(int, match.groups())
+            if start < 24 and (start + 1) % 24 == end:
+                hours.add(start)
+    return len(hours)
+
+
+@frappe.whitelist()
+def daily_report(site: str, prod_date: str, pdf: int = 0):
+    import base64
+    from datetime import timedelta
+    from io import BytesIO
+
+    from .render_daily import render
+
+    frappe.has_permission("Hourly Production", "read", throw=True)
+    if not isinstance(site, str) or not site.strip() or not isinstance(prod_date, str) or not prod_date:
+        frappe.throw(_("Select a site and production date."))
+    day = getdate(prod_date)
+    parents = frappe.get_list(
+        "Hourly Production",
+        filters={"location": site, "prod_date": day, "docstatus": ["<", 2]},
+        fields=["name", "hour_slot"], limit_page_length=0,
+    )
+    if not parents:
+        return None
+    total, machines = aggregate(_loads(parents))
+    hours = recorded_hours(parents)
+    period = f"{day:%d %b %Y}, 06:00 – {day + timedelta(days=1):%d %b %Y}, 06:00 SAST"
+    pages = render(site, period, hours, total, machines)
+    if pdf:
+        output = BytesIO()
+        pages[0].save(output, "PDF", resolution=180, quality=95,
+                      save_all=True, append_images=pages[1:])
+        return {"pdf": base64.b64encode(output.getvalue()).decode("ascii")}
+
+    def encode(page):
+        output = BytesIO()
+        page.save(output, "PNG")
+        return base64.b64encode(output.getvalue()).decode("ascii")
+
+    return {"pages": [encode(page) for page in pages], "hours": hours}
