@@ -7256,6 +7256,8 @@ body.diesel-tracker-page #toast.err { background: var(--bad); color: #fff; }
 }
 .hd-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .hd-legend i { width: 12px; height: 12px; border-radius: 3px; }
+.hauling-distance .hd-month + .hd-month { margin-top: 22px; }
+.hauling-distance .hd-month h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
 .hauling-distance .hd-scroll { overflow: auto; max-height: 75vh; }
 .hauling-distance .hd-table {
   width: 100%;
@@ -7269,8 +7271,8 @@ body.diesel-tracker-page #toast.err { background: var(--bad); color: #fff; }
   position: sticky;
   top: 0;
   z-index: 2;
-  min-width: 53px;
-  width: 53px;
+  min-width: 41px;
+  width: 41px;
   height: 38px;
   text-align: center;
   font-size: 11px;
@@ -7306,7 +7308,8 @@ body.diesel-tracker-page #toast.err { background: var(--bad); color: #fff; }
   font-size: 9px;
   line-height: 15px;
   font-weight: 600;
-  padding: 0 3px;
+  padding: 0 1px;
+  letter-spacing: -0.3px;
   border-radius: 3px;
   background: #173B22;
   color: #fff;
