@@ -1,6 +1,6 @@
 import unittest
 
-from is_production.production.page.excavator_production.summary import summarise
+from is_production.production.page.excavator_production.excavator_production import summarise
 
 
 def load(parent="a", truck="T1", machine="EX1", bcm=12, distance="0-500", category="ADT"):
