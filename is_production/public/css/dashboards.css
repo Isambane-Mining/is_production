@@ -7323,3 +7323,57 @@ body.diesel-tracker-page #toast.err { background: var(--bad); color: #fff; }
   font-weight: 500;
   color: var(--text-muted);
 }
+
+/* Excavator Production */
+.exc-prod { padding: 16px 0; }
+.exc-prod nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.exc-prod .ep-table {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.exc-prod .ep-row {
+  display: grid;
+  grid-template-columns: 15% 24% 1fr;
+  align-items: center;
+  gap: 2%;
+  padding: 16px 20px;
+  border-top: 1px solid var(--border-color);
+}
+.exc-prod .ep-head {
+  border: 0;
+  background: var(--control-bg);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.exc-prod .ep-group {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.exc-prod .ep-group + .ep-group { margin-top: 8px; }
+.exc-prod small { display: block; color: var(--text-muted); margin-bottom: 4px; }
+.exc-prod .ep-truck {
+  display: inline-block;
+  background: var(--control-bg);
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 13px;
+  margin: 2px 0;
+}
+.exc-prod .ep-output { display: flex; align-items: center; gap: 12px; font-variant-numeric: tabular-nums; }
+.exc-prod .ep-output b { min-width: 5ch; text-align: right; }
+.exc-prod progress { width: 55%; height: 10px; accent-color: #128579; }
+@media (max-width: 760px) {
+  .exc-prod .ep-row { grid-template-columns: 1fr 1fr; padding: 12px; gap: 10px; }
+  .exc-prod .ep-row > :last-child { grid-column: 1 / -1; }
+  .exc-prod .ep-output { justify-content: flex-end; }
+  .exc-prod .ep-output b::after { content: " BCM"; }
+  .exc-prod progress { display: none; }
+  .exc-prod .ep-head > :nth-child(2), .exc-prod .ep-group > :last-child { text-align: right; }
+}
