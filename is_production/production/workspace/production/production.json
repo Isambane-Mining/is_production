@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"IBeodD0yEv\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Production</span>\", \"col\": 12}}, {\"id\": \"oLOLs79C1E\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Dashboard\", \"col\": 12}}, {\"id\": \"54c6d753c8\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Daily A&U Engine Dashboard\", \"col\": 12}}, {\"id\": \"kcBx_OD-Kv\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Efficiency (Weekly)\", \"col\": 12}}, {\"id\": \"YoeOJfxDNK\", \"type\": \"card\", \"data\": {\"card_name\": \"Management Dashboards\", \"col\": 4}}, {\"id\": \"oMUDY_5KXL\", \"type\": \"card\", \"data\": {\"card_name\": \"Planning\", \"col\": 4}}, {\"id\": \"otyz_jgqrE\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Drilling and Diesel\", \"col\": 4}}, {\"id\": \"03mtDZtvFg\", \"type\": \"card\", \"data\": {\"card_name\": \"Breakdowns and Lost Hours\", \"col\": 4}}, {\"id\": \"obgFqF53Fu\", \"type\": \"card\", \"data\": {\"card_name\": \"Reporting\", \"col\": 4}}, {\"id\": \"zAvmRDUYuM\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel\", \"col\": 4}}]",
+ "content": "[{\"id\": \"IBeodD0yEv\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Production</span>\", \"col\": 12}}, {\"id\": \"oLOLs79C1E\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Dashboard\", \"col\": 6}}, {\"id\": \"54c6d753c8\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Daily A&U Engine Dashboard\", \"col\": 6}}, {\"id\": \"kcBx_OD-Kv\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Efficiency (Weekly)\", \"col\": 6}}, {\"id\": \"shortcutSpacer\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"oMUDY_5KXL\", \"type\": \"card\", \"data\": {\"card_name\": \"Planning\", \"col\": 6}}, {\"id\": \"03mtDZtvFg\", \"type\": \"card\", \"data\": {\"card_name\": \"Breakdowns and Lost Hours\", \"col\": 6}}, {\"id\": \"cardRowSpacer1\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"zAvmRDUYuM\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel\", \"col\": 6}}, {\"id\": \"YoeOJfxDNK\", \"type\": \"card\", \"data\": {\"card_name\": \"Management Dashboards\", \"col\": 6}}, {\"id\": \"cardRowSpacer2\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"otyz_jgqrE\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Drilling and Diesel\", \"col\": 6}}, {\"id\": \"obgFqF53Fu\", \"type\": \"card\", \"data\": {\"card_name\": \"Reporting\", \"col\": 6}}]",
  "creation": "2024-07-29 15:25:05.760313",
  "custom_blocks": [],
  "docstatus": 0,
@@ -598,7 +598,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-14 15:48:40.000000",
+ "modified": "2026-12-14 15:48:56.000000",
  "modified_by": "Administrator",
  "module": "Production",
  "name": "Production",
