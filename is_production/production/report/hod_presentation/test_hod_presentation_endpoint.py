@@ -40,6 +40,7 @@ class TestHodPresentationEndpoint(unittest.TestCase):
         engine = object()
         with (
             patch.object(self.report, 'check_report_access') as check_access,
+            patch.object(frappe, 'session', new=SimpleNamespace(user='Administrator')),
             patch.object(frappe, 'db', SimpleNamespace(exists=lambda *args: True), create=True),
             patch.object(self.report, 'now_datetime', return_value=datetime(2026, 10, 21)),
             patch.object(self.report, '_load_daily_availability_module', return_value=engine),

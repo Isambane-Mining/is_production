@@ -131,10 +131,13 @@ test('gauges carry their threshold colours and font sizes into SVG image capture
     assert.match(missing,/—/);
 });
 
-test('export includes only the unchanged dashboard for each selected site', async () => {
+async function captureDashboardExport(rows, presentationType = '') {
     const context = load();
-    const sites = ['Uitgevallen','Klipfontein'];
-    const boards = sites.map(site=>({dataset:{site},cloneNode:()=>({
+    const groups = presentationType === 'Production'
+        ? context.hodGroupRowsByComplex(rows)
+        : rows.map(row => [row]);
+    const labels = groups.map(group => group.map(row => row.site).join(' / '));
+    const boards = labels.map(site=>({dataset:{site},cloneNode:()=>({
         kind:`dashboard-${site}`,
         style:{setProperty(){}},
         classList:{add(){}},
@@ -145,7 +148,7 @@ test('export includes only the unchanged dashboard for each selected site', asyn
         ),
         querySelectorAll:()=>[]
     })}));
-    let removed = 0, exported, error;
+    let removed = 0, exported, error, requestedSites;
     context.document = {
         fonts: {ready: Promise.resolve()},
         body: {appendChild() {}},
@@ -174,17 +177,26 @@ test('export includes only the unchanged dashboard for each selected site', asyn
     context.frappe.require = async()=>{};
     context.frappe.msgprint = value=>{error=value;};
     context.frappe.call = async options=>{
+        requestedSites = options.args.site;
         exported=JSON.parse(options.args.captured_slides);
         return {message:{content:'pptx',filename:'sites.pptx'}};
     };
     context.captureHodSection = async element=>element.kind;
     context.downloadHodBase64File = ()=>{};
     context.view = {
-        data:sites.map(site=>({site})),
-        page:{main:{find:()=>({toArray:()=>boards})}},get_filter_value:()=>''
+        data: rows,
+        page: {main: {find: () => ({toArray: () => boards})}},
+        get_filter_value: name => name === 'presentation_type' ? presentationType : ''
     };
     await vm.runInContext('downloadHodPresentation(view)',context);
     assert.equal(error,undefined);
+    return {exported, removed, requestedSites};
+}
+
+test('export includes only the unchanged dashboard for each selected site', async () => {
+    const {exported, removed} = await captureDashboardExport([
+        {site: 'Uitgevallen'}, {site: 'Klipfontein'}
+    ]);
     assert.equal(exported.length,2);
     assert.deepEqual(exported.map(s=>s.title),[
         'Uitgevallen · Production Performance','Klipfontein · Production Performance'
@@ -194,10 +206,17 @@ test('export includes only the unchanged dashboard for each selected site', asyn
     assert.equal(removed,2);
 });
 
-test('Safety slide is exported first when selected', async () => {
+test('Export includes only the selected presentation type', async () => {
     const sites = ['Uitgevallen', 'Klipfontein'];
 
-    for (const includeSafety of [false, true]) {
+    for (const presentationType of [
+        'Production',
+        'Engineering',
+        'Production and Engineering',
+        'Safety',
+        'Mining Prospect'
+    ]) {
+        const includeSafety = presentationType === 'Safety';
         const context = load();
 
         const makeClone = kind => ({
@@ -301,9 +320,11 @@ test('Safety slide is exported first when selected', async () => {
                 }
             },
             get_filter_value: name => (
-                name === 'include_safety'
-                    ? includeSafety ? 'Include Safety' : 'Exclude Safety'
-                    : ''
+                name === 'presentation_type'
+                    ? presentationType
+                    : name === 'site'
+                        ? sites
+                        : ''
             )
         };
 
@@ -314,17 +335,26 @@ test('Safety slide is exported first when selected', async () => {
 
         assert.equal(error, undefined);
 
-        const expectedTitles = [
-            ...(includeSafety ? ['Isambane SHE Performance'] : []),
-            'Uitgevallen · Production Performance',
-            'Klipfontein · Production Performance'
-        ];
+        if (presentationType === 'Mining Prospect') {
+            assert.equal(exported, undefined);
+            assert.equal(removed, 0);
+            continue;
+        }
 
-        const expectedImages = [
-            ...(includeSafety ? ['safety'] : []),
-            'dashboard-Uitgevallen',
-            'dashboard-Klipfontein'
-        ];
+        const performanceTitle =
+            presentationType === 'Engineering'
+                ? 'Engineering Performance'
+                : 'Production Performance';
+
+        const expectedTitles = includeSafety
+            ? ['Isambane SHE Performance']
+            : sites.map(site =>
+                `${site} · ${performanceTitle}`
+            );
+
+        const expectedImages = includeSafety
+            ? ['safety']
+            : sites.map(site => `dashboard-${site}`);
 
         assert.deepEqual(
             exported.map(slide => slide.title),
@@ -344,7 +374,24 @@ test('Safety slide is exported first when selected', async () => {
 
         assert.equal(
             removed,
-            includeSafety ? 3 : 2
+            includeSafety ? 1 : 2
         );
     }
+});
+
+test('grouped Production export keeps each complex’s sites and reporting dates together', async () => {
+    const {exported, removed, requestedSites} = await captureDashboardExport([
+        {site: 'Klipfontein', start_date: '2026-11-05', end_date: '2026-11-26'},
+        {site: 'Uitgevallen', start_date: '2026-10-01', end_date: '2026-12-03'},
+        {site: 'Gwab', start_date: '2026-11-02', end_date: '2026-11-20'}
+    ], 'Production');
+
+    assert.equal(requestedSites, 'Klipfontein / Gwab / Uitgevallen');
+    assert.deepEqual(exported.map(({site, start_date, end_date, image_data}) =>
+        [site, start_date, end_date, image_data]
+    ), [
+        ['Klipfontein / Gwab', '2026-11-02', '2026-11-26', 'dashboard-Klipfontein / Gwab'],
+        ['Uitgevallen', '2026-10-01', '2026-12-03', 'dashboard-Uitgevallen']
+    ]);
+    assert.equal(removed, 2);
 });
