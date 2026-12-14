@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"IBeodD0yEv\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Production</span>\", \"col\": 12}}, {\"id\": \"oLOLs79C1E\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Dashboard\", \"col\": 6}}, {\"id\": \"54c6d753c8\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Daily A&U Engine Dashboard\", \"col\": 6}}, {\"id\": \"kcBx_OD-Kv\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Efficiency (Weekly)\", \"col\": 6}}, {\"id\": \"shortcutSpacer\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"oMUDY_5KXL\", \"type\": \"card\", \"data\": {\"card_name\": \"Planning\", \"col\": 6}}, {\"id\": \"03mtDZtvFg\", \"type\": \"card\", \"data\": {\"card_name\": \"Breakdowns and Lost Hours\", \"col\": 6}}, {\"id\": \"cardRowSpacer1\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"zAvmRDUYuM\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel\", \"col\": 6}}, {\"id\": \"YoeOJfxDNK\", \"type\": \"card\", \"data\": {\"card_name\": \"Management Dashboards\", \"col\": 6}}, {\"id\": \"cardRowSpacer2\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"otyz_jgqrE\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Drilling and Diesel\", \"col\": 6}}, {\"id\": \"obgFqF53Fu\", \"type\": \"card\", \"data\": {\"card_name\": \"Reporting\", \"col\": 6}}]",
+ "content": "[{\"id\": \"IBeodD0yEv\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Production</span>\", \"col\": 12}}, {\"id\": \"oLOLs79C1E\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Dashboard\", \"col\": 6}}, {\"id\": \"54c6d753c8\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Daily A&U Engine Dashboard\", \"col\": 6}}, {\"id\": \"kcBx_OD-Kv\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Efficiency (Weekly)\", \"col\": 6}}, {\"id\": \"shortcutSpacer\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"03mtDZtvFg\", \"type\": \"card\", \"data\": {\"card_name\": \"Breakdowns and Lost Hours\", \"col\": 6}}, {\"id\": \"oMUDY_5KXL\", \"type\": \"card\", \"data\": {\"card_name\": \"Planning\", \"col\": 6}}, {\"id\": \"cardRowSpacer1\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"zAvmRDUYuM\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel\", \"col\": 6}}, {\"id\": \"YoeOJfxDNK\", \"type\": \"card\", \"data\": {\"card_name\": \"Management Dashboards\", \"col\": 6}}, {\"id\": \"cardRowSpacer2\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"otyz_jgqrE\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Drilling and Diesel\", \"col\": 6}}, {\"id\": \"obgFqF53Fu\", \"type\": \"card\", \"data\": {\"card_name\": \"Reporting\", \"col\": 6}}]",
  "creation": "2024-07-29 15:25:05.760313",
  "custom_blocks": [],
  "docstatus": 0,
@@ -17,7 +17,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Planning",
-   "link_count": 5,
+   "link_count": 7,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -65,6 +65,16 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Hauling Distance Meter",
+   "link_count": 0,
+   "link_to": "Hauling Distance Meter",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Email Management",
    "link_count": 0,
    "link_to": "Production Notification Group",
@@ -75,8 +85,18 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Tub Factor",
+   "link_count": 0,
+   "link_to": "Tub Factor",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Diesel",
-   "link_count": 5,
+   "link_count": 7,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -114,9 +134,29 @@
   {
    "hidden": 0,
    "is_query_report": 1,
+   "label": "Plant Monthly Diesel Usage",
+   "link_count": 0,
+   "link_to": "Plant Monthly Diesel Usage",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
    "label": "Daily Diesel Management",
    "link_count": 0,
    "link_to": "Daily Diesel Management",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Diesel Cap Report",
+   "link_count": 0,
+   "link_to": "Diesel Cap Report",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
@@ -135,7 +175,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Production Drilling and Diesel",
-   "link_count": 9,
+   "link_count": 10,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -203,6 +243,16 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Rental Equipment (Capture)",
+   "link_count": 0,
+   "link_to": "Rental Equipment",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Diesel Receipt (Capture)",
    "link_count": 0,
    "link_to": "Diesel Receipt",
@@ -234,7 +284,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Management Dashboards",
-   "link_count": 7,
+   "link_count": 10,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -245,6 +295,16 @@
    "label": "HOD Hourly Productivity Analysis",
    "link_count": 0,
    "link_to": "hourly-productivity-analysis",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Hourly Productivity Summary",
+   "link_count": 0,
+   "link_to": "hourly-productivity-summary",
    "link_type": "Page",
    "onboard": 0,
    "type": "Link"
@@ -312,6 +372,26 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Hauling Distance",
+   "link_count": 0,
+   "link_to": "hauling-distance",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Bell Data Health",
+   "link_count": 0,
+   "link_to": "bell-data-health",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Breakdowns and Lost Hours",
    "link_count": 5,
    "link_type": "DocType",
@@ -372,7 +452,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Reporting",
-   "link_count": 22,
+   "link_count": 24,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -383,6 +463,16 @@
    "label": "Availability and Utilisation Full Version",
    "link_count": 0,
    "link_to": "Availability and Utilisation Engine",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Availability and Utilisation Summary",
+   "link_count": 0,
+   "link_to": "Avail and Util summary",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
@@ -500,6 +590,16 @@
   {
    "hidden": 0,
    "is_query_report": 1,
+   "label": "HOD Presentation Report",
+   "link_count": 0,
+   "link_to": "HOD Presentation",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
    "label": "Rental Equipment Hours",
    "link_count": 0,
    "link_to": "Rental Equipment Hours",
@@ -598,7 +698,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-14 15:49:02.000000",
+ "modified": "2026-12-14 16:04:29.000000",
  "modified_by": "Administrator",
  "module": "Production",
  "name": "Production",

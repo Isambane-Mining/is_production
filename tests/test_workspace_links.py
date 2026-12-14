@@ -34,13 +34,19 @@ CAPTURE = {
 	"Plant Breakdown or Maintenance",
 	"Daily Lost Hours Recon",
 	"Diesel Reconciliation",
+	"Rental Equipment",
+	"Mining Prospect",
+	"Mining Prospect Checklist",
 }
-# filled by the scheduler or by other records, or settings: not capture points
+# filled by the scheduler or by other records, settings or lookup lists: not capture points
 NOT_CAPTURE = {
 	"Production Efficiency",
 	"Breakdown History",
 	"Production Notification Group",
 	"Production Dashboard Setup",
+	"Tub Factor",
+	"Hauling Distance Meter",
+	"Mining Prospect Scoring Settings",
 }
 
 
@@ -165,6 +171,9 @@ class TestSidebar(unittest.TestCase):
 			"ceo-dashboard-1",
 			"hourly-dashboard",
 			"site-volume-graphs",
+			"hourly-productivity-summary",
+			"hauling-distance",
+			"bell-data-health",
 		):
 			with self.subTest(page=page):
 				self.assertIn(page, targets)
