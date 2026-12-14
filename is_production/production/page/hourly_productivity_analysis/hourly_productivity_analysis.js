@@ -585,7 +585,7 @@
         ![production, productionAvailable, utilised, totalAvailable].every(valid) ||
         Number(production) <= 0) return 'neutral';
 
-    const expected = Math.min(Number(production), Number(totalAvailable));
+    const expected = Math.min(Number(production), Number(productionAvailable));
 
     if (Number(utilised) > Number(totalAvailable)) return 'green-anomaly';
 
@@ -608,6 +608,45 @@
            missing <= selected + epsilon;
   }
 
+
+  function productionUtilisationValues(cell, productionFleet) {
+    if (!cell) return null;
+
+    const production = Number(productionFleet);
+    const rawAvailable = cell.all_available;
+    const rawUtilised = cell.all_utilised ?? cell.utilised;
+
+    if (!Number.isFinite(production) || production <= 0 ||
+        rawAvailable == null || rawUtilised == null) return null;
+
+    const productionAvailable = Number(rawAvailable);
+    const utilised = Number(rawUtilised);
+
+    if (!Number.isFinite(productionAvailable) ||
+        productionAvailable <= 0 ||
+        !Number.isFinite(utilised) || utilised < 0) return null;
+
+    const available = Math.min(production, productionAvailable);
+
+    return {utilised, available, percentage: utilised / available * 100};
+  }
+
+  function averageProductionUtilisation(cells, productionFleet) {
+    const valid = cells
+      .filter(cell => cell.completed && cell.has_record &&
+        Number(cell.non_working_minutes || 0) <= 0)
+      .map(cell => productionUtilisationValues(cell, productionFleet))
+      .filter(Boolean);
+
+    if (!valid.length) return null;
+
+    return {
+      percentage: valid.reduce((sum, item) => sum + item.percentage, 0) / valid.length,
+      utilised: valid.reduce((sum, item) => sum + item.utilised, 0),
+      available: valid.reduce((sum, item) => sum + item.available, 0),
+      hours: valid.length
+    };
+  }
 
   function renderMachineDetails(row, cell, index, viewMode = "utilisation", scope = "all") {
     const valid = value => value !== null && value !== undefined &&
@@ -637,13 +676,16 @@
 
     const utilised = verified && valid(cell.utilised)
       ? fmt(cell.utilised, 0) : "—";
-    const available = verified && valid(cell.available)
+    const available = verified && cell.availability_verified && valid(cell.available)
       ? fmt(cell.available, 2) : "—";
+
+    const scopeLabel = {all: "fleet", production: "production", spare: "spare"}[scope];
+    const metricLabel = `Utilised / Available ${scopeLabel} ADTs`;
 
     return `<h3>${escape(hourHeading(row, cell))}</h3>
       <div class="hm-popup-utilisation">
-        <strong>${escape(utilised)} / ${escape(available)}</strong>
-        <span>Utilised / Available ADTs</span>
+        <strong>${!verified ? "—" : `${escape(utilised)} / ${escape(available)}`}</strong>
+        <span>${metricLabel}</span>
       </div>`;
   }
 
@@ -657,36 +699,22 @@
       : "NIGHT SHIFT · 18:00–06:00";
 
     if (viewMode === "utilisation") {
-      const productionFleet = Number(row.production_fleet_total);
-
-      const valid = cells.filter(cell => {
-        const utilisedValue = cell.all_utilised ?? cell.utilised;
-        const productionAvailable = Number(cell.production_available);
-
-        return Number.isFinite(productionFleet) && productionFleet > 0 &&
-          cell.completed && cell.has_record &&
-          Number(cell.non_working_minutes || 0) <= 0 &&
-          utilisedValue != null && Number.isFinite(Number(utilisedValue)) &&
-          Number(utilisedValue) >= 0 &&
-          cell.production_available != null &&
-          Number.isFinite(productionAvailable) && productionAvailable > 0;
-      });
-
-      const utilised = valid.reduce(
-        (sum, cell) => sum + Number(cell.all_utilised ?? cell.utilised), 0
+      const average = averageProductionUtilisation(
+        cells, row.production_fleet_total
       );
 
-      const available = valid.reduce(
-        (sum, cell) => sum + Math.min(productionFleet, Number(cell.production_available)), 0
-      );
-      const percentage = available > 0
-        ? `${(utilised / available * 100).toFixed(1)}%` : "—";
+      const percentage = average
+        ? `${average.percentage.toFixed(1)}%` : "—";
+
+      const details = average
+        ? `${average.utilised.toFixed(1)} utilised / ${average.available.toFixed(1)} available ADT-hours · arithmetic average of ${average.hours} hourly percentages`
+        : "No verified working hours";
 
       return `<h3>${escape(row.date)} · ${label}</h3>
         <div class="hm-popup-average">
           <span>Average utilisation</span>
           <strong>${percentage}</strong>
-          <small>${utilised.toFixed(1)} utilised / ${available.toFixed(1)} available ADT-hours · ${valid.length} hours included</small>
+          <small>${details}</small>
         </div>`;
     }
 
@@ -847,36 +875,7 @@
         : null;
     };
 
-    const averageUtilisation = (cells, productionFleet) => {
-      const productionCount = Number(productionFleet);
-      if (!Number.isFinite(productionCount) || productionCount <= 0) return null;
-
-      const valid = cells.filter(cell => {
-        const utilised = cell.all_utilised ?? cell.utilised;
-        const productionAvailable = Number(cell.production_available);
-
-        return cell.completed && cell.has_record &&
-          Number(cell.non_working_minutes || 0) <= 0 &&
-          utilised != null && Number.isFinite(Number(utilised)) &&
-          Number(utilised) >= 0 &&
-          cell.production_available != null &&
-          Number.isFinite(productionAvailable) && productionAvailable > 0;
-      });
-
-      if (!valid.length) return null;
-
-      const utilised = valid.reduce(
-        (sum, cell) => sum + Number(cell.all_utilised ?? cell.utilised), 0
-      );
-
-      const expected = valid.reduce(
-        (sum, cell) => sum + Math.min(productionCount, Number(cell.production_available)), 0
-      );
-
-      return expected > 0
-        ? {percentage: utilised / expected * 100, utilised, available: expected, hours: valid.length}
-        : null;
-    };
+    const averageUtilisation = averageProductionUtilisation;
 
     const metric = (value, cls, digits) =>
       Number.isFinite(Number(value)) && value != null && Number(value) >= 0
@@ -1028,12 +1027,14 @@
           ? Boolean(cell.availability_verified)
           : Boolean(cell.completed && cell.has_record);
         const total = Number(row.fleet_total);
-        const highlighted = verified &&
+        const showAvailability = cell.availability_verified && (isAvailability || verified);
+        const highlighted = showAvailability &&
           matchesUnavailableRange(total, cell.available, unavailableNumber);
-        const available = verified
-          ? metric(cell.available,'hm-avail',2) : '—';
+
+        const available = showAvailability
+          ? metric(cell.available, 'hm-avail', 2) : '—';
         const utilised = verified
-          ? metric(cell.utilised,'hm-used',0) : '—';
+          ? metric(cell.utilised, 'hm-used', 0) : '—';
 
         const totalFleet = metric(row.fleet_total, 'hm-total', 0);
 
@@ -1054,13 +1055,11 @@
           : (available === '—' && utilised === '—' ? '—' : `${utilised} / ${available}`);
 
         const productionVerified = verified && data.machine_scope !== 'spare';
-        // Use the exact Utilised / Available values displayed in the cell
-        // for performance and anomaly classification.
         const colour = machineColour(
           row.production_fleet_total,
-          cell.production_available ?? cell.available,
+          cell.all_available,
           cell.all_utilised ?? cell.utilised,
-          cell.available,
+          cell.all_available,
           productionVerified
         );
 
@@ -1166,7 +1165,7 @@
           <h3><span class="hm-legend-heading-icon">◎</span>Production target</h3>
           <div class="hm-legend-formula">Expected = min(P, A)</div>
           <p><strong>P</strong> = MPP production ADT count</p>
-          <p><strong>A</strong> = available production ADTs</p>
+          <p><strong>A</strong> = available production and spare ADTs</p>
           <p>Actual utilisation includes production and spare ADTs.</p>
         </section>
         <section class="hm-legend-section hm-legend-classification">

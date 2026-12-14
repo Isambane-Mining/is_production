@@ -207,188 +207,16 @@ def mpp_production_adt_roster(plan):
 
 
 def production_adt_availability_segments(
-    production_adts, assets, breakdowns, start, end, now, *, all_adts=None
+    production_adts, assets, breakdowns, start, end, now, *,
+    all_adts=None, include_excluded=False
 ):
-    """Calculate two exact, time-weighted 30-minute ADT availability blocks."""
-    start = get_datetime(start)
-    end = get_datetime(end)
-    now = get_datetime(now)
+    """Delegate to Engineering's shared time-weighted PBM calculation."""
+    from engineering.controllers.pbm import get_adt_availability_segments
 
-    def unknown_segment(left=0, right=60):
-        return [{
-            "start_minute": left,
-            "end_minute": right,
-            "category": "unknown",
-            "available": None,
-            "unavailable": None,
-            "unknown": True,
-        }]
-
-    production_adts = set(production_adts or ())
-    all_adts = set(all_adts) if all_adts is not None else set(production_adts)
-
-    if not production_adts or not production_adts.issubset(all_adts) or end <= start:
-        return unknown_segment()
-
-    assets_by_name = {row["name"]: row for row in assets}
-    aliases = {
-        alias: row["name"]
-        for row in assets
-        for alias in (row.get("name"), row.get("asset_name"))
-        if alias
-    }
-
-    if any(
-        asset not in assets_by_name
-        or assets_by_name[asset].get("asset_category") != "ADT"
-        for asset in all_adts
-    ):
-        return unknown_segment()
-
-    events = {asset: [] for asset in all_adts}
-
-    for row in breakdowns:
-        # Both breakdowns and planned maintenance reduce ADT availability.
-        if row.get("downtime_type") not in ("Breakdown", "Planned Maintenance"):
-            continue
-
-        asset = aliases.get(row.get("asset_name"))
-        if asset not in all_adts:
-            continue
-
-        if not row.get("breakdown_start_datetime"):
-            continue
-
-        try:
-            event_start = get_datetime(row["breakdown_start_datetime"])
-            status = str(row.get("open_closed") or "").strip().lower()
-            resolved = row.get("resolved_datetime")
-
-            if status == "open":
-                event_end = now
-                uncertain = False
-            elif status == "closed" and resolved:
-                event_end = get_datetime(resolved)
-                uncertain = False
-            elif resolved:
-                event_end = get_datetime(resolved)
-                uncertain = True
-            else:
-                event_end = now
-                uncertain = True
-
-            event_end = min(event_end, now)
-        except (TypeError, ValueError):
-            continue
-
-        if event_end <= event_start:
-            continue
-
-        events[asset].append({
-            "start": event_start,
-            "end": event_end,
-            "uncertain": uncertain,
-        })
-
-    def union_seconds(intervals, left, right):
-        """Union overlapping PBM intervals so one ADT is never double-counted."""
-        clipped = sorted(
-            (max(left, a), min(right, b))
-            for a, b in intervals
-            if a < right and b > left
-        )
-
-        if not clipped:
-            return 0.0
-
-        total = 0.0
-        current_start, current_end = clipped[0]
-
-        for next_start, next_end in clipped[1:]:
-            if next_start <= current_end:
-                current_end = max(current_end, next_end)
-            else:
-                total += (current_end - current_start).total_seconds()
-                current_start, current_end = next_start, next_end
-
-        total += (current_end - current_start).total_seconds()
-        return total
-
-    segments = []
-    fleet_total = len(all_adts)
-
-    for half in range(2):
-        block_start = start + timedelta(minutes=half * 30)
-        block_end = min(block_start + timedelta(minutes=30), end)
-        known_end = min(block_end, now)
-        offset = half * 30
-        block_offset_end = (block_end - start).total_seconds() / 60
-
-        if block_start >= now or known_end <= block_start:
-            segments.extend(unknown_segment(offset, block_offset_end))
-            continue
-
-        boundaries = {block_start, known_end}
-
-        for asset in all_adts:
-            for event in events[asset]:
-                if event["start"] < known_end and event["end"] > block_start:
-                    boundaries.add(max(block_start, event["start"]))
-                    boundaries.add(min(known_end, event["end"]))
-
-        ordered = sorted(boundaries)
-
-        for left, right in zip(ordered, ordered[1:]):
-            if right <= left:
-                continue
-
-            unavailable_ids = set()
-            unknown_ids = set()
-
-            for asset in all_adts:
-                active = [
-                    event for event in events[asset]
-                    if event["start"] <= left < event["end"]
-                ]
-
-                if any(not event["uncertain"] for event in active):
-                    unavailable_ids.add(asset)
-                elif active:
-                    unknown_ids.add(asset)
-
-            available_count = fleet_total - len(unavailable_ids)
-
-            if unknown_ids:
-                category = "unknown"
-                available_value = None
-            else:
-                shortfall = len(production_adts) - available_count
-                if shortfall >= 2:
-                    category = "red"
-                elif shortfall == 1:
-                    category = "orange"
-                else:
-                    category = "green"
-                available_value = available_count
-
-            segments.append({
-                "start_minute": (left - start).total_seconds() / 60,
-                "end_minute": (right - start).total_seconds() / 60,
-                "category": category,
-                "available": available_value,
-                "unavailable": len(unavailable_ids),
-                "unknown": bool(unknown_ids),
-            })
-
-        # Never classify the unelapsed part of the current half-hour.
-        if known_end < block_end:
-            segments.extend(unknown_segment(
-                (known_end - start).total_seconds() / 60,
-                block_offset_end,
-            ))
-
-    return segments or unknown_segment()
-
+    return get_adt_availability_segments(
+        production_adts, assets, breakdowns, start, end, now,
+        all_adts=all_adts, include_excluded=include_excluded,
+    )
 
 
 def mpp_excavator_roster(plan):
@@ -449,56 +277,8 @@ def excavator_availability_category(available, production_required, verified=Tru
 
 
 def load_excavator_pbm(site, start, end, assets):
-    """Load permitted Breakdown and Planned Maintenance records, including A&U exclusions."""
-    aliases = sorted({
-        value
-        for asset in assets
-        for value in (asset.get("name"), asset.get("asset_name"))
-        if value
-    })
-    if not aliases:
-        return []
-
-    names = summary._permitted_rows(
-        "Plant Breakdown or Maintenance",
-        {
-            "location": site,
-            "asset_name": ["in", aliases],
-            "downtime_type": ["in", ["Breakdown", "Planned Maintenance"]],
-            "docstatus": ["<", 2],
-            "breakdown_start_datetime": ["<", end],
-        },
-        order_by="breakdown_start_datetime asc",
-        or_filters=[
-            ["resolved_datetime", ">", start],
-            ["open_closed", "=", "Open"],
-            ["resolved_datetime", "is", "not set"],
-        ],
-    )
-
-    required_fields = (
-        "location", "asset_name", "downtime_type",
-        "breakdown_start_datetime", "resolved_datetime",
-        "open_closed", "breakdown_reason", "resolution_summary",
-        "exclude_from_au", "docstatus",
-    )
-
-    records = []
-    for row in names:
-        doc = frappe.get_doc("Plant Breakdown or Maintenance", row.name)
-        doc.check_permission("read")
-        before = doc.as_dict()
-        doc.apply_fieldlevel_read_permissions()
-        after = doc.as_dict()
-
-        if any(before.get(field) != after.get(field) for field in required_fields):
-            raise frappe.PermissionError(
-                "Read access to Plant Breakdown or Maintenance calculation fields is required"
-            )
-
-        records.append(after)
-
-    return records
+    """Compatibility wrapper around the shared PBM collection."""
+    return summary.load_pbm_records(site, start, end, assets)
 
 
 def build_excavator_availability(
@@ -960,6 +740,7 @@ def build_analysis(from_date, to_date, site, plans, assets, breakdowns, document
                     cells[-1].update(
                         production_available=production_hour["available"],
                         production_utilised=production_hour["utilised"],
+                        all_available=all_hours[hour_index]["available"],
                         all_utilised=all_hours[hour_index]["utilised"],
                     )
 
@@ -1167,6 +948,7 @@ def build_machine_availability_analysis(
                 hour_end,
                 now,
                 all_adts=timeline_scope,
+                include_excluded=True,
             )
 
             weighted_available = 0.0
@@ -1271,8 +1053,10 @@ def get_machine_availability(site, from_date, to_date, machine_scope="all"):
             "Plant Breakdown or Maintenance", "read", throw=True
         )
 
-        pbm_records = load_excavator_pbm(
-            site, start, end, assets
+        from engineering.controllers.pbm import get_pbm_records
+
+        pbm_records = get_pbm_records(
+            site, start, end, assets, include_excluded=True
         )
     except frappe.PermissionError:
         return {
@@ -1295,8 +1079,39 @@ def get_machine_availability(site, from_date, to_date, machine_scope="all"):
 
 @frappe.whitelist()
 def get_machine_analysis(site, from_date, to_date, machine_scope="all"):
-    """Add production-only ADT metrics without changing displayed scope counts."""
-    return _get_analysis(site, from_date, to_date, machine_scope, include_machine_targets=True)
+    """Use the ADT Avail timeline alongside Hourly Production utilisation."""
+    result = _get_analysis(
+        site, from_date, to_date, machine_scope, include_machine_targets=True
+    )
+    if not result.get("rows"):
+        return result
+
+    availability = get_machine_availability(site, from_date, to_date, machine_scope)
+    if not availability.get("rows"):
+        return availability
+
+    all_availability = availability
+    if machine_scope == "production":
+        all_availability = get_machine_availability(site, from_date, to_date, "all")
+        if not all_availability.get("rows"):
+            return all_availability
+
+    scoped = {row["date"]: row for row in availability["rows"]}
+    all_fleet = {row["date"]: row for row in all_availability["rows"]}
+    for row in result["rows"]:
+        timeline = scoped[row["date"]]
+        fleet_timeline = all_fleet[row["date"]]
+        row["fleet_total"] = timeline["fleet_total"]
+        for cell, available, fleet_available in zip(
+            row["cells"], timeline["cells"], fleet_timeline["cells"], strict=True
+        ):
+            cell.update(
+                available=available["available"],
+                availability_verified=available["availability_verified"],
+                all_available=(fleet_available["available"] if machine_scope != "spare" else None),
+                production_availability_segments=available["production_availability_segments"],
+            )
+    return result
 
 
 def _get_analysis(site, from_date, to_date, machine_scope="all", *, include_machine_targets=False):
@@ -1320,13 +1135,7 @@ def _get_analysis(site, from_date, to_date, machine_scope="all", *, include_mach
         return error
     _, documents, assets, breakdowns = summary.load_sources(site, start, end, plans=plans)
 
-    availability_breakdowns = (
-        [
-            row for row in load_excavator_pbm(site, start, end, assets)
-            if row.get("downtime_type") in ("Breakdown", "Planned Maintenance")
-        ]
-        if include_machine_targets else breakdowns
-    )
+    availability_breakdowns = breakdowns
 
     try:
         fatigue = load_fatigue(site)
@@ -1853,10 +1662,15 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
             return "unknown"
 
         production = valid_nonnegative(row.get("production_fleet_total"))
-        available = valid_nonnegative(cell.get("available"))
-        utilised = valid_nonnegative(cell.get("all_utilised", cell.get("utilised")))
+        available = valid_nonnegative(cell.get("all_available"))
+        raw_utilised = (
+            cell.get("all_utilised")
+            if cell.get("all_utilised") is not None
+            else cell.get("utilised")
+        )
+        utilised = valid_nonnegative(raw_utilised)
 
-        if production is None or available is None or utilised is None or production <= 0:
+        if production is None or available is None or utilised is None or production <= 0 or available <= 0:
             return "unknown"
 
         expected = min(production, available)
@@ -1866,13 +1680,13 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
         if not verified or machine_scope == "spare":
             return False
 
-        available = valid_nonnegative(cell.get("available"))
+        available = valid_nonnegative(cell.get("all_available", cell.get("available")))
         utilised = valid_nonnegative(cell.get("all_utilised", cell.get("utilised")))
 
         if available is None or utilised is None:
             return False
 
-        return utilised >= available + 1
+        return utilised > available
 
     months = OrderedDict()
     for row in data["rows"]:
@@ -2035,21 +1849,21 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
 
                 verified = bool(cell.get("completed") and cell.get("has_record"))
 
-                available_value = (
-                    valid_nonnegative(cell.get("available")) if verified else None
+                total_available_value = (
+                    valid_nonnegative(cell.get("available"))
+                    if verified and cell.get("availability_verified") else None
                 )
+                available_value = total_available_value
                 utilised_value = (
                     valid_nonnegative(cell.get("utilised")) if verified else None
                 )
 
-                # Match the displayed Utilised / Available values.
                 value = (
                     f"{display_number(utilised_value, 0)} / "
                     f"{display_number(available_value, 2)}"
-                )
+                ) if verified else "—"
 
-                # Classification uses production-only ADT metrics,
-                # exactly as machineColour() does in the dashboard.
+                # Use the same fleet availability and production target as the dashboard.
                 colour = utilisation_colour(row, cell, verified)
                 anomaly = utilisation_anomaly(cell, verified)
 
@@ -2058,12 +1872,11 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
 
                 if (
                     selected_range is not None
-                    and verified
-                    and available_value is not None
+                    and total_available_value is not None
                     and total_value is not None
                     and total_value > 0
                 ):
-                    deficit = total_value - available_value
+                    deficit = total_value - total_available_value
                     epsilon = 1e-9
 
                     if selected_range == 0:

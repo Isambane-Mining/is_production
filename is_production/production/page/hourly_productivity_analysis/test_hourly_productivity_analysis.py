@@ -1311,3 +1311,37 @@ class TestHourlyProductivityAnalysis(TestCase):
             report.get_average_productive_hours(440, None, 0)
         )
 
+
+    def test_shared_pbm_loader_delegates_to_engineering_service(self):
+        record = {"name": "PBM-TEST"}
+        start = datetime(2026, 12, 2, 6)
+        end = datetime(2026, 12, 3, 6)
+        assets = [{"name": "IS535", "asset_name": "IS535"}]
+
+        with patch(
+            "engineering.controllers.pbm.get_pbm_records",
+            return_value=[record],
+        ) as shared:
+            result = report.summary.load_pbm_records(
+                "Koppie", start, end, assets
+            )
+
+        self.assertEqual(result, [record])
+        shared.assert_called_once_with("Koppie", start, end, assets)
+
+
+    def test_availability_loader_delegates_to_shared_pbm_loader(self):
+        assets = [{"name": "IS535", "asset_name": "IS535"}]
+        records = [{"name": "PBM-TEST"}]
+        start = datetime(2026, 12, 2, 6)
+        end = datetime(2026, 12, 3, 6)
+
+        with patch.object(
+            report.summary, "load_pbm_records", return_value=records
+        ) as shared:
+            result = report.load_excavator_pbm(
+                "Koppie", start, end, assets
+            )
+
+        self.assertEqual(result, records)
+        shared.assert_called_once_with("Koppie", start, end, assets)
