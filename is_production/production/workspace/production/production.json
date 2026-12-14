@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"IBeodD0yEv\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h4\\\"\\u003eProduction\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"oLOLs79C1E\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Dashboard\", \"col\": 12}}, {\"id\": \"54c6d753c8\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Daily A&U Engine Dashboard\", \"col\": 12}}, {\"id\": \"kcBx_OD-Kv\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Efficiency ( Weekly)\", \"col\": 12}}, {\"id\": \"YoeOJfxDNK\", \"type\": \"card\", \"data\": {\"card_name\": \"Management Dashboards\", \"col\": 4}}, {\"id\": \"oMUDY_5KXL\", \"type\": \"card\", \"data\": {\"card_name\": \"Planning\", \"col\": 4}}, {\"id\": \"otyz_jgqrE\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Drilling and Diesel\", \"col\": 4}}, {\"id\": \"03mtDZtvFg\", \"type\": \"card\", \"data\": {\"card_name\": \"Breakdowns and Lost Hours\", \"col\": 4}}, {\"id\": \"obgFqF53Fu\", \"type\": \"card\", \"data\": {\"card_name\": \"Reporting\", \"col\": 4}}, {\"id\": \"zAvmRDUYuM\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel\", \"col\": 4}}]",
+ "content": "[{\"id\": \"IBeodD0yEv\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Production</span>\", \"col\": 12}}, {\"id\": \"oLOLs79C1E\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Dashboard\", \"col\": 12}}, {\"id\": \"54c6d753c8\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Daily A&U Engine Dashboard\", \"col\": 12}}, {\"id\": \"kcBx_OD-Kv\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Efficiency (Weekly)\", \"col\": 12}}, {\"id\": \"YoeOJfxDNK\", \"type\": \"card\", \"data\": {\"card_name\": \"Management Dashboards\", \"col\": 4}}, {\"id\": \"oMUDY_5KXL\", \"type\": \"card\", \"data\": {\"card_name\": \"Planning\", \"col\": 4}}, {\"id\": \"otyz_jgqrE\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Drilling and Diesel\", \"col\": 4}}, {\"id\": \"03mtDZtvFg\", \"type\": \"card\", \"data\": {\"card_name\": \"Breakdowns and Lost Hours\", \"col\": 4}}, {\"id\": \"obgFqF53Fu\", \"type\": \"card\", \"data\": {\"card_name\": \"Reporting\", \"col\": 4}}, {\"id\": \"zAvmRDUYuM\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel\", \"col\": 4}}]",
  "creation": "2024-07-29 15:25:05.760313",
  "custom_blocks": [],
  "docstatus": 0,
@@ -76,7 +76,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Diesel",
-   "link_count": 1,
+   "link_count": 5,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -93,9 +93,49 @@
   },
   {
    "hidden": 0,
+   "is_query_report": 1,
+   "label": "Diesel Receipt Site Analysis",
+   "link_count": 0,
+   "link_to": "Diesel Receipt Site Analyses",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Diesel Usage Site Analysis",
+   "link_count": 0,
+   "link_to": "Diesel Usage Site Analyses",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Diesel Reconciliation (Capture)",
+   "link_count": 0,
+   "link_to": "Diesel Reconciliation",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Diesel Cap",
+   "link_count": 0,
+   "link_to": "diesel-cap",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
    "is_query_report": 0,
    "label": "Production Drilling and Diesel",
-   "link_count": 11,
+   "link_count": 9,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -182,26 +222,6 @@
   },
   {
    "hidden": 0,
-   "is_query_report": 1,
-   "label": "Diesel Receipt Site Analyses",
-   "link_count": 0,
-   "link_to": "Diesel Receipt Site Analyses",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Diesel Usage Site Analysis",
-   "link_count": 0,
-   "link_to": "Diesel Usage Site Analyses",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
    "is_query_report": 0,
    "label": "Support Equipment (Capture)",
    "link_count": 0,
@@ -222,7 +242,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "HOD Hourly productivity Analysis",
+   "label": "HOD Hourly Productivity Analysis",
    "link_count": 0,
    "link_to": "hourly-productivity-analysis",
    "link_type": "Page",
@@ -232,7 +252,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "ADT Hourly productivity",
+   "label": "ADT Hourly Productivity",
    "link_count": 0,
    "link_to": "adt-hourly-productivity",
    "link_type": "Page",
@@ -352,7 +372,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Reporting",
-   "link_count": 24,
+   "link_count": 22,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -360,7 +380,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Monthly production Analysis",
+   "label": "Monthly Production Analysis",
    "link_count": 0,
    "link_to": "hourly-productivity-analysis",
    "link_type": "Page",
@@ -440,7 +460,7 @@
   {
    "hidden": 0,
    "is_query_report": 1,
-   "label": "Avail and Util Full Version",
+   "label": "Availability and Utilisation Full Version",
    "link_count": 0,
    "link_to": "Availability and Utilisation Engine",
    "link_type": "Report",
@@ -469,18 +489,8 @@
   },
   {
    "hidden": 0,
-   "is_query_report": 0,
-   "label": "Diesel Reconciliation (Capture)",
-   "link_count": 0,
-   "link_to": "Diesel Reconciliation",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
    "is_query_report": 1,
-   "label": "Worked Hours vs Prod Hours",
+   "label": "Worked Hours vs Production Hours",
    "link_count": 0,
    "link_to": "Total Worked Hours vs Production Hours",
    "link_type": "Report",
@@ -489,18 +499,8 @@
   },
   {
    "hidden": 0,
-   "is_query_report": 0,
-   "label": "Diesel Cap",
-   "link_count": 0,
-   "link_to": "diesel-cap",
-   "link_type": "Page",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
    "is_query_report": 1,
-   "label": "Number of ADT's",
+   "label": "Number of ADTs",
    "link_count": 0,
    "link_to": "Number of ADT's",
    "link_type": "Report",
@@ -540,7 +540,7 @@
   {
    "hidden": 0,
    "is_query_report": 1,
-   "label": "Weekly Prod. Dash.",
+   "label": "Weekly Production Dashboard",
    "link_count": 0,
    "link_to": "weekly-production-da",
    "link_type": "Page",
@@ -560,7 +560,7 @@
   {
    "hidden": 0,
    "is_query_report": 1,
-   "label": "Site Volume Tracking",
+   "label": "Site Volume Tracking Report",
    "link_count": 0,
    "link_to": "CEO Dashboard 1",
    "link_type": "Report",
@@ -580,7 +580,7 @@
   {
    "hidden": 0,
    "is_query_report": 1,
-   "label": "Hourly Dashboard",
+   "label": "Hourly Excavator Production",
    "link_count": 0,
    "link_to": "Hourly Dashboard",
    "link_type": "Report",
@@ -598,7 +598,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-14 15:48:18.000000",
+ "modified": "2026-12-14 15:48:40.000000",
  "modified_by": "Administrator",
  "module": "Production",
  "name": "Production",
@@ -626,7 +626,7 @@
   {
    "color": "Grey",
    "doc_view": "List",
-   "label": "Production Efficiency ( Weekly)",
+   "label": "Production Efficiency (Weekly)",
    "link_to": "Production Efficiency",
    "stats_filter": "[]",
    "type": "DocType"
