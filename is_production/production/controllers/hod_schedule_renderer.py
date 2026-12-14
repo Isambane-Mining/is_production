@@ -22,7 +22,7 @@ def asset_path(bench, url_path):
     return path
 
 
-def capture(rows, bench, app, *, no_sandbox=False):
+def capture(rows, bench, app, *, no_sandbox=False, logo=None, safety=None, end_date=None):
     if not rows:
         raise ValueError('No site dashboards were supplied; refusing an empty presentation.')
     from playwright.sync_api import sync_playwright
@@ -62,6 +62,9 @@ def capture(rows, bench, app, *, no_sandbox=False):
                 if url.path == '/':
                     route.fulfill(status=200, content_type='text/html', body='<!doctype html><html><head></head><body></body></html>')
                     return
+                if url.path == '/files/ISAMBANE-WHITE.png' and logo:
+                    route.fulfill(status=200, body=logo, content_type='image/png')
+                    return
                 if url.path == '/favicon.ico':
                     route.fulfill(status=204)
                     return
@@ -85,27 +88,41 @@ def capture(rows, bench, app, *, no_sandbox=False):
                 window.frappe = {pages:{'hod-presentation':{}},datetime:{get_today:()=> '2000-01-01'}};
             }""")
             page.add_script_tag(path=str(script))
-            for row in rows:
-                page.evaluate("""row => {
-                    document.body.innerHTML = hodDashboard(row);
-                    const board = document.querySelector('.hod-performance-dashboard');
-                    board.classList.add('hod-export-dashboard');
-                    board.style.width = '1600px';
-                }""", row)
+            def capture_board(selector, width, title):
                 page.evaluate("""async () => {
                     await document.fonts.ready;
                     await Promise.all(Array.from(document.images).map(img => img.decode()));
                 }""")
                 if failures:
                     raise ValueError('Dashboard assets failed: '+'; '.join(dict.fromkeys(failures)))
-                board = page.locator('.hod-performance-dashboard')
+                board = page.locator(selector)
                 geometry = board.evaluate("""el => ({width:el.getBoundingClientRect().width,
                     height:el.getBoundingClientRect().height,scrollWidth:el.scrollWidth})""")
-                if geometry['width'] < 1599 or geometry['height'] < 100 or geometry['height'] > 4000 or geometry['scrollWidth'] > 1602:
+                if geometry['width'] < width - 1 or geometry['height'] < 100 or geometry['height'] > 4000 or geometry['scrollWidth'] > width + 2:
                     raise ValueError('Dashboard has invalid dimensions or horizontal overflow: '+str(geometry))
                 image = board.screenshot(type='jpeg',quality=96,animations='disabled',timeout=60000)
-                slides.append({'title':row['site']+' · Production Performance', 'heading_style':'dashboard',
+                slides.append({'title':title, 'heading_style':'dashboard',
                     'image_data':'data:image/jpeg;base64,'+base64.b64encode(image).decode('ascii')})
+            if safety is not None:
+                page.set_viewport_size({"width": 2000, "height": 1125})
+                page.evaluate("""({data, filters}) => {
+                    frappe.datetime.str_to_user = date => date.split('-').reverse().join('-');
+                    document.body.style.width = '2000px';
+                    const view = {get_filter_value: key => filters[key]};
+                    document.body.innerHTML = hodSafetyPlaceholder(view, data);
+                }""", {"data": safety, "filters": {"site": [r["site"] for r in rows], "end_date": end_date}})
+                capture_board('.hod-safety-first-slide', 2000, 'Isambane SHE Performance')
+                page.set_viewport_size({"width": 1600, "height": 1000})
+            for row in rows:
+                page.evaluate("""row => {
+                    document.body.style.width = '1600px';
+                    document.body.innerHTML = hodDashboard(row, 'Production and Engineering');
+                    const board = document.querySelector('.hod-performance-dashboard');
+                    board.classList.add('hod-export-dashboard');
+                    board.style.width = '1600px';
+                    board.querySelectorAll('button, [hidden], .hod-downtime-class-detail').forEach(el => el.remove());
+                }""", row)
+                capture_board('.hod-performance-dashboard', 1600, row['site']+' · Production and Engineering')
         finally:
             browser.close()
     return slides
