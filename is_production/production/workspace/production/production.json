@@ -16,58 +16,8 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Production Dashboard",
-   "link_count": 0,
-   "link_to": "production-dashboard",
-   "link_type": "Page",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Site Volume Tracking",
-   "link_count": 0,
-   "link_to": "CEO Dashboard 1",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Monthly Volume Graphs",
-   "link_count": 0,
-   "link_to": "CEO Dashboard One Graphs",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Hourly Dashboard",
-   "link_count": 0,
-   "link_to": "Hourly Dashboard",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Production Efficiency (Weekly)",
-   "link_count": 0,
-   "link_to": "Production Efficiency",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
    "label": "Planning",
-   "link_count": 0,
+   "link_count": 5,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -126,7 +76,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Diesel",
-   "link_count": 0,
+   "link_count": 1,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -145,7 +95,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Production Drilling and Diesel",
-   "link_count": 0,
+   "link_count": 11,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -264,7 +214,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Management Dashboards",
-   "link_count": 6,
+   "link_count": 7,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -332,6 +282,16 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Production Dashboard",
+   "link_count": 0,
+   "link_to": "production-dashboard",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Breakdowns and Lost Hours",
    "link_count": 5,
    "link_type": "DocType",
@@ -392,7 +352,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Reporting",
-   "link_count": 20,
+   "link_count": 24,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -596,9 +556,49 @@
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Site Volume Tracking",
+   "link_count": 0,
+   "link_to": "CEO Dashboard 1",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Monthly Volume Graphs",
+   "link_count": 0,
+   "link_to": "CEO Dashboard One Graphs",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Hourly Dashboard",
+   "link_count": 0,
+   "link_to": "Hourly Dashboard",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Production Efficiency (Weekly)",
+   "link_count": 0,
+   "link_to": "Production Efficiency",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
   }
  ],
- "modified": "2026-11-11 20:50:44.237887",
+ "modified": "2026-12-14 15:48:08.000000",
  "modified_by": "Administrator",
  "module": "Production",
  "name": "Production",
