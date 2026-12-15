@@ -213,23 +213,24 @@ def get_data(filters=None):
                     excluded_machine_keys=excluded_keys,
                 )
 
-                # HOD_MONTH_END_GAUGE_SOURCE_V1
-                # Only the six Engineering gauges use these values.
-                row["engineering"]["month_end_category_averages"] = (
-                    get_hod_month_end_gauge_averages(
-                        site=row["site"],
-                        start_date=row["start_date"],
-                        end_date=row["end_date"],
-                        au_target_filter=(
-                            filters.get("au_target_filter")
-                            or report.DEFAULT_AU_TARGET_FILTER
-                        ),
-                        asset_ownership=(
-                            filters.get("asset_ownership")
-                            or report.DEFAULT_ASSET_OWNERSHIP
-                        ),
+                if fleet.get("formula") == report.INDUSTRY:
+                    row["engineering"]["formula"] = report.INDUSTRY
+                else:
+                    row["engineering"]["month_end_category_averages"] = (
+                        get_hod_month_end_gauge_averages(
+                            site=row["site"],
+                            start_date=row["start_date"],
+                            end_date=row["end_date"],
+                            au_target_filter=(
+                                filters.get("au_target_filter")
+                                or report.DEFAULT_AU_TARGET_FILTER
+                            ),
+                            asset_ownership=(
+                                filters.get("asset_ownership")
+                                or report.DEFAULT_ASSET_OWNERSHIP
+                            ),
+                        )
                     )
-                )
                 # Excluded machines must not contribute to the
                 # HOD downtime rankings or contributor summaries.
                 eligible_downtime_machines = [
@@ -1230,6 +1231,9 @@ def get_hod_reliability(site, start_date, end_date, fleet):
             )
             if adjusted_required > 0 else None
         )
+
+        if fleet.get("formula") == report.INDUSTRY:
+            result[category]["adjusted_utilisation"] = fleet["category_averages"][category]["including"]["util"]
 
         result[category]["planned"]["hours"] = round(planned, 1)
         planned_work = float(category_downtime.get("work") or 0)

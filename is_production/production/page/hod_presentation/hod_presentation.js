@@ -96,24 +96,26 @@ const HOD_PRESENTATION_FILTERS = [
                 "All Assets"
             ],
             reqd: 1,
-            default: "Isambane & Excavo Assets"
+            default: "All Assets"
         },
         {
             fieldname: "au_target_filter",
             label: __("A & U Target"),
             fieldtype: "Select",
             options: [
-                "100% A & U",
-                "85% A & U"
+                { value: "Industry Formula", label: "Industry Formula" },
+                { value: "100% A & U", label: "Isambane Formula 100% A & U" },
+                { value: "85% A & U", label: "Isambane Formula 85% A & U" }
             ],
             reqd: 1,
-            default: "85% A & U"
+            default: "Industry Formula"
         },
         {
             fieldname: "presentation_type",
             label: __("Presentation Type"),
             fieldtype: "Select",
             options: [
+                "All",
                 "Production",
                 "Engineering",
                 "Production and Engineering",
@@ -133,6 +135,26 @@ frappe.pages["hod-presentation"].on_page_show = function (wrapper) {
     return wrapper.hod_presentation.show();
 };
 
+// Store only the ordered site selection, isolated by Desk user and browser origin.
+function hodSitePreference(value) {
+    const user = frappe.session?.user;
+    if (!user || user === "Guest") return [];
+    const key = "hod-presentation:sites:" + user;
+    try {
+        if (value === undefined) {
+            const saved = JSON.parse(localStorage.getItem(key) || "[]");
+            return Array.isArray(saved) && saved.every(site => typeof site === "string")
+                ? normaliseHodSites(saved) : [];
+        }
+        const sites = [...new Set(normaliseHodSites(value))];
+        if (sites.length) localStorage.setItem(key, JSON.stringify(sites));
+        else localStorage.removeItem(key);
+    } catch {
+        // Storage may be disabled. Keep the page functional without persistence.
+    }
+    return [];
+}
+
 class HodPresentationPage {
     constructor(wrapper) {
         this.page = frappe.ui.make_app_page({parent: wrapper, title: __("HOD Presentation"), single_column: true});
@@ -143,7 +165,7 @@ class HodPresentationPage {
         for (const definition of HOD_PRESENTATION_FILTERS) {
             const control = frappe.ui.form.make_control({
                 parent: $('<div class="col-sm-6 col-lg-3"></div>').appendTo($filters),
-                df: {...definition, onchange: () => this.filter_changed()},
+                df: {...definition, onchange: () => this.filter_changed(definition.fieldname)},
                 render_input: true
             });
             this.filters[definition.fieldname] = control;
@@ -167,6 +189,8 @@ class HodPresentationPage {
                 await this.filters[definition.fieldname].set_value(definition.default);
             }
         }
+        const previousSites = hodSitePreference();
+        if (previousSites.length) await this.filters.site.set_value(previousSites);
         this.applying_filters = false;
     }
 
@@ -192,11 +216,13 @@ class HodPresentationPage {
         } finally {
             this.applying_filters = false;
         }
+        if (options.site !== undefined) hodSitePreference(this.get_filter_value("site") || []);
         return this.refresh();
     }
 
-    filter_changed() {
+    filter_changed(field) {
         if (this.applying_filters) return;
+        if (field === "site") hodSitePreference(this.get_filter_value("site") || []);
         ++this.sequence;
         this.$download.prop("disabled", true);
         this.$content.empty();
@@ -234,7 +260,9 @@ class HodPresentationPage {
 
             let safetyData = null;
 
-            if (presentationType === "Safety") {
+            const all = presentationType === "All";
+            const sites = [...new Set(normaliseHodSites(filters.site))];
+            if (all || presentationType === "Safety") {
                 const response = await frappe.call({
                     method: "is_production.production.page.hod_presentation.hod_presentation.get_hod_safety_data",
                     args: {
@@ -250,7 +278,12 @@ class HodPresentationPage {
                 if (sequence !== this.sequence) return;
 
                 safetyData = response.message;
-            } else {
+                if (all && !hodSameSites(sites, safetyData?.safe_days_sites)) {
+                    this.$status.text(__("All requires Safety access and configuration for every selected site."));
+                    return;
+                }
+            }
+            if (presentationType !== "Safety") {
                 const response = await frappe.call({
                     method: "is_production.production.page.hod_presentation.hod_presentation.get_data",
                     args: {
@@ -263,6 +296,17 @@ class HodPresentationPage {
 
                 this.view.data =
                     response.message?.result || [];
+                if (all) {
+                    const rows = this.view.data;
+                    if (!hodSameSites(sites, rows.map(row => row.site)) ||
+                        rows.some(row => !row.engineering)) {
+                        this.view.data = [];
+                        this.$status.text(__("Production and Engineering data is required for every selected site."));
+                        return;
+                    }
+                    const bySite = new Map(rows.map(row => [row.site, row]));
+                    this.view.data = sites.map(site => bySite.get(site));
+                }
             }
 
             await renderHodPresentationLayout(
@@ -271,7 +315,10 @@ class HodPresentationPage {
 
             if (sequence !== this.sequence) return;
 
-            const complete = presentationType === "Safety"
+            const complete = all
+                ? this.$content.find(".hod-safety-first-slide").length === 1 &&
+                    this.$content.find(".hod-performance-dashboard").length === sites.length
+                : presentationType === "Safety"
                 ? Boolean(safetyData) &&
                     this.$content.find(
                         ".hod-safety-first-slide"
@@ -306,6 +353,12 @@ class HodPresentationPage {
     }
 }
 
+
+function hodSameSites(expected, actual) {
+    if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+    const available = new Set(actual);
+    return expected.every(site => available.has(site));
+}
 
 function normaliseHodSites(value) {
     if (Array.isArray(value)) {
@@ -436,7 +489,7 @@ function hodAveragePair(averages, metric) {
         return `<span class="hod-${colour}">${hodPercent(value)}</span>`;
     }).join(' / ');
 }
-function hodGauge(category, metric, averages, swingAverages) {
+function hodGauge(category, metric, averages, swingAverages, industry = false) {
     // HOD_GAUGE_MAX_SCOPE_V1
     // Display the higher Production or Overall (Production + Swing) percentage.
     // Keep underlying A&U calculations unchanged.
@@ -445,7 +498,7 @@ function hodGauge(category, metric, averages, swingAverages) {
     const availableValues = [productionValue, overallValue]
         .filter(value => value !== null);
     const value = hodCapAuPercent(
-        availableValues.length
+        industry ? overallValue : availableValues.length
             ? Math.max(...availableValues)
             : null
     );
@@ -459,7 +512,7 @@ function hodGauge(category, metric, averages, swingAverages) {
             <path d="M 20 80 A 70 70 0 0 1 160 80" pathLength="100" fill="none" stroke="#e3e8ef" stroke-width="13"/>
             <path class="hod-gauge-${band}" d="M 20 80 A 70 70 0 0 1 160 80" pathLength="100" fill="none" stroke="${stroke}" stroke-width="13" stroke-dasharray="${progress} 100"/>
             <text x="18" y="99" class="hod-gauge-tick" fill="#24476c" font-family="Arial" font-size="10">0</text><text x="149" y="99" class="hod-gauge-tick" fill="#24476c" font-family="Arial" font-size="10">100</text>
-            <text x="90" y="53" text-anchor="middle" fill="#17365d" font-family="Arial" font-size="9" font-weight="800">PROD + SWING</text>
+            <text x="90" y="53" text-anchor="middle" fill="#17365d" font-family="Arial" font-size="9" font-weight="800">${industry ? "FILTERED FLEET" : "PROD + SWING"}</text>
             <text x="90" y="79" text-anchor="middle" class="hod-gauge-value hod-text-${band}" fill="${text}" font-family="Arial" font-size="27" font-weight="800">${hodPercent(value)}</text>
         </svg><div class="hod-gauge-average">
             <div>
@@ -1767,10 +1820,10 @@ function hodDashboard(
 
                 <div class="hod-domain-heading"><div><h3>Engineering</h3><span>Availability &amp; utilisation</span></div><div class="hod-header-legend"><span>Availability ${hodMetricLegend('avail')}</span><span>Utilisation ${hodMetricLegend('util')}</span></div></div>
                 <div class="hod-domain-main hod-engineering-main"><h4 class="hod-engineering-summary-heading">
-                        <span>Fleet averages · all filtered machines</span>
+                        <span>Fleet averages · ${engineering.formula === "Industry Formula" ? "Industry Formula · Utilisation = Use of Availability" : "all filtered machines"}</span>
                         <button type="button" class="hod-view-au-detail" data-site="${hodEscape(row.site)}" data-from="${hodEscape(row.start_date)}" data-to="${hodEscape(row.end_date)}">View Detail</button>
                     </h4>
-                    ${['avail','util'].map(metric=>`<div class="hod-gauge-row"><strong class="hod-gauge-label">${metric==='avail'?'Availability':'Utilisation'}</strong>${['Excavator','Dozer','ADT'].map(category=>hodGauge(category,metric,engineering.month_end_category_averages?.[category],engineering.category_averages?.[category])).join('')}</div>`).join('')}
+                    ${['avail','util'].map(metric=>`<div class="hod-gauge-row"><strong class="hod-gauge-label">${metric==='avail'?'Availability':'Utilisation'}</strong>${['Excavator','Dozer','ADT'].map(category=>hodGauge(category,metric,(engineering.month_end_category_averages ?? engineering.category_averages)?.[category],engineering.category_averages?.[category],engineering.formula === "Industry Formula")).join('')}</div>`).join('')}
                     </div>
 ${hodProblemMachinesPanel(engineering)}
             </section>`}
@@ -2191,6 +2244,20 @@ function bindHodDetailButtons(view) {
     view.page.main.find('.hod-view-au-detail').off('click').on('click', function () {
         const button = $(this);
 
+        if (view.get_filter_value("au_target_filter") === "Industry Formula") {
+            const scope = view.get_filter_value("machine_scope");
+            const owner = view.get_filter_value("asset_ownership");
+            const query = new URLSearchParams({
+                from_date: button.attr("data-from"), to_date: button.attr("data-to"),
+                sites: JSON.stringify([button.attr("data-site")]), formula: "Industry Formula",
+                machine_scope: scope === "Swing/Spare Machines" ? "Spare Machines"
+                    : scope === "Production Machines" ? scope : "All Machines",
+                asset_ownership: owner === "Suppliers Assets" ? "Supplier Assets" : owner
+            });
+            window.open("/app/query-report/" + encodeURIComponent("Availability and Utilisation Engine (24)")
+                + "?" + query.toString(), "_blank", "noopener");
+            return;
+        }
         const params = new URLSearchParams({
             from_date: button.attr('data-from') || '',
             to_date: button.attr('data-to') || '',
@@ -3064,7 +3131,10 @@ async function renderHodPresentationLayout(view, safetyData = null) {
         "Production and Engineering";
 
     view.page.main.html(
-        presentationType === "Safety"
+        presentationType === "All"
+            ? hodSafetyPlaceholder(view, safetyData) +
+                view.data.map(row => hodDashboard(row, "Production and Engineering")).join("")
+            : presentationType === "Safety"
             ? hodSafetyPlaceholder(view, safetyData)
             : presentationType === "Production"
                 ? hodGroupRowsByComplex(view.data)
@@ -3100,12 +3170,19 @@ async function downloadHodPresentation(view) {
 
     if (!boards.length &&
         presentationType !== "Safety") return;
+    if (presentationType === "All" && !hodSameSites(
+        [...new Set(normaliseHodSites(view.get_filter_value("site")))],
+        boards.map(board => board.dataset.site)
+    )) {
+        frappe.msgprint(__("Refresh the presentation to load all selected sites."));
+        return;
+    }
     frappe.dom.freeze(__('Generating presentation…'));
     try {
         await frappe.require('/assets/is_production/js/html-to-image.js');
         const slides = [];
 
-        if (presentationType === "Safety") {
+        if (presentationType === "Safety" || presentationType === "All") {
             const safetyBoard = view.page.main
                 .find('.hod-safety-first-slide')
                 .get(0);
@@ -3296,7 +3373,8 @@ async function downloadHodPresentation(view) {
                     .sort();
 
                 slides.push({title:`${board.dataset.site} · ${
-                    presentationType === "Engineering"
+                    presentationType === "All" ? "Production and Engineering Performance"
+                    : presentationType === "Engineering"
                         ? "Engineering Performance"
                         : "Production Performance"
                 }`, heading_style:'dashboard',

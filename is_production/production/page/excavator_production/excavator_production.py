@@ -91,22 +91,24 @@ def fleet(row, field, fallback):
 class Production:
     def __init__(self):
         self.trucks = set()
+        self.by_hour = defaultdict(set)
         self.bcm = Decimal(0)
         self.loads = self.known = 0
         self.weighted_km = 0
-        self.bands = defaultdict(set)
+        self.bands = set()
 
     def add(self, row, truck):
         self.bcm += Decimal(str(row.get("bcms") or 0))
         if truck:
             self.trucks.add(truck)
+            self.by_hour[row.get("parent")].add(truck)
         loads = int(row.get("loads") or 0)
         if loads <= 0:
             return
         self.loads += loads
         label, km = distance(row.get("exc_hauling_distance_meter"))
-        self.bands[label].add(truck or "No ID")
         if km is not None:
+            self.bands.add(label.removesuffix(" km"))
             self.known += loads
             self.weighted_km += km * loads
 
@@ -114,14 +116,9 @@ class Production:
     def average(self):
         return self.weighted_km / self.known if self.known else None
 
-    def lines(self):
-        active = set()
-        for label in sorted(self.bands, key=lambda b: (b == "Not recorded", re.split(r"\D+", b)[0].zfill(8), b.replace("–", "~"))):
-            active.update(self.bands[label])
-            yield label, sorted(self.bands[label])
-        unused = self.trucks - active
-        if unused:
-            yield "No loads", sorted(unused)
+    def average_trucks(self, hours):
+        # Recorded hours with no assignment contribute zero to the daily mean.
+        return sum(map(len, self.by_hour.values())) / hours if hours else None
 
 
 def aggregate(loads):
@@ -165,12 +162,19 @@ def daily_report(site: str, prod_date: str, pdf: int = 0):
     parents = frappe.get_list(
         "Hourly Production",
         filters={"location": site, "prod_date": day, "docstatus": ["<", 2]},
-        fields=["name", "hour_slot"], limit_page_length=0,
+        fields=["name", "hour_slot"], order_by="modified desc, name desc", limit_page_length=0,
     )
     if not parents:
         return None
-    total, machines = aggregate(_loads(parents))
-    hours = recorded_hours(parents)
+    # Keep the newest visible document per operational hour.
+    unique = {}
+    for row in parents:
+        if recorded_hours([row]):
+            unique.setdefault(int(row["hour_slot"].split(":")[0]), row)
+    if not unique:
+        return None
+    total, machines = aggregate(_loads(list(unique.values())))
+    hours = len(unique)
     period = f"{day:%d %b %Y}, 06:00 – {day + timedelta(days=1):%d %b %Y}, 06:00 SAST"
     pages = render(site, period, hours, total, machines)
     if pdf:
