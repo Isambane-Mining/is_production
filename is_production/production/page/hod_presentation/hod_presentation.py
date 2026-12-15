@@ -179,124 +179,133 @@ def get_data(filters=None):
     # Frappe Script Reports return columns/result plus optional metadata. The
     # empty HOD result has two fields; a populated result has five. Keep both.
     fields = ('columns', 'result', 'message', 'chart', 'report_summary', 'skip_total_row')
+    # HOD_PRODUCTION_ONLY_OPTIMIZATION_V1
+    production_only = (
+        (filters or {}).get("presentation_type") == "Production"
+    )
+
     result = dict(zip(fields, report.execute(filters or {})))
     if result.get('result'):
-        module = report._load_daily_availability_module()
+        module = (
+            None if production_only
+            else report._load_daily_availability_module()
+        )
         for row in result['result']:
-            fleet = build_grid_data(
-                module, site=row['site'], start_date=row['start_date'], end_date=row['end_date'],
-                machine_scope=report._dashboard_machine_scope(filters.get('machine_scope') or report.DEFAULT_MACHINE_SCOPE),
-                au_target_filter=filters.get('au_target_filter') or report.DEFAULT_AU_TARGET_FILTER,
-                asset_ownership=filters.get('asset_ownership') or report.DEFAULT_ASSET_OWNERSHIP,
-            )
-            count_plan = report.get_latest_hod_monthly_plan(
-                row['site'], row['end_date']
-            )
-            if not count_plan:
-                frappe.throw(
-                    "No Monthly Production Planning record found "
-                    "for the selected site and End Date."
+            if not production_only:
+                fleet = build_grid_data(
+                    module, site=row['site'], start_date=row['start_date'], end_date=row['end_date'],
+                    machine_scope=report._dashboard_machine_scope(filters.get('machine_scope') or report.DEFAULT_MACHINE_SCOPE),
+                    au_target_filter=filters.get('au_target_filter') or report.DEFAULT_AU_TARGET_FILTER,
+                    asset_ownership=filters.get('asset_ownership') or report.DEFAULT_ASSET_OWNERSHIP,
+                )
+                count_plan = report.get_latest_hod_monthly_plan(
+                    row['site'], row['end_date']
+                )
+                if not count_plan:
+                    frappe.throw(
+                        "No Monthly Production Planning record found "
+                        "for the selected site and End Date."
+                    )
+
+                excluded_keys = get_hod_excluded_machine_keys(count_plan)
+                row['engineering'] = build_dashboard(
+                    module, fleet, row['site'],
+                    excluded_machine_keys=excluded_keys,
                 )
 
-            excluded_keys = get_hod_excluded_machine_keys(count_plan)
-            row['engineering'] = build_dashboard(
-                module, fleet, row['site'],
-                excluded_machine_keys=excluded_keys,
-            )
-
-            # HOD_MONTH_END_GAUGE_SCOPE_V2
-            # Only the Engineering gauges use Month End totals.
-            row["engineering"]["month_end_category_averages"] = (
-                get_hod_month_end_gauge_averages(
-                    site=row["site"],
-                    start_date=row["start_date"],
-                    end_date=row["end_date"],
-                    au_target_filter=(
-                        filters.get("au_target_filter")
-                        or report.DEFAULT_AU_TARGET_FILTER
-                    ),
-                    asset_ownership=(
-                        filters.get("asset_ownership")
-                        or report.DEFAULT_ASSET_OWNERSHIP
-                    ),
+                # HOD_MONTH_END_GAUGE_SOURCE_V1
+                # Only the six Engineering gauges use these values.
+                row["engineering"]["month_end_category_averages"] = (
+                    get_hod_month_end_gauge_averages(
+                        site=row["site"],
+                        start_date=row["start_date"],
+                        end_date=row["end_date"],
+                        au_target_filter=(
+                            filters.get("au_target_filter")
+                            or report.DEFAULT_AU_TARGET_FILTER
+                        ),
+                        asset_ownership=(
+                            filters.get("asset_ownership")
+                            or report.DEFAULT_ASSET_OWNERSHIP
+                        ),
+                    )
                 )
-            )
-            # Excluded machines must not contribute to the
-            # HOD downtime rankings or contributor summaries.
-            eligible_downtime_machines = [
-                machine
-                for machine in fleet['machines']
-                if str(machine.get('machine') or '').strip().casefold()
-                not in excluded_keys
-            ]
+                # Excluded machines must not contribute to the
+                # HOD downtime rankings or contributor summaries.
+                eligible_downtime_machines = [
+                    machine
+                    for machine in fleet['machines']
+                    if str(machine.get('machine') or '').strip().casefold()
+                    not in excluded_keys
+                ]
 
-            row['engineering']['reliability'] = get_hod_reliability(
-                site=row['site'],
-                start_date=row['start_date'],
-                end_date=row['end_date'],
-                fleet=fleet,
-            )
-            row['engineering']['breakdown_summary'] = get_hod_breakdown_summary(
-                site=row['site'],
-                start_date=row['start_date'],
-                end_date=row['end_date'],
-                machines=eligible_downtime_machines,
-            )
-            # Production graph: entire monthly planning period
-            # through the selected HOD End Date.
-            monthly_plan = report.get_latest_hod_monthly_plan(
-                row['site'], row['end_date']
-            )
-
-            if not monthly_plan:
-                frappe.throw(
-                    "No Monthly Production Planning record found "
-                    "for the selected site and End Date."
-                )
-
-            row['engineering']['downtime_contributors'] = (
-                get_hod_breakdown_summary(
+                row['engineering']['reliability'] = get_hod_reliability(
                     site=row['site'],
-                    start_date=monthly_plan.prod_month_start_date,
+                    start_date=row['start_date'],
+                    end_date=row['end_date'],
+                    fleet=fleet,
+                )
+                row['engineering']['breakdown_summary'] = get_hod_breakdown_summary(
+                    site=row['site'],
+                    start_date=row['start_date'],
                     end_date=row['end_date'],
                     machines=eligible_downtime_machines,
-                    all_classifications=True,
                 )
-            )
-
-            # Engineering Bottom 10 uses effective A&U lost hours.
-            effective_summary = row["engineering"][
-                "downtime_contributors"
-            ]
-
-            breakdown_summary = (
-                row["engineering"].get("breakdown_summary")
-                or {}
-            )
-
-            breakdown_summary["top_machines"] = (
-                effective_summary["top_machines"]
-            )
-
-            # HOD_SPARE_DOWNTIME_HIGHLIGHT_V1
-            # Display-only classification for the downtime table.
-            spare_machine_keys = {
-                str(machine.get("machine") or "").strip().casefold()
-                for machine in eligible_downtime_machines
-                if machine.get("is_spare")
-            }
-
-            for machine in breakdown_summary.get("top_machines") or []:
-                machine["is_spare"] = (
-                    str(machine.get("fleet") or "").strip().casefold()
-                    in spare_machine_keys
+                # Production graph: entire monthly planning period
+                # through the selected HOD End Date.
+                monthly_plan = report.get_latest_hod_monthly_plan(
+                    row['site'], row['end_date']
                 )
 
-            row["engineering"]["breakdown_summary"] = (
-                breakdown_summary
-            )
+                if not monthly_plan:
+                    frappe.throw(
+                        "No Monthly Production Planning record found "
+                        "for the selected site and End Date."
+                    )
 
-            # Both exported slides share the exact same filtered Engine snapshot.
+                row['engineering']['downtime_contributors'] = (
+                    get_hod_breakdown_summary(
+                        site=row['site'],
+                        start_date=monthly_plan.prod_month_start_date,
+                        end_date=row['end_date'],
+                        machines=eligible_downtime_machines,
+                        all_classifications=True,
+                    )
+                )
+
+                # Engineering Bottom 10 uses effective A&U lost hours.
+                effective_summary = row["engineering"][
+                    "downtime_contributors"
+                ]
+
+                breakdown_summary = (
+                    row["engineering"].get("breakdown_summary")
+                    or {}
+                )
+
+                breakdown_summary["top_machines"] = (
+                    effective_summary["top_machines"]
+                )
+
+                # HOD_SPARE_DOWNTIME_HIGHLIGHT_V1
+                # Display-only classification for the downtime table.
+                spare_machine_keys = {
+                    str(machine.get("machine") or "").strip().casefold()
+                    for machine in eligible_downtime_machines
+                    if machine.get("is_spare")
+                }
+
+                for machine in breakdown_summary.get("top_machines") or []:
+                    machine["is_spare"] = (
+                        str(machine.get("fleet") or "").strip().casefold()
+                        in spare_machine_keys
+                    )
+
+                row["engineering"]["breakdown_summary"] = (
+                    breakdown_summary
+                )
+
+                # Both exported slides share the exact same filtered Engine snapshot.
 
             # HOD_BCM_PER_MAN_V1
             # Count currently active employees assigned to site Branch.
@@ -327,7 +336,8 @@ def get_data(filters=None):
                 end_date=row["end_date"],
             )
 
-            row['fleet_summary_html'] = render_grids(fleet)
+            if not production_only:
+                row['fleet_summary_html'] = render_grids(fleet)
     return result
 
 
@@ -1321,22 +1331,20 @@ def get_hod_breakdown_details(machine, site, from_date, to_date):
 
 # HOD_SHE_LIVE_DATA_V1
 @frappe.whitelist()
-def get_hod_safety_data(sites=None, end_date=None):
+def get_hod_safety_data(
+    sites=None, end_date=None, selected_sites_only=0
+):
     """Read authorized Safety data for the HOD presentation.
 
     Monthly LTIFR uses complete calendar months. Incidents in an
     incomplete current month may be displayed without an LTIFR rate.
     """
-    import calendar
-    from datetime import date
-
     from frappe.utils import getdate, nowdate
 
     from safety.safety.report.monthly_she_performance import (
         monthly_she_performance as she,
     )
     from safety.safety.report.site_safe_days.site_safe_days import (
-        get_filtered_snapshot,
         resolve_safety_dashboard_sites,
     )
 
@@ -1367,20 +1375,20 @@ def get_hod_safety_data(sites=None, end_date=None):
     for site in requested:
         report.check_hod_site_access(site)
 
-    # HOD_SHE_DECOUPLED_AUTHORIZATION_V1
-    # HOD Production sites were validated above.
-    # Safety authorization is resolved independently below.
-    config = frappe.get_single("Site Start Dates")
-    operations = {
-        row.get("site"): row.get("operation")
-        for row in config.get("site_and_start_date", [])
-    }
-    # END HOD_SHE_DECOUPLED_AUTHORIZATION_V1
 
     # HOD_SHE_INDEPENDENT_SAFETY_SCOPE_V1
     # Safety graphs and tables use the same authorized Safety scope.
     # The requested HOD sites remain validated above for Production.
     safety_sites = resolve_safety_dashboard_sites()
+
+    # Restrict standalone Safety presentations to requested sites.
+    # Preserve existing callers and authorization checks.
+    if frappe.utils.cint(selected_sites_only):
+        requested_sites = set(requested)
+        safety_sites = [
+            site for site in safety_sites
+            if site in requested_sites
+        ]
 
     safe_days_sites = []
 
@@ -1398,508 +1406,9 @@ def get_hod_safety_data(sites=None, end_date=None):
             frappe.PermissionError,
         )
 
-    # Only classified sites contribute to Mining/Workshop graphs.
-    graph_sites = [
-        site for site in safe_days_sites
-        if operations.get(site) in ("Mining", "Workshop")
-    ]
-
-    groups = {
-        "mining": [
-            site for site in graph_sites
-            if operations[site] == "Mining"
-        ],
-        "workshop": [
-            site for site in graph_sites
-            if operations[site] == "Workshop"
-        ],
-        "combined": graph_sites,
-    }
-    # END HOD_SHE_INDEPENDENT_SAFETY_SCOPE_V1
-
-    # HOD_SHE_HISTORICAL_X_AXIS_V1
-    first_month = date(selected_date.year, 1, 1)
-    history_start = date(selected_date.year - 2, 1, 1)
-    months = list(range(1, selected_date.month + 1))
-
-    def build_graph(group_sites):
-        if not group_sites:
-            return {
-                "sites": [],
-                "months": [],
-                "message": "No sites selected for this operation.",
-            }
-
-        incidents, types_by_parent = she.fetch_incidents(
-            group_sites,
-            history_start,
-            selected_date,
-        )
-
-        aggregates = she.aggregate_incidents(
-            incidents,
-            types_by_parent,
-        )
-
-        lti_sets = aggregates[2]
-
-        # Preserve the existing Safety report's distinction between
-        # Draft and Submitted incident documents.
-        monthly_lti = {}
-        for month in months:
-            key = (selected_date.year, month)
-            monthly_lti[month] = sum(
-                len(lti_sets.get((key, status), set()))
-                for status in ("Draft", "Submitted")
-            )
-
-        # Only full reporting months may supply an LTIFR rate.
-        last_day = calendar.monthrange(
-            selected_date.year, selected_date.month
-        )[1]
-
-        complete_month = (
-            selected_date.month
-            if selected_date.day == last_day
-            else selected_date.month - 1
-        )
-
-        complete_hours = {}
-        draft_months = set()
-
-        if complete_month:
-            last_complete = date(
-                selected_date.year,
-                complete_month,
-                calendar.monthrange(
-                    selected_date.year, complete_month
-                )[1],
-            )
-
-            _, _, complete_hours = she.fetch_verified_monthly_data(
-                group_sites,
-                first_month,
-                last_complete,
-            )
-
-            # Determine whether an otherwise calculable result uses
-            # Draft monthly hours, without changing their status.
-            monthly_records = frappe.get_all(
-                "Monthly SHE Data",
-                filters={
-                    "site": ["in", group_sites],
-                    "reporting_month": [
-                        "between",
-                        [first_month, last_complete],
-                    ],
-                    "verification_status": "Draft",
-                    "hours_recorded": 1,
-                },
-                fields=["reporting_month"],
-                limit_page_length=0,
-            )
-
-            draft_months = {
-                (
-                    getdate(row.reporting_month).year,
-                    getdate(row.reporting_month).month,
-                )
-                for row in monthly_records
-            }
-
-        result_months = []
-        cumulative_lti = 0
-        cumulative_hours = 0
-        hours_complete = True
-        provisional = False
-
-        for month in months:
-            key = (selected_date.year, month)
-            cumulative_lti += monthly_lti[month]
-
-            is_complete_month = month <= complete_month
-            hours = complete_hours.get(key) if is_complete_month else None
-
-            if hours is None:
-                hours_complete = False
-            else:
-                cumulative_hours += hours
-
-            if key in draft_months:
-                provisional = True
-
-            rate = (
-                she.calculate_rate(cumulative_lti, cumulative_hours)
-                if is_complete_month and hours_complete
-                else None
-            )
-
-            result_months.append({
-                "month": f"{selected_date.year}-{month:02d}",
-                "label": calendar.month_abbr[month],
-                "lti": monthly_lti[month],
-                "ytd_ltifr": rate,
-                "provisional": bool(rate is not None and provisional),
-                "complete_period": is_complete_month,
-            })
-
-        # HOD_SHE_JAN_TO_DEC_X_AXIS_V1
-        # Keep future months visible without inventing actual results.
-        # Append only after all actual-period calculations are complete.
-        for month in range(selected_date.month + 1, 13):
-            result_months.append({
-                "month": f"{selected_date.year}-{month:02d}",
-                "label": calendar.month_abbr[month],
-                "lti": None,
-                "ytd_ltifr": None,
-                "provisional": False,
-                "complete_period": False,
-            })
-        # END HOD_SHE_JAN_TO_DEC_X_AXIS_V1
-
-        annual = []
-
-        for year in range(selected_date.year - 2, selected_date.year + 1):
-            final_month = (
-                selected_date.month
-                if year == selected_date.year
-                else 12
-            )
-
-            annual_lti = sum(
-                len(lti_sets.get(((year, month), status), set()))
-                for month in range(1, final_month + 1)
-                for status in ("Draft", "Submitted")
-            )
-
-            if year == selected_date.year:
-                last_result = result_months[selected_date.month - 1]
-                annual_rate = last_result["ytd_ltifr"]
-                annual_provisional = last_result["provisional"]
-            else:
-                year_start = date(year, 1, 1)
-                year_end = date(year, 12, 31)
-
-                _, _, annual_hours = she.fetch_verified_monthly_data(
-                    group_sites,
-                    year_start,
-                    year_end,
-                )
-
-                values = [
-                    annual_hours.get((year, month))
-                    for month in range(1, 13)
-                ]
-
-                complete = all(
-                    value is not None for value in values
-                )
-
-                annual_rate = (
-                    she.calculate_rate(annual_lti, sum(values))
-                    if complete
-                    else None
-                )
-
-                annual_provisional = False
-
-                if annual_rate is not None:
-                    draft_records = frappe.get_all(
-                        "Monthly SHE Data",
-                        filters={
-                            "site": ["in", group_sites],
-                            "reporting_month": [
-                                "between",
-                                [year_start, year_end],
-                            ],
-                            "verification_status": "Draft",
-                            "hours_recorded": 1,
-                        },
-                        fields=["name"],
-                        limit_page_length=1,
-                    )
-                    annual_provisional = bool(draft_records)
-
-            annual.append({
-                "year": year,
-                "label": str(year),
-                "lti": annual_lti,
-                "ytd_ltifr": annual_rate,
-                "provisional": annual_provisional,
-                "period_type": (
-                    "annual_ytd"
-                    if year == selected_date.year
-                    else "annual"
-                ),
-            })
-
-        return {
-            "sites": group_sites,
-            "annual": annual,
-            "months": result_months,
-            "message": None,
-        }
-
-    graphs = {
-        name: build_graph(group_sites)
-        for name, group_sites in groups.items()
-    }
-
-    # HOD_SHE_TARGET_MAPPING_V1
-    # Reuse each site's configured LTIFR target.
-    # Do not average targets or substitute the company target.
-    site_targets = {
-        row.get("site"): row.get("ltifr_target")
-        for row in config.get("site_and_start_date", [])
-    }
-
-    for group_name, group_sites in groups.items():
-        values = [site_targets.get(site) for site in group_sites]
-
-        target = None
-
-        if values and all(value is not None for value in values):
-            numeric_values = [float(value) for value in values]
-
-            if all(value == numeric_values[0] for value in numeric_values):
-                target = numeric_values[0]
-
-        graphs[group_name]["target"] = target
-    # END HOD_SHE_TARGET_MAPPING_V1
-
-    # HOD_SHE_ALL_SITE_TABLES_V1
-    # Reuse the authorized Safety sites resolved above.
-    snapshot = get_filtered_snapshot({
-        "site": safe_days_sites,
-        "to_date": selected_date.strftime("%Y-%m-%d"),
-    })
-
-    safe_days = {}
-
-    for site in safe_days_sites:
-        row = (snapshot.get("rows") or {}).get(site) or {}
-
-        safe_days[site] = {
-            "lti_free_days": row.get("lti_free_days"),
-            "scratch_free_days": row.get("tif_days"),
-        }
-    # END HOD_SHE_ALL_SITE_TABLES_V1
-
-    # HOD_SHE_INCIDENT_CARDS_V1
-    # All source records are restricted to the already authorized
-    # HOD + Safety site intersection.
-    historical_incidents, incident_types = she.fetch_incidents(
-        safe_days_sites,
-        date(2000, 1, 1),
-        selected_date,
+    return she.get_safety_presentation_data(
+        requested=requested,
+        safe_days_sites=safe_days_sites,
+        selected_date=selected_date,
     )
-
-    incident_names = [row.name for row in historical_incidents]
-
-    incident_details = frappe.get_all(
-        "Incident Report",
-        filters={
-            "name": ["in", incident_names],
-            "site": ["in", safe_days_sites],
-        } if incident_names else {
-            "name": ["=", "__NO_INCIDENT__"],
-        },
-        fields=[
-            "name",
-            "site",
-            "company",
-            "datetime_incident",
-            "description_of_the_event",
-            "event_category",
-        ],
-        limit_page_length=0,
-    )
-
-    categories = {
-        "mtc": she.CATEGORY_TYPES["Medical Treatment"],
-        "first_aid": she.CATEGORY_TYPES["First Aid Case"],
-        "damage": (
-            she.CATEGORY_TYPES["Property Damage"]
-            | she.CATEGORY_TYPES["TMM Incidents"]
-        ),
-    }
-
-    latest = {key: None for key in categories}
-    qualified = []
-
-    for incident in incident_details:
-        # Match Site Safe Days' incident-only event policy.
-        event_category = (incident.event_category or "").strip()
-
-        if event_category and event_category != "Incident (INC)":
-            continue
-
-        types = incident_types.get(incident.name, set())
-
-        # Reuse the Monthly SHE injury classifications.
-        incident_is_tif = bool(types.intersection(she.INJURY_TYPES))
-
-        if incident_is_tif:
-            qualified.append(incident)
-
-        # HOD_SHE_SELECTED_MONTH_INCIDENT_CARDS_V1
-        # Keep historical incidents for Free Days calculations.
-        # Restrict only MTC, First Aid and Damage cards to
-        # the selected reporting month.
-        incident_date = getdate(incident.datetime_incident)
-
-        if (
-            incident_date.year != selected_date.year
-            or incident_date.month != selected_date.month
-        ):
-            continue
-        # END HOD_SHE_SELECTED_MONTH_INCIDENT_CARDS_V1
-
-        for category, accepted in categories.items():
-            if not types.intersection(accepted):
-                continue
-
-            previous = latest[category]
-
-            if (
-                previous is None
-                or incident.datetime_incident > previous.datetime_incident
-            ):
-                latest[category] = incident
-
-    def latest_summary(incident):
-        if incident is None:
-            return None
-
-        description = " ".join(
-            str(incident.description_of_the_event or "").split()
-        )
-
-        return {
-            "site": incident.site,
-            "date": str(incident.datetime_incident)[:10],
-            "description": description[:220],
-        }
-
-    mining_sites = set(groups["mining"])
-    authorized_sites = set(graph_sites)
-
-    group_definitions = {
-        "mining": {
-            "sites": mining_sites,
-            "company": None,
-        },
-        "isambane": {
-            "sites": authorized_sites,
-            "company": "Isambane Mining (Pty) Ltd",
-        },
-        "plot22": {
-            "sites": authorized_sites
-                & {"Plot 22", "Plot 22 Workshop"},
-            "company": None,
-        },
-    }
-
-    # A days-since-last-incident value requires an actual
-    # qualifying incident or a reliable group reporting baseline.
-    configured_starts = {
-        row.get("site"): getdate(row.get("start_date"))
-        for row in config.get("site_and_start_date", [])
-        if row.get("site") and row.get("start_date")
-    }
-
-    def scratch_free_days(definition):
-        selected_sites = definition["sites"]
-
-        if not selected_sites:
-            return None
-
-        # HOD_SHE_GROUP_SCRATCH_DAYS_ALIGNMENT_V1
-        # Match Site Safe Days: today's streak is evaluated
-        # using incidents from previous days.
-        matching = [
-            incident
-            for incident in qualified
-            if incident.site in selected_sites
-            and getdate(incident.datetime_incident) < selected_date
-            and (
-                definition["company"] is None
-                or incident.company == definition["company"]
-            )
-        ]
-
-        if matching:
-            last_date = max(
-                getdate(row.datetime_incident)
-                for row in matching
-            )
-            return max((selected_date - last_date).days - 1, 0)
-
-        # All sites need a known start date before an
-        # incident-free period can be established.
-        if not all(site in configured_starts for site in selected_sites):
-            return None
-
-        first_start = min(
-            configured_starts[site] for site in selected_sites
-        )
-
-        return max((selected_date - first_start).days, 0)
-
-    incident_summary = {
-        "mtc": latest_summary(latest["mtc"]),
-        "mining": scratch_free_days(group_definitions["mining"]),
-        "isambane": scratch_free_days(group_definitions["isambane"]),
-        "plot22": scratch_free_days(group_definitions["plot22"]),
-        "first_aid": latest_summary(latest["first_aid"]),
-        "damage": latest_summary(latest["damage"]),
-    }
-    # END HOD_SHE_INCIDENT_CARDS_V1
-
-    # HOD_SHE_MONTHLY_LOGS_V1
-    # Reuse the existing HOD and Safety authorized site scope.
-    # Include every authorized site with logs for the month.
-    logs_sites = safe_days_sites
-
-    reporting_month = date(
-        selected_date.year,
-        selected_date.month,
-        1,
-    )
-
-    monthly_logs = []
-
-    if logs_sites:
-        log_records = frappe.get_all(
-            "Monthly SHE Data",
-            filters={
-                "site": ["in", logs_sites],
-                "reporting_month": reporting_month,
-            },
-            fields=["site", "logs"],
-            order_by="site asc",
-            limit_page_length=0,
-        )
-
-        monthly_logs = [
-            {
-                "site": row.site,
-                "logs": row.logs.strip(),
-            }
-            for row in log_records
-            if row.logs and row.logs.strip()
-        ]
-    # END HOD_SHE_MONTHLY_LOGS_V1
-
-    return {
-        "end_date": selected_date.strftime("%Y-%m-%d"),
-        "sites": requested,
-        "graphs": graphs,
-        "safe_days_sites": safe_days_sites,
-        "safe_days": safe_days,
-        "incident_summary": incident_summary,
-        "monthly_logs": monthly_logs,
-        "ltifr_method": "YTD",
-        "draft_hours_policy": "Provisional",
-    }
 # END HOD_SHE_LIVE_DATA_V1

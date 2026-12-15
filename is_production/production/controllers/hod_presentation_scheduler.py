@@ -4,6 +4,7 @@ from html import escape
 from io import BytesIO
 from pathlib import Path
 import uuid
+import json
 
 import frappe
 from . import hod_schedule_policy as policy
@@ -70,15 +71,36 @@ def validate_schedule(doc):
         frappe.set_user(previous)
 
 
-def dispatch_due():
+def monday_schedule(doc):
+    return (doc.name == 'Daily HOD' and doc.frequency == 'Weekly' and doc.weekday == 'Monday'
+            and policy.send_time(doc.send_time).isoformat() == '06:00:00')
+
+
+def weekly_live_site():
+    site = frappe.local.site
+    return site == "www.isambane.co.za"
+
+
+def dispatch_weekly_hod():
+    """Only the selected LIVE site and the existing HOD schedule may auto-send."""
+    if weekly_live_site():
+        dispatch_due(weekly_only=True)
+
+
+def dispatch_due(weekly_only=False):
     """One optional hook queues each due slot once. No recovery/reconciliation job."""
     if not frappe.db.exists('DocType', SCHEDULE):
         return
     now = _now()
-    for name in frappe.get_all(SCHEDULE, filters={'enabled':1}, pluck='name'):
+    filters = {'enabled': 1}
+    if weekly_only:
+        filters.update(name='Daily HOD', frequency='Weekly', weekday='Monday', send_time='06:00:00')
+    for name in frappe.get_all(SCHEDULE, filters=filters, pluck='name'):
         try:
             doc = _schedule(name)
             if doc.get('delivery_site') != frappe.local.site:
+                continue
+            if weekly_only and not monday_schedule(doc):
                 continue
             slot = policy.due_slot(doc, now)
             if not slot:
@@ -113,29 +135,56 @@ def _claim_delivery(doc, slot, trigger):
     return key
 
 
-def _generate(doc):
+def _presentation_rows(page, filters):
+    sites = filters['site']
+    result = page.get_data(dict(filters))
+    rows = result.get('result') or []
+    validate_rows(rows, sites)
+    by_site = {row['site']: row for row in rows}
+    safety = page.get_hod_safety_data(
+        sites=list(sites), end_date=filters['end_date'], selected_sites_only=1
+    )
+    if not safety or set(safety.get('safe_days_sites') or []) != set(sites):
+        raise ValueError("Safety coverage differs from the scheduled sites. No email queued.")
+    return [by_site[site] for site in sites], safety
+
+
+def _generate(doc, *, preview_sunday=None):
     from is_production.production.page.hod_presentation import hod_presentation as page
     from is_production.production.report.hod_presentation import hod_presentation as report
     from .hod_schedule_renderer import capture
 
     validate_schedule(doc)
     filters = policy.report_filters(doc, _now().date())
+    if preview_sunday is not None:
+        if frappe.local.site != "juan.isambane.co.za" or doc.enabled or preview_sunday.weekday() != 6:
+            raise ValueError("Historical dates are restricted to disabled LAB previews")
+        filters["end_date"] = preview_sunday.isoformat()
     previous = frappe.session.user
     try:
         frappe.set_user(doc.run_as)
-        result = page.get_data(filters)
-        rows = result.get('result') or []
-        validate_rows(rows, filters['site'])
+        rows, safety = _presentation_rows(page, filters)
         app = Path(frappe.get_app_path('is_production')).resolve()
         bench = Path(frappe.get_site_path()).resolve().parents[1]
         no_sandbox = bool(frappe.conf.get('hod_browser_no_sandbox', False))
-        slides = capture(rows, bench, app, no_sandbox=no_sandbox)
-        if len(slides) != len(rows):
+        public = Path(frappe.get_site_path('public', 'files')).resolve()
+        logo = public / 'ISAMBANE-WHITE.png'
+        if logo.is_symlink() or not logo.is_file():
+            raise ValueError('Missing public HOD logo: ISAMBANE-WHITE.png')
+        slides = capture(json.loads(frappe.as_json(rows)), bench, app, no_sandbox=no_sandbox, logo=logo.read_bytes(),
+                         safety=json.loads(frappe.as_json(safety)), end_date=filters["end_date"])
+        if len(slides) != len(rows) + 1:
             raise ValueError('A dashboard capture is missing; refusing a partial presentation.')
         output = BytesIO()
         report.build_hod_presentation({'site':' / '.join(filters['site']),
             'generated_by':doc.run_as,'captured_slides':slides},output)
         content = output.getvalue()
+        from zipfile import ZipFile
+        import re
+        with ZipFile(BytesIO(content)) as deck:
+            parts = [n for n in deck.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]
+            if deck.testzip() or len(parts) != len(slides):
+                raise ValueError("Incomplete PowerPoint. No email queued.")
         if not content.startswith(b'PK'):
             raise ValueError('PowerPoint builder did not produce a PPTX file.')
     finally:
@@ -177,7 +226,10 @@ def deliver(delivery_name):
     frappe.db.commit()
     try:
         doc = _schedule(entry.schedule)
-        if entry.trigger_type == 'Scheduled' and not doc.enabled:
+        if entry.trigger_type == 'Scheduled' and (
+            not doc.enabled or not weekly_live_site() or not monday_schedule(doc)
+            or policy.due_slot(doc, _now()) != entry.scheduled_slot
+        ):
             frappe.db.set_value(DELIVERY,delivery_name,{'status':'Cancelled','completed_at':_now()},update_modified=False)
             frappe.db.commit()
             return {'status':'Cancelled'}
