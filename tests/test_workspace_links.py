@@ -20,7 +20,6 @@ ENGINEERING_PAGES = {"daily-availability-and-utilization-dashboard", "adt-hourly
 CAPTURE = {
 	"Monthly Production Planning",
 	"Define Monthly Production",
-	"Hourly Site Control",
 	"Drilling Meter Planning",
 	"Hourly Production",
 	"Machine Availability Hourly",
@@ -40,6 +39,7 @@ CAPTURE = {
 }
 # filled by the scheduler or by other records, settings or lookup lists: not capture points
 NOT_CAPTURE = {
+	"Hourly Site Control",
 	"Production Efficiency",
 	"Breakdown History",
 	"Production Notification Group",
@@ -118,7 +118,7 @@ class TestWorkspaceLinks(unittest.TestCase):
 			for b in content(doc)
 			if b["type"] == "header" and 'class="h3"' in b["data"]["text"]
 		]
-		self.assertEqual(heads, ["Dashboards", "Capture", "Reports", "Settings"])
+		self.assertEqual(heads, ["Dashboards", "Capture", "Reports", "Settings", "Unfinished"])
 
 	def test_production_blocks_three_to_a_row(self):
 		# col 4 everywhere; a full-width spacer after every third card, none at the end of a section
