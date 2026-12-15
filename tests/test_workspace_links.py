@@ -167,6 +167,10 @@ class TestWorkspaceLinks(unittest.TestCase):
 				with self.subTest(link=e["label"]):
 					self.assertEqual(e["link_type"], "DocType")
 
+	def test_production_efficiency_tile_last(self):
+		tiles = [b["data"]["shortcut_name"] for b in content(load("production")) if b["type"] == "shortcut"]
+		self.assertEqual(tiles[-1], "Production Efficiency (Weekly)")
+
 	def test_production_links_are_not_pages(self):
 		# pages are dashboard tiles; the cards hold forms and reports
 		for e in load("production")["links"]:
