@@ -392,7 +392,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Reporting",
-   "link_count": 20,
+   "link_count": 21,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -413,6 +413,16 @@
    "label": "HOD Presentation",
    "link_count": 0,
    "link_to": "hod-presentation",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Excavator Production",
+   "link_count": 0,
+   "link_to": "excavator-production",
    "link_type": "Page",
    "onboard": 0,
    "type": "Link"

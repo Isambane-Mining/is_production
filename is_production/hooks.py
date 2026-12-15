@@ -119,11 +119,10 @@ scheduler_events = {
     ],
 
     "cron": {
-        # HOD automatic delivery is paused. Uncomment only after LIVE testing.
-        # One hook checks each configuration's send_time; it does not replace other jobs.
-        # "* * * * *": [
-        #     "is_production.production.controllers.hod_presentation_scheduler.dispatch_due",
-        # ],
+        # Only the configured LIVE site checks for Monday 06:00 SAST delivery.
+        "* * * * *": [
+            "is_production.production.controllers.hod_presentation_scheduler.dispatch_weekly_hod",
+        ],
         # Current-period summaries: stagger after backups and existing reports.
         "22 * * * *": [
             "is_production.production.controllers.production_summary_scheduler.create_hourly_summaries",

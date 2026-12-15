@@ -84,19 +84,38 @@
         content.text(__('No permitted production sites.'));
         return;
       }
-      const headings = data.dates.map(day => {
-        const date = frappe.datetime.str_to_obj(day);
-        return `<th scope="col" title="${esc(day)}">${esc(day.slice(8))}<small>${esc(date.toLocaleDateString(undefined, { month: 'short' }))}</small></th>`;
-      }).join('');
       const selected = this.siteFilter.get_value() || [];
-    const visibleSites = data.sites.filter(
-      row => !selected.length || selected.includes(row.site)
-    );
-    const rows = visibleSites.map(site => `<tr><th scope="row" class="hd-site">${esc(site.site)}</th>${site.days.map(day => {
+      const sites = data.sites.filter(row => !selected.length || selected.includes(row.site));
+      const months = new Map();
+      data.dates.forEach((day, index) => {
+        const key = day.slice(0, 7);
+        if (!months.has(key)) months.set(key, []);
+        months.get(key).push(index);
+      });
+      content.html(Array.from(months.values(), indices =>
+        this.monthTable(data.dates, indices, sites, months.size > 1)
+      ).join(''));
+    }
+
+    monthTable(dates, indices, sites, multiple) {
+      const first = frappe.datetime.str_to_obj(dates[indices[0]]);
+      const month = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+      const suffix = multiple ? '' : `<small>${esc(first.toLocaleDateString(undefined, { month: 'short' }))}</small>`;
+      const headings = indices.map(i => {
+        const day = dates[i];
+        return `<th scope="col" title="${esc(day)}">${esc(day.slice(8))}${suffix}</th>`;
+      }).join('');
+      const rows = sites.map(site => `<tr><th scope="row" class="hd-site">${esc(site.site)}</th>${indices.map(i => {
+        const day = site.days[i];
         const tip = this.tooltip(site.site, day);
         return `<td><div class="hd-cell ${day.captured ? 'hd-green' : 'hd-red'}" tabindex="0" title="${esc(tip)}" aria-label="${esc(tip)}">${day.changed ? `<span class="hd-changed">${__('Changed')}</span>` : ''}</div></td>`;
       }).join('')}</tr>`).join('');
-      content.html(`<div class="hd-scroll" role="region" aria-label="${__('Hauling distance by site and date')}" tabindex="0"><table class="hd-table"><thead><tr><th class="hd-site" scope="col">${__('Site')}</th>${headings}</tr></thead><tbody>${rows}</tbody></table></div>`);
+      return `<section class="hd-month">
+        ${multiple ? `<h3>${esc(month)}</h3>` : ''}
+        <div class="hd-scroll" role="region" aria-label="${__('Hauling distance by site and date')} · ${esc(month)}" tabindex="0">
+          <table class="hd-table"><thead><tr><th class="hd-site" scope="col">${__('Site')}</th>${headings}</tr></thead><tbody>${rows}</tbody></table>
+        </div>
+      </section>`;
     }
   }
 })();

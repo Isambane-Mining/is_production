@@ -4,6 +4,7 @@
  "module": "Production",
  "custom": 0,
  "istable": 0,
+ "allow_import": 1,
  "engine": "InnoDB",
  "field_order": [
   "schedule_name",
@@ -182,6 +183,7 @@
    "email": 0,
    "print": 1,
    "export": 1,
+   "import": 1,
    "share": 0
   }
  ],
