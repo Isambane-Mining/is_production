@@ -22,11 +22,15 @@ def _schedule(name, *, for_update=False):
     return frappe.get_doc(SCHEDULE, name, for_update=for_update)
 
 
-def _recipients(doc, *, sending=False):
+def _groups(doc, *, sending=False, lock=False):
     def lookup(user):
         return frappe.db.get_value('User', user, ['email', 'enabled'],
-                                   as_dict=True, for_update=sending)
-    return policy.recipients(doc, lookup, sending=sending)
+                                   as_dict=True, for_update=lock)
+    return policy.delivery_groups(doc, lookup, sending=sending)
+
+
+def _recipients(doc, *, sending=False):
+    return [email for group in _groups(doc, sending=sending).values() for email in group]
 
 
 def check_environment(doc):
@@ -34,11 +38,11 @@ def check_environment(doc):
         raise ValueError('Delivery Frappe Site must match this Frappe site before email can be queued.')
 
 
-def validate_rows(rows, expected_sites):
+def validate_rows(rows, expected_sites, *, engineering=True):
     actual = [row.get('site') for row in rows]
     if len(actual) != len(set(actual)) or set(actual) != set(expected_sites):
         raise ValueError('Incomplete or duplicate site dashboards; refusing a partial export.')
-    if any(not isinstance(row.get('engineering'), dict) for row in rows):
+    if engineering and any(not isinstance(row.get('engineering'), dict) for row in rows):
         raise ValueError('A site is missing its engineering snapshot.')
 
 
@@ -48,6 +52,7 @@ def validate_schedule(doc):
     if get_system_timezone() != 'Africa/Johannesburg':
         raise ValueError('HOD schedules require site timezone Africa/Johannesburg.')
     policy.sites(doc)
+    policy.presentation_type(doc)
     _recipients(doc)
     policy.send_time(doc.get('send_time'))
     frequency = doc.get('frequency') or 'Daily'
@@ -137,25 +142,34 @@ def _claim_delivery(doc, slot, trigger):
 
 def _presentation_rows(page, filters):
     sites = filters['site']
+    mode = policy.presentation_type(filters)
+    safety = None
+    if mode in ('All', 'Safety'):
+        safety = page.get_hod_safety_data(
+            sites=list(sites), end_date=filters['end_date'], selected_sites_only=1
+        )
+        covered = (safety or {}).get('safe_days_sites') or []
+        if len(covered) != len(sites) or set(covered) != set(sites):
+            raise ValueError("Safety coverage differs from the scheduled sites. No email queued.")
+    if mode == 'Safety':
+        return [], safety
     result = page.get_data(dict(filters))
     rows = result.get('result') or []
-    validate_rows(rows, sites)
+    validate_rows(rows, sites, engineering=mode != 'Production')
     by_site = {row['site']: row for row in rows}
-    safety = page.get_hod_safety_data(
-        sites=list(sites), end_date=filters['end_date'], selected_sites_only=1
-    )
-    if not safety or set(safety.get('safe_days_sites') or []) != set(sites):
-        raise ValueError("Safety coverage differs from the scheduled sites. No email queued.")
     return [by_site[site] for site in sites], safety
 
 
-def _generate(doc, *, preview_sunday=None):
+def _generate(doc, *, selected_sites, preview_sunday=None):
     from is_production.production.page.hod_presentation import hod_presentation as page
     from is_production.production.report.hod_presentation import hod_presentation as report
     from .hod_schedule_renderer import capture
 
     validate_schedule(doc)
     filters = policy.report_filters(doc, _now().date())
+    if not selected_sites or not set(selected_sites).issubset(filters['site']):
+        raise ValueError('Invalid HOD recipient sites.')
+    filters['site'] = list(selected_sites)
     if preview_sunday is not None:
         if frappe.local.site != "juan.isambane.co.za" or doc.enabled or preview_sunday.weekday() != 6:
             raise ValueError("Historical dates are restricted to disabled LAB previews")
@@ -172,8 +186,12 @@ def _generate(doc, *, preview_sunday=None):
         if logo.is_symlink() or not logo.is_file():
             raise ValueError('Missing public HOD logo: ISAMBANE-WHITE.png')
         slides = capture(json.loads(frappe.as_json(rows)), bench, app, no_sandbox=no_sandbox, logo=logo.read_bytes(),
-                         safety=json.loads(frappe.as_json(safety)), end_date=filters["end_date"])
-        if len(slides) != len(rows) + 1:
+                         safety=json.loads(frappe.as_json(safety)) if safety else None,
+                         end_date=filters["end_date"], presentation_type=filters["presentation_type"])
+        covered = [site for slide in slides for site in slide.pop("covered_sites", [])]
+        if (not slides or sorted(covered) != sorted(row["site"] for row in rows)
+                or (filters["presentation_type"] != "Production"
+                    and len(slides) != len(rows) + int(safety is not None))):
             raise ValueError('A dashboard capture is missing; refusing a partial presentation.')
         output = BytesIO()
         report.build_hod_presentation({'site':' / '.join(filters['site']),
@@ -235,28 +253,39 @@ def deliver(delivery_name):
             return {'status':'Cancelled'}
         check_environment(doc)
         _email_ready()
-        content, filename, filters = _generate(doc)
-        # Recheck immediately before queuing in case the schedule changed during capture.
-        # A locking read sees current committed settings under MariaDB repeatable-read.
-        # Keep the parent/child locks until the email and delivery status are committed.
+        groups = _groups(doc, sending=True)
+        decks = []
+        for selection, addresses in groups.items():
+            content, filename, filters = _generate(doc, selected_sites=selection)
+            if filters['site'] != list(selection):
+                raise ValueError('Unexpected site coverage. No email queued.')
+            decks.append((addresses, content, filename, filters))
+
+        # Do not queue any mail until every deck and the latest assignments agree.
         fresh = _schedule(entry.schedule, for_update=True)
-        if fresh.modified != doc.modified or (entry.trigger_type == 'Scheduled' and not fresh.enabled):
-            raise ValueError('Schedule changed during generation. No email was queued; run again explicitly.')
-        addresses = _recipients(fresh, sending=True)
-        file = _save_presentation(doc, content, filename)
-        subject = 'HOD Presentation · '+filters['end_date']+' · '+' / '.join(filters['site'])
-        message = ('Please find attached the HOD Presentation for '+escape(' / '.join(filters['site']))+
-                   ', through '+escape(filters['end_date'])+'.<br>Start dates follow each site’s production planning period.')
-        frappe.sendmail(recipients=addresses, subject=subject, message=message,
-            attachments=[{'fname':filename,'fcontent':content}], delayed=True,
-            reference_doctype=SCHEDULE, reference_name=doc.name)
+        if (fresh.modified != doc.modified or (entry.trigger_type == 'Scheduled' and not fresh.enabled)
+                or _groups(fresh, sending=True, lock=True) != groups):
+            raise ValueError('Schedule or recipients changed during generation. No email queued.')
+        history, sent_to = [], []
+        for addresses, content, filename, filters in decks:
+            file = _save_presentation(doc, content, filename)
+            sites = ' / '.join(filters['site'])
+            subject = 'HOD Presentation · ' + filters['end_date'] + ' · ' + sites
+            message = ('Please find attached the HOD Presentation for ' + escape(sites)
+                       + ', through ' + escape(filters['end_date']) + '.')
+            for address in addresses:
+                frappe.sendmail(recipients=[address], subject=subject, message=message,
+                    attachments=[{'fname':filename,'fcontent':content}], delayed=True,
+                    reference_doctype=SCHEDULE, reference_name=doc.name)
+            sent_to.extend(addresses)
+            history.append(dict(filters=filters, recipients=addresses, presentation=file.name))
         frappe.db.set_value(DELIVERY,delivery_name,{'status':'Email Queued','completed_at':_now(),
-            'recipients_json':frappe.as_json(addresses),'filters_json':frappe.as_json(filters),
+            'recipients_json':frappe.as_json(sent_to),'filters_json':frappe.as_json({'groups': history}),
             'presentation':file.name},update_modified=False)
         frappe.db.set_value(SCHEDULE,doc.name,{'last_run':_now(),'last_status':'Email Queued',
             'last_presentation':file.name,'last_error':''},update_modified=False)
         frappe.db.commit()
-        return {'status':'Email Queued','file_url':file.file_url,'recipients':addresses}
+        return {'status':'Email Queued','groups':history,'recipients':sent_to}
     except Exception:
         details = frappe.get_traceback()
         frappe.db.rollback()
@@ -279,7 +308,10 @@ def run_now(schedule_name, send=0):
         key = _claim_delivery(doc, 'manual-'+uuid.uuid4().hex, 'Manual')
         frappe.db.commit()
         return deliver(key)
-    content, filename, filters = _generate(doc)
-    file = _save_presentation(doc,content,filename)
+    previews = []
+    for selection, addresses in _groups(doc).items():
+        content, filename, filters = _generate(doc, selected_sites=selection)
+        file = _save_presentation(doc, content, filename)
+        previews.append(dict(recipients=addresses, filters=filters, file_url=file.file_url))
     frappe.db.commit()
-    return {'status':'Preview only; no email queued','file_url':file.file_url,'filters':filters}
+    return {'status': 'Preview only; no email queued', 'previews': previews}

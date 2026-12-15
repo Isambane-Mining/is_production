@@ -1,5 +1,6 @@
 """Pure scheduling rules, shared by validation, automatic and manual runs."""
 import hashlib
+import json
 import re
 from datetime import date, datetime, time, timedelta
 
@@ -8,8 +9,19 @@ DEFAULTS = {
     'summary_type': 'Average Per Machine',
     'machine_scope': 'Include Swing/Spare',
     'asset_ownership': 'All Assets',
-    'au_target_filter': '85% A & U',
+    'au_target_filter': 'Industry Formula',
+    'presentation_type': 'All',
 }
+
+
+TYPES = ('All', 'Production', 'Engineering', 'Production and Engineering', 'Safety')
+
+
+def presentation_type(doc):
+    value = doc.get('presentation_type') or 'All'
+    if value not in TYPES:
+        raise ValueError('Select a supported HOD presentation type.')
+    return value
 
 
 def previous_sunday(today: date) -> date:
@@ -54,16 +66,38 @@ def sites(doc):
     values = [str(row.get('location') or '').strip() for row in rows]
     if not values or any(not value for value in values):
         raise ValueError('Select at least one site.')
-    return list(dict.fromkeys(values))
+    values = list(dict.fromkeys(values))
+    return values
 
 
-def recipients(doc, user_lookup, *, sending=False):
-    """Resolve shared recipient rows against User, never a cached email field.
+def selected_sites(row, available=None):
+    """Never infer an opt-in from the legacy checkbox or from an empty row."""
+    try:
+        values = json.loads(row.get('hod_sites') or '[]')
+    except (TypeError, ValueError):
+        values = None
+    if (not isinstance(values, list) or not values or
+            any(not isinstance(value, str) or not value.strip() for value in values)):
+        raise ValueError(f"Choose valid Sites for {row.get('user') or 'each recipient'}.")
+    selection = tuple(dict.fromkeys(values))
+    if len(selection) > 30:
+        raise ValueError('A presentation supports up to 30 sites per recipient.')
+    if available is None:
+        return selection
+    if not set(selection).issubset(available):
+        raise ValueError('Recipient sites changed. Save the HOD schedule again before sending.')
+    return tuple(site for site in available if site in selection)
 
-    Previews may use disabled LAB accounts; real sends require both an enabled
-    recipient row and an enabled User. receive_all_sites never expands HOD sites.
-    """
-    result, seen = [], set()
+
+def recipient_locations(rows):
+    """Build the schedule index from explicit recipient selections only."""
+    return list(dict.fromkeys(site for row in rows for site in selected_sites(row)))
+
+
+def delivery_groups(doc, user_lookup, *, sending=False):
+    """Return one address list per identical, explicit site selection."""
+    available = sites(doc)
+    groups, seen = {}, {}
     for row in doc.get('recipients') or []:
         if sending and not int(row.get('enabled', 1)):
             continue
@@ -76,15 +110,26 @@ def recipients(doc, user_lookup, *, sending=False):
         value = str(account.get('email') or '').strip()
         if not re.fullmatch(r'[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+', value):
             raise ValueError('Every recipient must have a valid email address.')
-        if value.casefold() not in seen:
-            result.append(value)
-            seen.add(value.casefold())
-    if not result:
-        raise ValueError('Add at least one recipient.')
-    return result
+        chosen = selected_sites(row, available)
+        key = value.casefold()
+        if key in seen:
+            if seen[key] != chosen:
+                raise ValueError('The same email has conflicting site selections.')
+            continue
+        seen[key] = chosen
+        groups.setdefault(chosen, []).append(value)
+    if not groups:
+        raise ValueError('Add at least one eligible recipient with selected sites.')
+    return groups
+
+
+def recipients(doc, user_lookup, *, sending=False):
+    groups = delivery_groups(doc, user_lookup, sending=sending)
+    return [address for group in groups.values() for address in group]
 
 
 def report_filters(doc, today):
+    presentation_type(doc)
     return {'site': sites(doc), 'end_date': str(previous_sunday(today)),
             **{key: doc.get(key) or default for key, default in DEFAULTS.items()}}
 

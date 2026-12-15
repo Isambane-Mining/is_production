@@ -13,6 +13,7 @@ import re
 
 import frappe
 from frappe import _
+from frappe.utils.caching import request_cache
 from frappe.utils import (
     flt,
     formatdate,
@@ -58,7 +59,9 @@ MACHINE_SCOPES = (
     "Swing/Spare Machines",
     "Include Swing/Spare",
 )
+INDUSTRY = "Industry Formula"
 AU_TARGET_FILTERS = (
+    INDUSTRY,
     "100% A & U",
     "85% A & U",
 )
@@ -71,8 +74,8 @@ ASSET_OWNERSHIP_OPTIONS = (
 
 DEFAULT_SUMMARY_TYPE = "Average Per Machine"
 DEFAULT_MACHINE_SCOPE = "Include Swing/Spare"
-DEFAULT_AU_TARGET_FILTER = "85% A & U"
-DEFAULT_ASSET_OWNERSHIP = "Isambane & Excavo Assets"
+DEFAULT_AU_TARGET_FILTER = INDUSTRY
+DEFAULT_ASSET_OWNERSHIP = "All Assets"
 
 AVAILABILITY_TARGET = 85.0
 UTILISATION_TARGET = 80.0
@@ -189,14 +192,10 @@ def execute(filters=None):
                 "excluded_hour_entries": excavators.get(
                     "excluded_entry_count", 0
                 ),
-                "average_availability": availability.get(
-                    "overall_availability"
-                )
-                or 0,
-                "average_utilisation": availability.get(
-                    "overall_utilisation"
-                )
-                or 0,
+                "average_availability": availability.get("overall_availability")
+                if au_target_filter == INDUSTRY else availability.get("overall_availability") or 0,
+                "average_utilisation": availability.get("overall_utilisation")
+                if au_target_filter == INDUSTRY else availability.get("overall_utilisation") or 0,
                 "au_machine_count": availability.get(
                     "machine_count", 0
                 ),
@@ -1375,6 +1374,106 @@ def calculate_shift_hours(row):
     return None
 
 
+def _industry_data(site, start_date, end_date, machine_scope, asset_ownership):
+    scope = {
+        "Include Swing/Spare": "All Machines",
+        "Production + Swing/Spare Machines": "All Machines",
+        "Production Machines": "Production Machines",
+        "Swing/Spare Machines": "Spare Machines",
+    }[machine_scope]
+    ownership = "Supplier Assets" if asset_ownership == "Suppliers Assets" else asset_ownership
+    return _industry_snapshot(frappe.session.user, site, str(start_date), str(end_date), scope, ownership)
+
+
+@request_cache
+def _industry_snapshot(user, site, start, end, scope, ownership):
+    """Share one permission-checked Engine (24) snapshot per user/site/filter in this request."""
+    name = "availability_and_utilisation_engine_(24)"
+    engine = importlib.import_module(f"engineering.engineering.report.{name}.{name}")
+    engine.check_access()
+    filters = engine.validate_filters({
+        "formula": INDUSTRY, "sites": [site], "from_date": start, "to_date": end,
+        "asset_ownership": ownership, "machine_scope": scope,
+    })
+    assets, days, preuse, pbm = engine.read_sources(filters)
+    tree, _warnings = engine.build_rows(filters, assets, days, preuse, pbm)
+    spare_ids = engine.sources.get_spare_swing_assets(filters.from_date, filters.to_date, [site])
+    spares = {a.asset_name for a in engine.filter_assets_by_scope(assets, spare_ids, "Spare Machines")}
+    excluded = _hod_gauge_excluded_machine_keys(site, start, end)
+    shifts = [
+        r for r in tree
+        if r.get("is_atomic") and r["site"] == site and r["asset_type"] in AU_CATEGORIES
+        and r["fleet_number"] and r["fleet_number"].strip().casefold() not in excluded
+    ]
+
+    def metrics(rows):
+        # Engine returns ratios. Aggregate hours before converting to HOD percentages.
+        total = engine.total_row(rows, INDUSTRY)
+        def percent(key):
+            return None if total[key] is None else total[key] * 100
+        return {"avail": percent("availability_percent"), "util": percent("use_of_availability_percent")}
+
+    def averages(rows):
+        return {
+            "including": metrics(rows),
+            "excluding": metrics([r for r in rows if r["fleet_number"] not in spares]),
+            "swing": metrics([r for r in rows if r["fleet_number"] in spares]),
+        }
+
+    by_machine, by_category, by_day = defaultdict(list), defaultdict(list), defaultdict(list)
+    for row in shifts:
+        category = row["asset_type"]
+        by_machine[category, row["fleet_number"]].append(row)
+        by_category[category].append(row)
+        by_day[category, row["shift_date"]].append(row)
+    machines = [
+        dict(category=cat, machine=fleet, is_spare=fleet in spares, **metrics(rows))
+        for (cat, fleet), rows in sorted(by_machine.items())
+    ]
+    hours = {}
+    for category in AU_CATEGORIES:
+        total = engine.total_row(by_category[category], INDUSTRY)
+        hours[category] = {
+            "required": total["total_hours"], "work": total["effective_working_hours"],
+            "breakdown": total["breakdown_hours"], "planned": total["planned_maintenance_hours"],
+        }
+    fleet = {
+        "formula": INDUSTRY, "machines": machines, "averages": averages(shifts),
+        "category_averages": {cat: averages(by_category[cat]) for cat in AU_CATEGORIES},
+        "start_date": start, "end_date": end, "reliability_downtime_hours": hours,
+        "reliability_work_hours": {cat: values["work"] for cat, values in hours.items()},
+    }
+    return fleet, {key: metrics(rows) for key, rows in by_day.items()}, len(shifts)
+
+
+def _industry_summary(site, start_date, end_date, machine_scope, asset_ownership, summary_type, detail):
+    fleet, daily, count = _industry_data(site, start_date, end_date, machine_scope, asset_ownership)
+    categories, series, days = [], {}, {}
+    for cat in AU_CATEGORIES:
+        values = fleet["category_averages"][cat]["including"]
+        series[cat] = [
+            dict(machine=m["machine"], availability=m["avail"], utilisation=m["util"],
+                 is_spare=m["is_spare"], spare_reason="Swing/Spare" if m["is_spare"] else "")
+            for m in fleet["machines"] if m["category"] == cat
+        ]
+        categories.append(dict(category=cat, title=AU_CATEGORY_TITLES[cat], availability=values["avail"],
+                               utilisation=values["util"], machine_count=len(series[cat])))
+        if detail and summary_type == "Daily Summary":
+            days[cat] = []
+            day = getdate(start_date)
+            while day <= getdate(end_date):
+                pair = daily.get((cat, str(day)), {})
+                days[cat].append(dict(date=str(day), day=day.strftime("%d"),
+                                      availability=pair.get("avail"), utilisation=pair.get("util")))
+                day += timedelta(days=1)
+    overall = fleet["averages"]["including"]
+    return dict(summary_type=summary_type, machine_scope=machine_scope, au_target_filter=INDUSTRY,
+                target_multiplier=1.0, availability_target=AVAILABILITY_TARGET,
+                utilisation_target=UTILISATION_TARGET, overall_availability=overall["avail"],
+                overall_utilisation=overall["util"], machine_count=len(fleet["machines"]),
+                source_row_count=count, categories=categories, machine_series=series, daily_series=days)
+
+
 def get_availability_summary(
     *,
     start_date,
@@ -1386,6 +1485,9 @@ def get_availability_summary(
     asset_ownership,
     include_detail=True,
 ):
+    if au_target_filter == INDUSTRY:
+        return _industry_summary(site, start_date, end_date, machine_scope, asset_ownership,
+                                 summary_type, include_detail)
     module = _load_daily_availability_module()
     _require_daily_availability_functions(module)
 
@@ -3032,6 +3134,8 @@ def build_grid_data(module, *, site, start_date, end_date, machine_scope,
     Only the three eligible categories enter this population. Display ranking
     happens later in the renderer, so it cannot bias these averages.
     """
+    if au_target_filter == INDUSTRY:
+        return _industry_data(site, start_date, end_date, machine_scope, asset_ownership)[0]
     source_rows = module.fetch_grouped_data(
         site, str(start_date), str(end_date), machine_scope,
         au_target_filter, asset_ownership,

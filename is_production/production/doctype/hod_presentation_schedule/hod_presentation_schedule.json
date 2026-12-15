@@ -9,19 +9,24 @@
  "field_order": [
   "schedule_name",
   "enabled",
+  "delivery_section",
   "delivery_site",
   "run_as",
+  "timing_column",
   "frequency",
   "weekday",
   "send_time",
-  "sites",
-  "recipients",
   "filters_section",
+  "presentation_type",
   "period_rule",
   "summary_type",
+  "filter_column",
   "machine_scope",
   "asset_ownership",
   "au_target_filter",
+  "site_section",
+  "sites",
+  "recipients",
   "last_section",
   "last_run",
   "last_status",
@@ -45,6 +50,11 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "delivery_section",
+   "label": "Delivery",
+   "fieldtype": "Section Break"
+  },
+  {
    "fieldname": "delivery_site",
    "label": "Delivery Frappe Site",
    "fieldtype": "Data",
@@ -57,14 +67,19 @@
    "fieldtype": "Link",
    "options": "User",
    "reqd": 1,
-   "description": "Enabled System User with existing HOD report permissions."
+   "description": "This account must have access to every selected site and report. Safety and All require Safety access."
+  },
+  {
+   "fieldname": "timing_column",
+   "label": "Timing",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "frequency",
    "label": "Frequency",
    "fieldtype": "Select",
    "options": "Daily\nWeekly",
-   "default": "Daily",
+   "default": "Weekly",
    "reqd": 1
   },
   {
@@ -80,35 +95,31 @@
    "label": "Send Time (South African time)",
    "fieldtype": "Time",
    "default": "06:00:00",
-   "reqd": 1
-  },
-  {
-   "fieldname": "sites",
-   "label": "Sites",
-   "fieldtype": "Table",
-   "options": "WearCheck Users",
    "reqd": 1,
-   "description": "Selected locations only. The required row User follows Run As automatically."
-  },
-  {
-   "fieldname": "recipients",
-   "label": "Recipients",
-   "fieldtype": "Table",
-   "options": "Production Notification Recipient",
-   "reqd": 1,
-   "description": "Select Users; email and Enabled reflect the User account. Remove a row to exclude a recipient. Receive all sites does not expand the selected HOD locations."
+   "description": "Automatic delivery runs only for Daily HOD on LIVE, Monday at 06:00 SAST. Other settings are for manual runs."
   },
   {
    "fieldname": "filters_section",
-   "label": "Report Defaults",
+   "label": "Presentation filters",
    "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "presentation_type",
+   "label": "Presentation Type",
+   "fieldtype": "Select",
+   "options": "All\nProduction\nEngineering\nProduction and Engineering\nSafety",
+   "default": "All",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "All includes Safety first, then Production and Engineering together for each site."
   },
   {
    "fieldname": "period_rule",
    "label": "Period Rule",
    "fieldtype": "Data",
    "default": "Planning period start through previous Sunday",
-   "read_only": 1
+   "read_only": 1,
+   "description": "Safety uses the same reporting Sunday and its own reporting periods."
   },
   {
    "fieldname": "summary_type",
@@ -116,7 +127,13 @@
    "fieldtype": "Select",
    "options": "Daily Summary\nAverage Per Machine\nWeekly Summary\nMonthly Summary",
    "default": "Average Per Machine",
-   "reqd": 1
+   "reqd": 1,
+   "depends_on": "eval:doc.presentation_type!=\"Safety\""
+  },
+  {
+   "fieldname": "filter_column",
+   "label": "Equipment",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "machine_scope",
@@ -124,7 +141,8 @@
    "fieldtype": "Select",
    "options": "Production Machines\nSwing/Spare Machines\nInclude Swing/Spare",
    "default": "Include Swing/Spare",
-   "reqd": 1
+   "reqd": 1,
+   "depends_on": "eval:doc.presentation_type!=\"Safety\""
   },
   {
    "fieldname": "asset_ownership",
@@ -132,15 +150,40 @@
    "fieldtype": "Select",
    "options": "Isambane & Excavo Assets\nSuppliers Assets\nAll Assets",
    "default": "All Assets",
-   "reqd": 1
+   "reqd": 1,
+   "depends_on": "eval:doc.presentation_type!=\"Safety\""
   },
   {
    "fieldname": "au_target_filter",
-   "label": "A & U Target",
+   "label": "A & U Formula",
    "fieldtype": "Select",
-   "options": "100% A & U\n85% A & U",
-   "default": "85% A & U",
-   "reqd": 1
+   "options": "Industry Formula\n100% A & U\n85% A & U",
+   "default": "Industry Formula",
+   "reqd": 1,
+   "description": "Industry uses Engine (24) Availability and Use of Availability. The 100% and 85% options use Isambane.",
+   "depends_on": "eval:doc.presentation_type!=\"Safety\""
+  },
+  {
+   "fieldname": "site_section",
+   "label": "Sites and recipients",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "sites",
+   "label": "Scheduled locations",
+   "fieldtype": "Table",
+   "options": "WearCheck Users",
+   "reqd": 0,
+   "description": "Derived from recipient site selections when saved.",
+   "hidden": 1
+  },
+  {
+   "fieldname": "recipients",
+   "label": "Recipients and their sites",
+   "fieldtype": "Table",
+   "options": "Production Notification Recipient",
+   "reqd": 1,
+   "description": "Open each recipient row to search all permitted Locations. Each person receives only their selected sites. Select up to 30 per presentation."
   },
   {
    "fieldname": "last_section",
