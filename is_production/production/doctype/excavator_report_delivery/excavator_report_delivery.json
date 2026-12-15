@@ -1,0 +1,56 @@
+{
+ "doctype": "DocType",
+ "name": "Excavator Report Delivery",
+ "module": "Production",
+ "engine": "InnoDB",
+ "custom": 0,
+ "field_order": [
+  "delivery_key",
+  "production_date",
+  "recipient",
+  "sites",
+  "status"
+ ],
+ "fields": [
+  {
+   "fieldname": "delivery_key",
+   "label": "Delivery key",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "production_date",
+   "label": "Production date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "recipient",
+   "label": "Recipient",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "sites",
+   "label": "Sites",
+   "fieldtype": "Small Text",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Data",
+   "in_list_view": 1
+  }
+ ],
+ "autoname": "field:delivery_key",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ]
+}

@@ -122,6 +122,7 @@ scheduler_events = {
         # Only the configured LIVE site checks for Monday 06:00 SAST delivery.
         "* * * * *": [
             "is_production.production.controllers.hod_presentation_scheduler.dispatch_weekly_hod",
+            "is_production.production.controllers.excavator_mail.dispatch",
         ],
         # Current-period summaries: stagger after backups and existing reports.
         "22 * * * *": [
