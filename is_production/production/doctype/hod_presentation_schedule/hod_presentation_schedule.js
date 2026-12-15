@@ -23,14 +23,19 @@ frappe.ui.form.on('HOD Presentation Schedule', {
                 values => open(recipients.find(row => row.user === values.recipient)),
                 __('Preview recipient sites'), __('Preview'));
         });
-        const automatic = frm.doc.enabled && frm.doc.name === 'Daily HOD' &&
+        const scheduleMatches = frm.doc.enabled && frm.doc.name === 'Daily HOD' &&
             frm.doc.delivery_site === frappe.boot.sitename &&
             frm.doc.frequency === 'Weekly' && frm.doc.weekday === 'Monday' &&
             /^06:00(:00)?$/.test(frm.doc.send_time || '');
-        frm.set_intro(automatic
-            ? __('Schedule settings match Mondays at 06:00 SAST for this Frappe site. Preview uses your own access and sends no email.')
-            : __('Automatic delivery is inactive for these settings. Preview uses your own access and sends no email.'),
-            automatic ? 'green' : 'blue');
+        const inactive = __('Automatic delivery is inactive for these settings. Preview uses your own access and sends no email.');
+        frappe.db.get_single_value('HOD Presentation Settings', 'enable_weekly_dispatch')
+            .then(enabled => {
+                const automatic = Boolean(Number(enabled)) && scheduleMatches;
+                frm.set_intro(automatic
+                    ? __('Weekly HOD dispatch is enabled for this site. Preview uses your own access and sends no email.')
+                    : inactive, automatic ? 'green' : 'blue');
+            })
+            .catch(() => frm.set_intro(inactive, 'blue'));
     }
 });
 

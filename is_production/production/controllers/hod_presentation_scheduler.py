@@ -11,6 +11,7 @@ from . import hod_schedule_policy as policy
 
 SCHEDULE = 'HOD Presentation Schedule'
 DELIVERY = 'HOD Presentation Delivery'
+SETTINGS = 'HOD Presentation Settings'
 
 
 def _now():
@@ -81,23 +82,25 @@ def monday_schedule(doc):
             and policy.send_time(doc.send_time).isoformat() == '06:00:00')
 
 
-def _config_enabled(key):
-    value = frappe.conf.get(key, 0)
-    return value is True or str(value).strip().lower() in {"1", "true", "yes", "on"}
+def _settings():
+    """Return this Frappe site's HOD settings; missing DocTypes fail closed."""
+    if not frappe.db.exists("DocType", SETTINGS):
+        return None
+    return frappe.get_single(SETTINGS)
 
 
 def weekly_dispatch_enabled():
-    """Explicit deployment switch; enable only on the intended LIVE site."""
-    return _config_enabled("hod_weekly_dispatch_enabled")
+    settings = _settings()
+    return bool(settings and settings.enable_weekly_dispatch)
 
 
 def historical_preview_enabled():
-    """Explicit deployment switch; enable only on LAB when required."""
-    return _config_enabled("hod_allow_historical_preview")
+    settings = _settings()
+    return bool(settings and settings.allow_historical_preview)
 
 
 def dispatch_weekly_hod():
-    """Only the selected LIVE site and the existing HOD schedule may auto-send."""
+    """Only explicitly enabled sites may automatically queue the HOD schedule."""
     if weekly_dispatch_enabled():
         dispatch_due(weekly_only=True)
 
@@ -182,7 +185,7 @@ def _generate(doc, *, selected_sites, preview_sunday=None):
     filters['site'] = list(selected_sites)
     if preview_sunday is not None:
         if not historical_preview_enabled() or doc.enabled or preview_sunday.weekday() != 6:
-            raise ValueError("Historical dates are restricted to disabled LAB previews")
+            raise ValueError("Historical previews require the Singleton setting and a disabled schedule.")
         filters["end_date"] = preview_sunday.isoformat()
     previous = frappe.session.user
     try:

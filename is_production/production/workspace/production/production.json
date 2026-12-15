@@ -284,7 +284,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Management Dashboards",
-   "link_count": 10,
+   "link_count": 11,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -386,6 +386,16 @@
    "link_count": 0,
    "link_to": "bell-data-health",
    "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "HOD Presentation Settings",
+   "link_count": 0,
+   "link_to": "HOD Presentation Settings",
+   "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
   },
