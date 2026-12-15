@@ -29,6 +29,9 @@ class Row(dict):
 class WeeklyHod(unittest.TestCase):
     def setUp(self):
         self.f = MagicMock()
+        self.f.conf.get.side_effect = lambda key, default=None: {
+            "hod_weekly_dispatch_enabled": 1,
+        }.get(key, default)
         self.f.local.site = "www.isambane.co.za"
         self.doc = Row(name=NAME, delivery_site="www.isambane.co.za", enabled=1,
                        frequency="Weekly", weekday="Monday", send_time="06:00:00")
@@ -40,6 +43,8 @@ class WeeklyHod(unittest.TestCase):
         self.f.log_error.side_effect = AssertionError("Unexpected dispatcher error")
 
     def test_monday_and_repeat(self):
+        self.f.local.site = "tenant.example"
+        self.doc["delivery_site"] = "tenant.example"
         self.claim.side_effect = ["delivery", None]
         hod.dispatch_weekly_hod()
         hod.dispatch_weekly_hod()
@@ -59,12 +64,20 @@ class WeeklyHod(unittest.TestCase):
         hod.dispatch_weekly_hod()
         self.claim.assert_not_called()
 
-    def test_lab_and_unconfigured_sites(self):
+    def test_dispatch_requires_explicit_site_config(self):
+        self.f.conf.get.side_effect = lambda key, default=None: default
         for site in (LAB, "other.example"):
             self.f.local.site = site
             hod.dispatch_weekly_hod()
         self.f.get_all.assert_not_called()
         self.f.get_doc.assert_not_called()
+
+    def test_historical_preview_uses_site_config(self):
+        self.assertFalse(hod.historical_preview_enabled())
+        self.f.conf.get.side_effect = lambda key, default=None: {
+            "hod_allow_historical_preview": "1",
+        }.get(key, default)
+        self.assertTrue(hod.historical_preview_enabled())
 
     def test_daily_or_disabled(self):
         for enabled, frequency in [(1,"Daily"), (0,"Weekly")]:

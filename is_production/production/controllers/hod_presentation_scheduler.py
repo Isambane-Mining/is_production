@@ -81,14 +81,24 @@ def monday_schedule(doc):
             and policy.send_time(doc.send_time).isoformat() == '06:00:00')
 
 
-def weekly_live_site():
-    site = frappe.local.site
-    return site == "www.isambane.co.za"
+def _config_enabled(key):
+    value = frappe.conf.get(key, 0)
+    return value is True or str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def weekly_dispatch_enabled():
+    """Explicit deployment switch; enable only on the intended LIVE site."""
+    return _config_enabled("hod_weekly_dispatch_enabled")
+
+
+def historical_preview_enabled():
+    """Explicit deployment switch; enable only on LAB when required."""
+    return _config_enabled("hod_allow_historical_preview")
 
 
 def dispatch_weekly_hod():
     """Only the selected LIVE site and the existing HOD schedule may auto-send."""
-    if weekly_live_site():
+    if weekly_dispatch_enabled():
         dispatch_due(weekly_only=True)
 
 
@@ -171,7 +181,7 @@ def _generate(doc, *, selected_sites, preview_sunday=None):
         raise ValueError('Invalid HOD recipient sites.')
     filters['site'] = list(selected_sites)
     if preview_sunday is not None:
-        if frappe.local.site != "juan.isambane.co.za" or doc.enabled or preview_sunday.weekday() != 6:
+        if not historical_preview_enabled() or doc.enabled or preview_sunday.weekday() != 6:
             raise ValueError("Historical dates are restricted to disabled LAB previews")
         filters["end_date"] = preview_sunday.isoformat()
     previous = frappe.session.user
@@ -245,7 +255,7 @@ def deliver(delivery_name):
     try:
         doc = _schedule(entry.schedule)
         if entry.trigger_type == 'Scheduled' and (
-            not doc.enabled or not weekly_live_site() or not monday_schedule(doc)
+            not doc.enabled or not weekly_dispatch_enabled() or not monday_schedule(doc)
             or policy.due_slot(doc, _now()) != entry.scheduled_slot
         ):
             frappe.db.set_value(DELIVERY,delivery_name,{'status':'Cancelled','completed_at':_now()},update_modified=False)

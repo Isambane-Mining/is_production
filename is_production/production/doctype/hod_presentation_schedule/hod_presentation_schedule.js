@@ -24,11 +24,11 @@ frappe.ui.form.on('HOD Presentation Schedule', {
                 __('Preview recipient sites'), __('Preview'));
         });
         const automatic = frm.doc.enabled && frm.doc.name === 'Daily HOD' &&
-            frm.doc.delivery_site === 'www.isambane.co.za' && frappe.boot.sitename === 'www.isambane.co.za' &&
+            frm.doc.delivery_site === frappe.boot.sitename &&
             frm.doc.frequency === 'Weekly' && frm.doc.weekday === 'Monday' &&
             /^06:00(:00)?$/.test(frm.doc.send_time || '');
         frm.set_intro(automatic
-            ? __('Scheduled for Mondays at 06:00 SAST. Preview uses your own access and sends no email.')
+            ? __('Schedule settings match Mondays at 06:00 SAST for this Frappe site. Preview uses your own access and sends no email.')
             : __('Automatic delivery is inactive for these settings. Preview uses your own access and sends no email.'),
             automatic ? 'green' : 'blue');
     }

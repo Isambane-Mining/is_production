@@ -59,7 +59,8 @@
    "label": "Delivery Frappe Site",
    "fieldtype": "Data",
    "reqd": 1,
-   "description": "Exact Frappe site name, for example isambane.co.za. Copied schedules cannot send from another site."
+   "description": "Automatically populated from the current Frappe site. Copied schedules remain bound to their original Frappe site.",
+   "read_only": 1
   },
   {
    "fieldname": "run_as",
