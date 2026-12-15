@@ -31,8 +31,20 @@ class DailyTest(unittest.TestCase):
             dict(row(), bcms=12), row(truck="T2", loads=0)])
         self.assertEqual((total.bcm, total.loads, total.known, total.average), (60, 5, 4, 1))
         self.assertEqual(groups[0][1].average, 1)
-        self.assertEqual(dict(groups[0][1].lines()), {"0–0.5 km": ["T1"], "1–1.5 km": ["T1"],
-                                                      "Not recorded": ["T1"], "No loads": ["T2"]})
+        self.assertEqual(total.bands, {"0–0.5", "1–1.5"})
+
+    def test_recorded_hours_without_trucks_count_as_zero(self):
+        total, groups = aggregate([dict(row(), parent="a"), dict(row(), parent="a"),
+                                   dict(row(truck="T2", loads=0), parent="a"),
+                                   dict(row("EX02"), parent="a"), dict(row("EX02"), parent="b")])
+        self.assertEqual(total.average_trucks(2), 1.5)
+        self.assertEqual(groups[0][1].average_trucks(2), 1)
+        self.assertEqual(groups[1][1].average_trucks(2), 1)
+        self.assertIsNone(total.average_trucks(0))
+
+    def test_partial_day(self):
+        total, _ = aggregate([dict(row(), parent="a"), dict(row(truck="T2"), parent="a")])
+        self.assertEqual(total.average_trucks(1), 2)
 
     def test_missing_distances(self):
         total, _ = aggregate([row(), dict(row(), exc_hauling_distance_meter=">5000")])
