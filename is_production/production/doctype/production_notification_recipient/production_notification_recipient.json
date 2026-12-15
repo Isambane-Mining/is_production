@@ -11,6 +11,7 @@
   "user_email",
   "enabled",
   "receive_all_sites",
+  "hod_sites",
   "notes"
  ],
  "fields": [
@@ -34,7 +35,8 @@
    "fieldname": "receive_all_sites",
    "fieldtype": "Check",
    "in_list_view": 1,
-   "label": "Receive all sites"
+   "label": "Receive all sites",
+   "depends_on": "eval:doc.parenttype!=\"HOD Presentation Schedule\""
   },
   {
    "fieldname": "notes",
@@ -55,6 +57,13 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "User Email "
+  },
+  {
+   "fieldname": "hod_sites",
+   "fieldtype": "Small Text",
+   "label": "HOD Sites",
+   "depends_on": "eval:doc.parenttype==\"HOD Presentation Schedule\"",
+   "no_copy": 1
   }
  ],
  "grid_page_length": 50,

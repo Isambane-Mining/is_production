@@ -214,9 +214,10 @@ test('Export includes only the selected presentation type', async () => {
         'Engineering',
         'Production and Engineering',
         'Safety',
+        'All',
         'Mining Prospect'
     ]) {
-        const includeSafety = presentationType === 'Safety';
+        const includeSafety = ['Safety', 'All'].includes(presentationType);
         const context = load();
 
         const makeClone = kind => ({
@@ -346,15 +347,13 @@ test('Export includes only the selected presentation type', async () => {
                 ? 'Engineering Performance'
                 : 'Production Performance';
 
-        const expectedTitles = includeSafety
-            ? ['Isambane SHE Performance']
-            : sites.map(site =>
-                `${site} · ${performanceTitle}`
-            );
-
-        const expectedImages = includeSafety
-            ? ['safety']
-            : sites.map(site => `dashboard-${site}`);
+        const expectedTitles = includeSafety ? ['Isambane SHE Performance'] : [];
+        const expectedImages = includeSafety ? ['safety'] : [];
+        if (presentationType !== 'Safety') {
+            const title = presentationType === 'All' ? 'Production and Engineering Performance' : performanceTitle;
+            expectedTitles.push(...sites.map(site => `${site} · ${title}`));
+            expectedImages.push(...sites.map(site => `dashboard-${site}`));
+        }
 
         assert.deepEqual(
             exported.map(slide => slide.title),
@@ -374,7 +373,7 @@ test('Export includes only the selected presentation type', async () => {
 
         assert.equal(
             removed,
-            includeSafety ? 1 : 2
+            expectedTitles.length
         );
     }
 });
@@ -394,4 +393,51 @@ test('grouped Production export keeps each complex’s sites and reporting dates
         ['Uitgevallen', '2026-10-01', '2026-12-03', 'dashboard-Uitgevallen']
     ]);
     assert.equal(removed, 2);
+});
+
+test('All renders Safety first, then combined site dashboards in selection order', async () => {
+    const c = load();
+    const app = controller();
+    const sites = ['Koppie','Gwab'];
+    const filters = {presentation_type:'All', site:sites, end_date:'2026-08-23'};
+    app.get_filter_values = () => filters;
+    app.view.get_filter_value = key => filters[key];
+    let html;
+    app.view.page = {main:{html: value => {html = value;}}};
+    app.$content.find = selector => ({length: selector === '.hod-safety-first-slide' ? 1 : 2});
+    for (const key of ['bindHodDetailButtons','alignHodDomainHeadings','alignHodMainPanels',
+        'fillHodGaugeSpace','alignHodDowntimeSections','alignHodDowntimePanelHeights','fillHodDowntimeGraphSpace'])
+        c[key] = () => {};
+    c.hodSafetyPlaceholder = (view,data) => data.title;
+    c.hodDashboard = (row,type) => '|' + row.site + ' ' + type;
+    c.frappe.call = async ({method,args}) => {
+        if (method.endsWith('.get_hod_safety_data')) {
+            assert.equal(args.selected_sites_only,1);
+            assert.deepEqual(JSON.parse(args.sites),sites);
+            return {message:{safe_days_sites:sites,title:'Safety'}};
+        }
+        return {message:{result:sites.slice().reverse().map(site=>({site,engineering:{}}))}};
+    };
+    await vm.runInContext('app => HodPresentationPage.prototype.refresh.call(app)', c)(app);
+    assert.equal(html,'Safety|Koppie Production and Engineering|Gwab Production and Engineering');
+    assert.equal(app.state.disabled,false);
+});
+
+test('All refuses incomplete Safety or site data and permission errors', async () => {
+    for (const mode of ['denied','partial','missing']) {
+        const c = load(), app = controller();
+        const site=['Gwab','Koppie'];
+        app.get_filter_values=()=>({presentation_type:'All',site,end_date:'2026-08-23'});
+        let rendered=false;
+        c.renderHodPresentationLayout=async()=>{rendered=true;};
+        c.frappe.call=async ({method})=>{
+            if(mode==='denied') throw new Error('No Branch permissions assigned.');
+            if(method.endsWith('.get_hod_safety_data'))
+                return {message:{safe_days_sites:mode==='partial'?['Gwab']:site}};
+            return {message:{result:[{site:'Gwab',engineering:{}}]}};
+        };
+        await vm.runInContext('app => HodPresentationPage.prototype.refresh.call(app)',c)(app);
+        assert.equal(rendered,false);
+        assert.equal(app.state.disabled,true);
+    }
 });

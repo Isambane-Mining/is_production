@@ -22,8 +22,13 @@ def asset_path(bench, url_path):
     return path
 
 
-def capture(rows, bench, app, *, no_sandbox=False, logo=None, safety=None, end_date=None):
-    if not rows:
+def capture(rows, bench, app, *, no_sandbox=False, logo=None, safety=None, end_date=None,
+            presentation_type='Production and Engineering'):
+    if presentation_type == 'Safety' and (not safety or rows):
+        raise ValueError('Safety requires only a Safety snapshot.')
+    if presentation_type == 'All' and not safety:
+        raise ValueError('Missing Safety snapshot.')
+    if not rows and presentation_type != 'Safety':
         raise ValueError('No site dashboards were supplied; refusing an empty presentation.')
     from playwright.sync_api import sync_playwright
 
@@ -110,19 +115,29 @@ def capture(rows, bench, app, *, no_sandbox=False, logo=None, safety=None, end_d
                     document.body.style.width = '2000px';
                     const view = {get_filter_value: key => filters[key]};
                     document.body.innerHTML = hodSafetyPlaceholder(view, data);
-                }""", {"data": safety, "filters": {"site": [r["site"] for r in rows], "end_date": end_date}})
+                }""", {"data": safety, "filters": {"site": safety["safe_days_sites"], "end_date": end_date}})
                 capture_board('.hod-safety-first-slide', 2000, 'Isambane SHE Performance')
                 page.set_viewport_size({"width": 1600, "height": 1000})
-            for row in rows:
-                page.evaluate("""row => {
+            if presentation_type == "Production":
+                groups = page.evaluate("rows => hodGroupRowsByComplex(rows)", rows)
+            else:
+                groups = [[row] for row in rows]
+            for group in groups:
+                sites = [row["site"] for row in group]
+                mode = "Production and Engineering" if presentation_type == "All" else presentation_type
+                page.evaluate("""({group, mode}) => {
                     document.body.style.width = '1600px';
-                    document.body.innerHTML = hodDashboard(row, 'Production and Engineering');
+                    document.body.innerHTML = mode === 'Production'
+                        ? renderHodGroupedProduction(group) : hodDashboard(group[0], mode);
                     const board = document.querySelector('.hod-performance-dashboard');
+                    if (mode === 'Production' && board.querySelectorAll('.hod-production-site').length !== group.length)
+                        throw new Error('A grouped Production site is missing.');
                     board.classList.add('hod-export-dashboard');
                     board.style.width = '1600px';
                     board.querySelectorAll('button, [hidden], .hod-downtime-class-detail').forEach(el => el.remove());
-                }""", row)
-                capture_board('.hod-performance-dashboard', 1600, row['site']+' · Production and Engineering')
+                }""", {"group": group, "mode": mode})
+                capture_board('.hod-performance-dashboard', 1600, ' / '.join(sites) + ' · ' + mode)
+                slides[-1]["covered_sites"] = sites
         finally:
             browser.close()
     return slides

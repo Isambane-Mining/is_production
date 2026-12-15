@@ -1,19 +1,107 @@
-function hodSyncLocationUsers(frm) {
-    if (frm.doc.doctype !== 'HOD Presentation Schedule') return;
-    return Promise.all((frm.doc.sites || []).filter(row => row.user !== (frm.doc.run_as || ''))
-        .map(row => frappe.model.set_value(row.doctype, row.name, 'user', frm.doc.run_as || '')));
-}
-
 frappe.ui.form.on('HOD Presentation Schedule', {
     refresh(frm) {
         // These properties affect only this form, not other users of the shared tables.
-        frm.fields_dict.sites.grid.update_docfield_property('user', 'read_only', 1);
         frm.fields_dict.recipients.grid.update_docfield_property('enabled', 'read_only', 1);
-        return hodSyncLocationUsers(frm);
-    },
-    run_as: hodSyncLocationUsers,
+        const grid = frm.fields_dict.recipients.grid;
+        grid.update_docfield_property('receive_all_sites', 'hidden', 1);
+        grid.update_docfield_property('hod_sites', 'hidden', 1);
+        grid.update_docfield_property('user_email', 'read_only', 1);
+        grid.update_docfield_property('user', 'label', __('Recipient'));
+        const formula = frm.fields_dict.au_target_filter;
+        for (const option of formula.$input?.find('option').toArray() || []) {
+            if (['85% A & U', '100% A & U'].includes(option.value)) {
+                option.textContent = __('Isambane Formula') + ' ' + option.value;
+            }
+        }
+        frm.add_custom_button(__('Preview in HOD'), () => {
+            const recipients = (frm.doc.recipients || []).filter(row => row.user);
+            if (!recipients.length) return frappe.msgprint(__('Add a recipient first.'));
+            const open = row => hodPreviewSites(frm, hodRecipientSites(row));
+            if (recipients.length === 1) return open(recipients[0]);
+            frappe.prompt([{fieldname:'recipient', label:__('Recipient'), fieldtype:'Select',
+                options:recipients.map(row => row.user), reqd:1}],
+                values => open(recipients.find(row => row.user === values.recipient)),
+                __('Preview recipient sites'), __('Preview'));
+        });
+        const automatic = frm.doc.enabled && frm.doc.name === 'Daily HOD' &&
+            frm.doc.delivery_site === frappe.boot.sitename &&
+            frm.doc.frequency === 'Weekly' && frm.doc.weekday === 'Monday' &&
+            /^06:00(:00)?$/.test(frm.doc.send_time || '');
+        frm.set_intro(automatic
+            ? __('Schedule settings match Mondays at 06:00 SAST for this Frappe site. Preview uses your own access and sends no email.')
+            : __('Automatic delivery is inactive for these settings. Preview uses your own access and sends no email.'),
+            automatic ? 'green' : 'blue');
+    }
 });
 
-frappe.ui.form.on('WearCheck Users', {
-    sites_add: hodSyncLocationUsers,
+function hodPreviewSites(frm, site) {
+    if (!site.length) return frappe.msgprint(__('Select at least one site.'));
+    const today = frappe.datetime.get_today();
+    const day = new Date(today + 'T00:00:00Z').getUTCDay();
+    frappe.route_options = {
+        site, end_date: frappe.datetime.add_days(today, -(day || 7)),
+        presentation_type: frm.doc.presentation_type || 'All',
+        summary_type: frm.doc.summary_type, machine_scope: frm.doc.machine_scope,
+        asset_ownership: frm.doc.asset_ownership, au_target_filter: frm.doc.au_target_filter
+    };
+    frappe.set_route('hod-presentation');
+}
+
+function hodRecipientSites(row) {
+    try {
+        const sites = JSON.parse(row.hod_sites || '[]');
+        return Array.isArray(sites) ? sites.filter(site => typeof site === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
+frappe.ui.form.on('Production Notification Recipient', {
+    form_render(frm, cdt, cdn) {
+        if (frm.doctype !== 'HOD Presentation Schedule') return;
+        const editor = frm.fields_dict.recipients.grid.get_row(cdn)?.grid_form;
+        const row = locals[cdt][cdn];
+        if (!editor || row.parentfield !== 'recipients') return;
+        const fields = editor.fields_dict;
+        fields.receive_all_sites?.$wrapper.hide();
+        fields.hod_sites?.$wrapper.hide();
+        editor.form_area.find('.hod-recipient-picker').remove();
+        const parent = $('<div class="hod-recipient-picker"></div>');
+        if (fields.notes) parent.insertBefore(fields.notes.$wrapper);
+        else parent.appendTo(editor.form_area);
+        const selected = hodRecipientSites(row);
+        if (!frm.is_new() && !frm.perm[0].write) {
+            parent.text(selected.join(', '));
+            return;
+        }
+        let last = JSON.stringify(selected);
+        const picker = frappe.ui.form.make_control({
+            parent, render_input: true,
+            df: {
+                fieldname: 'selected_hod_sites', label: __('Sites'), fieldtype: 'MultiSelectList',
+                reqd: 1, placeholder: __('Choose sites for this recipient'),
+                get_data(txt) {
+                    return frappe.db.get_link_options('Location', txt);
+                },
+                onchange() {
+                    const chosen = [...new Set(picker.get_value())];
+                    if (last === JSON.stringify(chosen)) return;
+                    last = JSON.stringify(chosen);
+                    frappe.model.set_value(cdt, cdn, 'hod_sites', last);
+                    summary.text(chosen.join(', '));
+                }
+            }
+        });
+        const summary = $('<small class="text-muted"></small>').appendTo(parent);
+        summary.text(selected.join(', '));
+        return picker.set_value(JSON.parse(last));
+    },
+    user(frm, cdt, cdn) {
+        if (frm.doctype === 'HOD Presentation Schedule' && locals[cdt][cdn].hod_sites) {
+            return frappe.model.set_value(cdt, cdn, 'hod_sites', '').then(() => {
+                const open = frm.fields_dict.recipients.grid.get_row(cdn)?.grid_form;
+                if (open?.wrapper.is(':visible')) return frm.script_manager.trigger('form_render', cdt, cdn);
+            });
+        }
+    }
 });
