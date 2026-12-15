@@ -1,0 +1,49 @@
+{
+ "doctype": "DocType",
+ "name": "HOD Presentation Settings",
+ "module": "Production",
+ "issingle": 1,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": [
+  "dispatch_section",
+  "enable_weekly_dispatch",
+  "preview_section",
+  "allow_historical_preview"
+ ],
+ "fields": [
+  {
+   "fieldname": "dispatch_section",
+   "fieldtype": "Section Break",
+   "label": "Automatic Delivery"
+  },
+  {
+   "fieldname": "enable_weekly_dispatch",
+   "fieldtype": "Check",
+   "label": "Enable Weekly HOD Dispatch",
+   "default": "0",
+   "description": "Allows this Frappe site to queue the configured weekly HOD email schedule. Enable only on the intended LIVE site."
+  },
+  {
+   "fieldname": "preview_section",
+   "fieldtype": "Section Break",
+   "label": "Historical Preview"
+  },
+  {
+   "fieldname": "allow_historical_preview",
+   "fieldtype": "Check",
+   "label": "Allow Historical Preview",
+   "default": "0",
+   "description": "Allows previews for historical Sundays when the HOD schedule is disabled. Intended for LAB."
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  }
+ ]
+}
