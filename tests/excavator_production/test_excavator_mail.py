@@ -112,3 +112,17 @@ class MailTests(unittest.TestCase):
             self.assertIn("17/24", note)
             daily.return_value = None
             self.assertIsNone(mail.report("West", date(2026, 12, 14))[0])
+
+    def test_daily_schedule(self):
+        self.api.db.get_value.return_value = Obj(name="job", frequency="Cron", cron_format="* * * * *")
+        mail.sync_schedule()
+        self.api.db.set_value.assert_called_once_with(
+            "Scheduled Job Type", "job", {"frequency": "Cron", "cron_format": "20 6 * * *"})
+        self.doc.send_time = "07:35:00"
+        mail.sync_schedule()
+        self.assertEqual(self.api.db.set_value.call_args.args[2]["cron_format"], "35 7 * * *")
+
+    def test_unchanged_schedule(self):
+        self.api.db.get_value.return_value = Obj(name="job", frequency="Cron", cron_format="20 6 * * *")
+        mail.sync_schedule()
+        self.api.db.set_value.assert_not_called()

@@ -1,7 +1,7 @@
 import frappe
 from frappe.model.document import Document
 
-from ...controllers.excavator_mail import selections, send_minutes
+from ...controllers.excavator_mail import selections, send_minutes, sync_schedule
 
 
 class ExcavatorReportSettings(Document):
@@ -19,3 +19,6 @@ class ExcavatorReportSettings(Document):
                 row.site_list = ", ".join(sites)
         except ValueError as exc:
             frappe.throw(str(exc))
+
+    def on_update(self):
+        sync_schedule(self.send_time)

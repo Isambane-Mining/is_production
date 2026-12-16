@@ -1,6 +1,5 @@
 """Shared artwork for the daily preview, PNG and PDF."""
 from functools import lru_cache
-from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -10,8 +9,13 @@ PALE, MINT, WHITE = "#F0F5F8", "#E1F3EF", "#FFFFFF"
 
 @lru_cache(maxsize=96)
 def font(size, bold):
-    name = "Inter_700Bold.ttf" if bold else "Inter_400Regular.ttf"
-    return ImageFont.truetype(str(Path(__file__).with_name("fonts") / name), size * 2)
+    for name in (("DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf") if bold
+                 else ("DejaVuSans.ttf", "LiberationSans-Regular.ttf")):
+        try:
+            return ImageFont.truetype(name, size * 2)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=size * 2)
 
 
 def volume(group):

@@ -24,6 +24,20 @@ def send_minutes(value):
     raise ValueError("Set a whole minute between 06:00 and 23:59 SAST.")
 
 
+def sync_schedule(send_time=None):
+    """Keep one daily cron entry in sync with the singleton after saves and migrations."""
+    if send_time is None:
+        send_time = frappe.get_doc(SETTINGS).send_time
+    minutes = send_minutes(send_time or "06:20:00")
+    hour, minute = divmod(minutes, 60)
+    cron = f"{minute} {hour} * * *"
+    job = frappe.db.get_value("Scheduled Job Type", {"method": METHOD},
+                              ["name", "frequency", "cron_format"], as_dict=True)
+    if job and (job.frequency != "Cron" or job.cron_format != cron):
+        frappe.db.set_value("Scheduled Job Type", job.name,
+                            {"frequency": "Cron", "cron_format": cron})
+
+
 def selections(rows):
     groups, seen = [], set()
     for i, row in enumerate(rows or [], 1):
