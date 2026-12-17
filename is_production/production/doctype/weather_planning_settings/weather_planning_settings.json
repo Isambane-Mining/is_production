@@ -1,0 +1,47 @@
+{
+ "doctype": "DocType",
+ "name": "Weather Planning Settings",
+ "module": "Production",
+ "field_order": [
+  "enable_forecasts",
+  "provider",
+  "open_meteo_key",
+  "sites"
+ ],
+ "fields": [
+  {
+   "fieldname": "enable_forecasts",
+   "label": "Enable weather forecasts on LAB",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "provider",
+   "label": "Forecast provider",
+   "fieldtype": "Select",
+   "options": "Visual Crossing (free)\nOpen-Meteo (commercial)",
+   "default": "Visual Crossing (free)"
+  },
+  {
+   "fieldname": "open_meteo_key",
+   "label": "Open-Meteo commercial API key",
+   "fieldtype": "Password",
+   "depends_on": "eval:doc.provider == 'Open-Meteo (commercial)'"
+  },
+  {
+   "fieldname": "sites",
+   "label": "Forecast sites",
+   "fieldtype": "Table",
+   "options": "Weather Planning Site"
+  }
+ ],
+ "issingle": 1,
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ]
+}
