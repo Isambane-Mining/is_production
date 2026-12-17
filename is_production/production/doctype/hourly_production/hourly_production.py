@@ -4,8 +4,13 @@
 from frappe.model.document import Document
 import frappe
 from frappe import _
+from collections import defaultdict
+from datetime import timedelta
 from html import escape
-from frappe.utils import getdate, add_to_date, nowdate, formatdate, flt
+from frappe.utils import getdate, add_to_date, nowdate, formatdate, flt, get_datetime, now_datetime
+
+from engineering.engineering.page.adt_hourly_productivity.adt_hourly_productivity import _unavailable_seconds
+from is_production.production.controllers.production_summary_periods import source_hour
 
 # MTD summary fields copied from Monthly Production Planning onto the hour for reports
 MPP_MTD_FIELDS = [
@@ -16,6 +21,113 @@ MPP_MTD_FIELDS = [
 ]
 
 
+
+
+
+def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None):
+    if not location or not prod_date or not hour_slot or not truck_aliases:
+        return {}
+
+    start = source_hour(prod_date, hour_slot)
+    end = start + timedelta(hours=1)
+    observed_end = min(end, now or now_datetime())
+    if observed_end <= start:
+        return {}
+
+    aliases = {
+        identifier: truck
+        for truck, plant_no in truck_aliases
+        if truck
+        for identifier in (truck, plant_no)
+        if identifier
+    }
+    if not aliases:
+        return {}
+
+    # Read only the downtime fields needed to enforce Hourly Production capture.
+    # The form endpoint checks capture and site permissions before calling this.
+    records = frappe.get_all(
+        "Plant Breakdown or Maintenance",
+        filters={
+            "location": location,
+            "asset_name": ["in", sorted(aliases)],
+            "downtime_type": ["in", ["Breakdown", "Planned Maintenance"]],
+            "docstatus": ["<", 2],
+            "breakdown_start_datetime": ["<", observed_end],
+        },
+        or_filters=[
+            ["resolved_datetime", ">", start],
+            ["open_closed", "=", "Open"],
+        ],
+        fields=["asset_name", "breakdown_start_datetime", "resolved_datetime", "open_closed"],
+        limit_page_length=0,
+    )
+
+    intervals = defaultdict(list)
+    for record in records:
+        status = (record.open_closed or "").strip().lower()
+        if status == "open":
+            resolved = observed_end
+        elif status == "closed" and record.resolved_datetime:
+            resolved = get_datetime(record.resolved_datetime)
+        else:
+            continue
+        began = get_datetime(record.breakdown_start_datetime)
+        if began < resolved:
+            intervals[aliases[record.asset_name]].append((began, resolved))
+
+    observed_seconds = (observed_end - start).total_seconds()
+    result = {}
+    for truck, events in intervals.items():
+        seconds = _unavailable_seconds(events, start, observed_end)
+        if seconds:
+            result[truck] = {
+                "seconds": seconds,
+                "blocked": seconds >= observed_seconds,
+            }
+    return result
+
+
+@frappe.whitelist()
+def get_hourly_truck_downtime(location, prod_date, hour_slot, plan_name, production_name=None):
+    """Return only the capture status for trucks on a permitted site and hour."""
+    plan = frappe.get_doc("Monthly Production Planning", plan_name)
+    plan.check_permission("read")
+    day = getdate(prod_date)
+    if (
+        plan.location != location
+        or not getdate(plan.prod_month_start_date) <= day <= getdate(plan.prod_month_end_date)
+    ):
+        frappe.throw(_("The selected site and date must match the production plan."))
+
+    old_trucks = []
+    if production_name:
+        production = frappe.get_doc("Hourly Production", production_name)
+        production.check_permission("read")
+        if (
+            production.location != location
+            or getdate(production.prod_date) != day
+            or production.hour_slot != hour_slot
+        ):
+            frappe.throw(_("The selected hour must match the saved production record."))
+        old_trucks = [
+            (row.asset_name_truck, row.truck_plant_no)
+            for row in production.truck_loads
+        ]
+    else:
+        frappe.has_permission("Hourly Production", "create", throw=True)
+
+    assets = frappe.get_list(
+        "Asset",
+        filters={"location": location, "asset_category": ["in", ["ADT", "RIGID"]], "docstatus": 1},
+        fields=["name", "asset_name"],
+        limit_page_length=0,
+    )
+    truck_aliases = [(asset.name, asset.asset_name) for asset in assets] + old_trucks
+    try:
+        return _truck_downtime(location, day, hour_slot, truck_aliases)
+    except ValueError:
+        frappe.throw(_("Select a valid one-hour production slot."))
 
 
 def validate_excavator_boundary_load_times(
@@ -402,6 +514,7 @@ class HourlyProduction(Document):
         )
 
         self.validate_hourly_machine_exclusions()
+        self.validate_truck_downtime_loads()
         self.populate_truck_material_types()
         self.apply_planning_tub_factors()
         self.validate_truck_loads()
@@ -740,6 +853,35 @@ class HourlyProduction(Document):
                 * factor["value"]
             )
 
+
+    def validate_truck_downtime_loads(self):
+        """Reject conflicting capture while preserving unchanged historical loads."""
+        previous = self.get_doc_before_save()
+        saved_rows = {row.name: row for row in previous.truck_loads} if previous else {}
+        changed = []
+        for row in self.truck_loads:
+            if not row.asset_name_truck or flt(row.loads) <= 0:
+                continue
+            old = saved_rows.get(row.name)
+            if old and old.asset_name_truck in (row.asset_name_truck, row.truck_plant_no) and flt(old.loads) == flt(row.loads):
+                continue
+            changed.append(row)
+
+        if not changed:
+            return
+
+        truck_aliases = [(row.asset_name_truck, row.truck_plant_no) for row in changed]
+        try:
+            downtime = _truck_downtime(self.location, self.prod_date, self.hour_slot, truck_aliases)
+        except ValueError:
+            frappe.throw(_("Select a valid one-hour production slot."))
+
+        for row in changed:
+            if downtime.get(row.asset_name_truck, {}).get("blocked"):
+                frappe.throw(
+                    _("Row {0}: Loads cannot be entered for {1} because PBM covers the whole production hour.")
+                    .format(row.idx, escape(row.truck_plant_no or row.asset_name_truck))
+                )
 
     def validate_truck_loads(self):
         for row in getattr(self, "truck_loads", []):
