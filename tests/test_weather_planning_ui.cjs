@@ -6,7 +6,7 @@ const fixture={site:'Klipfontein',demo:true,forecast_source:'demo',today:'2026-1
   history:[{date:'2026-12-16',rain:4,lost:1,bcm:850}],
   seasonality:{years:[2021,2022,2023,2024,2025],rows:[{date:'2026-12-01',kind:'MTD',actual:4,baseline:3,days:16},{date:'2027-01-01',kind:'Estimate',actual:null,estimate:130,baseline:130}]}};
 const nodes=[], requests=[], fields={};
-let dateError, isAdmin=true, action, route, forecastMode='demo';
+let dateError, isAdmin=true, action, route, forecastMode='demo', historyMode='demo', emptyArchive=false;
 const jquery=()=>{const n={html(v){this.value=v;return this},text(v){this.value=v;return this},appendTo(){return this},on(ev,s,fn){this[s]=fn;return this},
  attr(){return this},removeAttr(){return this},find(){return {trigger(){},text(v){dateError=v}}}};
  nodes.push(n);return n;};
@@ -15,7 +15,7 @@ const page={add_field(df){const f={df,get_value(){return this.value},set_value(v
 const frappe={pages:{'weather-planning-report':{}},ui:{make_app_page:()=>page},user:{has_role:()=>isAdmin},
  set_route(...parts){route=parts}, defaults:{get_user_default:()=>null},
  call:async ({args})=>{requests.push(args);return {message:{...fixture,start:args.start??fixture.start,end:args.end??fixture.end,
-   forecast_source:forecastMode,forecast:['open_meteo','visual_crossing'].includes(forecastMode)?[{...fixture.forecast[0],plan:null,lost:null,work:null,bcm:null,chance:null}]:forecastMode==='unavailable'?[]:fixture.forecast}};}};
+   history_source:historyMode,forecast_source:forecastMode,forecast:emptyArchive?[]:['open_meteo','visual_crossing'].includes(forecastMode)?[{...fixture.forecast[0],plan:null,lost:null,work:null,bcm:null,chance:null}]:forecastMode==='unavailable'?[]:fixture.forecast}};}};
 vm.runInNewContext(source,{frappe,$:jquery,__:x=>x,document:{getElementById:()=>true}});
 (async()=>{
  frappe.pages['weather-planning-report'].on_page_load({});
@@ -47,6 +47,11 @@ vm.runInNewContext(source,{frappe,$:jquery,__:x=>x,document:{getElementById:()=>
  await range('2026-12-15','2026-12-15');
  assert.equal(requests.at(-1).start,'2026-12-15');
  assert.match(body.value,/15 Dec 2026 to 15 Dec 2026/);
+ historyMode='visual_crossing';
+ await fields.site.df.change();
+ assert.match(body.value,/Stored daily rainfall estimates/);
+ assert.match(body.value,/Missing days are not zero rainfall/);
+ assert.doesNotMatch(body.value,/Est. BCM lost/);
  click('[data-tab]',{tab:'Seasonality'});
  assert.equal(fields.start_date.visible,false);
  assert.match(body.value,/first 16 calendar days/);
@@ -62,9 +67,41 @@ vm.runInNewContext(source,{frappe,$:jquery,__:x=>x,document:{getElementById:()=>
  await fields.site.df.change();
  assert.match(body.value,/provider is currently unavailable/);
  assert.doesNotMatch(body.value,/Daily production outlook/);
+ // Archived LAB responses can explicitly disable demo mode.
+ fixture.demo=false;
+ fixture.forecast_saved_at='2026-12-16 12:00:00';
+ fixture.forecast_coverage={missing:6,expected:7,stale:true};
+ forecastMode='visual_crossing';
+ await fields.site.df.change();
+ assert.match(body.value,/Saved forecast is stale/);
+ assert.match(body.value,/6 of 7 requested forecast dates are missing/);
+ assert.doesNotMatch(body.value,/simulated|Live provider pilot/);
+ emptyArchive=true;
+ await fields.site.df.change();
+ assert.match(body.value,/No applicable complete saved forecast is available/);
+ assert.doesNotMatch(body.value,/provider is currently unavailable/);
+ emptyArchive=false;
+ fixture.history=[{date:'2026-12-15',rain:0,lost:null,bcm:null},{date:'2026-12-16',rain:null,lost:null,bcm:null}];
+ fixture.history_coverage={present:1,expected:2,missing:1,total:0,rain_days:0};
+ click('[data-tab]',{tab:'History'});
+ await fields.site.df.change();
+ assert.match(body.value,/1 of 2 requested days present; 1 missing/);
+ assert.match(body.value,/>0 mm</);
+ assert.match(body.value,/<td>Missing<\/td>/);
+ assert.match(body.value,/Provider-reported rainfall/);
+ assert.doesNotMatch(body.value,/height="NaN"|height="null"/);
+ fixture.seasonality={source:'visual_crossing',years:[2021,2022,2023,2024,2025],present:1,
+   first_date:'2026-12-15',last_date:'2026-12-15',rows:[{date:'2026-12-01',kind:'MTD',days:15,
+   actual:null,baseline:null,estimate:null,actual_present:1,actual_expected:15,baseline_present:0,baseline_expected:75}]};
+ await fields.site.df.change();
+ click('[data-tab]',{tab:'Seasonality'});
+ assert.match(body.value,/Archive too short or incomplete/);
+ assert.match(body.value,/first 15 completed calendar days/);
+ assert.match(body.value,/1\/15/);
+ assert.doesNotMatch(body.value,/height="NaN"|simulated and/);
  isAdmin=false;
  action=null;
  frappe.pages['weather-planning-report'].on_page_load({});
  assert.equal(action,null);
- console.log('Native date controls, admin-only settings link, demo/live/unavailable UI and other tabs passed (DOM stub).');
+ console.log('Weather UI passed: native dates, admin link, demo/provider/archive responses, hourly expansion, stale/incomplete forecast, zero/missing history and seasonal coverage (DOM stub).');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -31,6 +31,7 @@ after_install = [
     "is_production.geo_planning.services.gis_storage_service.ensure_geometry_schema",
 ]
 after_migrate = [
+    "is_production.production.controllers.weather_scheduler.register_lab_jobs",
     "is_production.production.controllers.excavator_mail.sync_schedule",
     "is_production.production.doctype.mining_prospect_scoring_settings.mining_prospect_scoring_settings.ensure_scoring_defaults",
     "is_production.setup.asset_categories.ensure_asset_categories",

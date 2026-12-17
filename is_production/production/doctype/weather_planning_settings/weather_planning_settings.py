@@ -24,3 +24,20 @@ class WeatherPlanningSettings(Document):
                 frappe.throw(_('Enable at least one site.'))
             if self.provider == 'Open-Meteo (commercial)' and not self.open_meteo_key:
                 frappe.throw(_('Enter an Open-Meteo commercial API key.'))
+
+        if self.enable_automatic_collection:
+            if self.provider != 'Visual Crossing (free)' or not self.enable_forecasts:
+                frappe.throw(_('Enable Visual Crossing before enabling automatic collection.'))
+            if not 1 <= len(self._active_sites()) <= 20:
+                frappe.throw(_('Enable between 1 and 20 locations for automatic LAB collection.'))
+
+    def _active_sites(self):
+        return {(row.location,row.latitude,row.longitude) for row in (self.sites or []) if row.enabled}
+
+    def on_update(self):
+        if not self.enable_automatic_collection or frappe.local.site != 'juan.isambane.co.za':
+            return
+        previous = self.get_doc_before_save()
+        if not previous or not previous.enable_automatic_collection or self._active_sites() - previous._active_sites():
+            from is_production.production.controllers.weather_scheduler import queue_initial_collection
+            queue_initial_collection()

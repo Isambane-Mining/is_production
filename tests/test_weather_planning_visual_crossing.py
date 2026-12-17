@@ -40,3 +40,14 @@ class VisualCrossingTest(unittest.TestCase):
         self.assertTrue(args[0].endswith('/-25.0000,29.0000/2026-12-17/2026-12-18'))
         self.assertNotIn('key',kwargs['params'])
         self.assertFalse(kwargs['allow_redirects'])
+
+    def test_optional_account_key_is_only_sent_to_the_provider(self):
+        reply=Mock(status_code=200)
+        reply.json.return_value=self.payload()
+        request=Mock(return_value=reply)
+        with patch.dict(sys.modules,{'requests':SimpleNamespace(get=request,RequestException=RuntimeError)}):
+            [row]=fetch_visual_crossing(-25,29,date(2026,12,17),1,key='test-only-key')
+        args, kwargs=request.call_args
+        self.assertNotIn('test-only-key', args[0])
+        self.assertEqual(kwargs['params']['key'], 'test-only-key')
+        self.assertNotIn('test-only-key', repr(row))

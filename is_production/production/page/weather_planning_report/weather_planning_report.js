@@ -13,7 +13,7 @@
   const rainfallLegend = '<div class="wp-legend"><span><i class="wp-actual"></i>Rainfall (mm)</span></div>';
   function chart(labels, values, secondary) {
     if (!labels.length) return '';
-    const m = Math.max(0,...values,...(secondary || []).map(x => x.value));
+    const m = Math.max(0,...values.filter(v=>v!=null),...(secondary || []).map(x => x.value).filter(v=>v!=null));
     const step = Math.max(1, Math.ceil(m/4));
     const scale = 170/(4*step), width = Math.max(800, labels.length*32+52);
     const dx = (width-56)/labels.length;
@@ -21,7 +21,7 @@
       const y = 190-i*42.5;
       return `<line x1="40" x2="${width-10}" y1="${y}" y2="${y}" stroke="#e5e9ef"/><text x="34" y="${y+4}" text-anchor="end" fill="#64748b">${i*step}</text>`;
     }).join('');
-    const bar = (x,v,w,kind) => `<rect x="${x}" y="${190-v*scale}" width="${w}" height="${v*scale}" rx="2" class="wp-${kind}"/>`;
+    const bar = (x,v,w,kind) => v == null ? `<text x="${x+w/2}" y="185" fill="#64748b" text-anchor="middle">?</text>` : `<rect x="${x}" y="${190-v*scale}" width="${w}" height="${v*scale}" rx="2" class="wp-${kind}"/>`;
     const bars = labels.map((l,i) => {
       const x = 45+i*dx, w = dx*(secondary?.length ? .32 : .60);
       const content = secondary ? bar(x,values[i],w,'average') + bar(x+w+3,secondary[i].value,w,secondary[i].kind) : bar(x,values[i],w,'actual');
@@ -42,11 +42,17 @@
     }[data.forecast_source];
     const live = Boolean(attribution);
     const controls = `<nav aria-label="Forecast horizon">${radio(7)}${radio(14)}</nav>`;
-    if (!a.length) return controls + '<p role="status">' + (data.forecast_source === 'not_configured'
-      ? 'Weather coordinates are not enabled for this site.' : 'The weather provider is currently unavailable. No forecast is shown.') + '</p>';
-    return `<nav aria-label="Forecast horizon">${radio(7)}${radio(14)}</nav>`
+    const quality = data.forecast_coverage;
+    const savedNote = data.forecast_saved_at ? `<p><small>Saved ${data.forecast_saved_at} (ERP time).</small></p>` : '';
+    const warning = quality ? `<p role="status">${quality.stale?'Saved forecast is stale (over 8 hours old), or its saved time is unavailable. ':''}${quality.missing?`${quality.missing} of ${quality.expected} requested forecast dates are missing or incomplete. No gap was filled.`:''}</p>` : '';
+    if (!a.length) return controls + savedNote + warning + '<p role="status">' + (data.forecast_source === 'not_configured'
+      ? 'Weather coordinates are not enabled for this site.' : data.forecast_source === 'waiting_for_schedule'
+      ? 'Waiting for the first saved forecast. Check the LAB scheduler if it does not appear.'
+      : data.forecast_coverage ? 'No applicable complete saved forecast is available. No provider request was made.'
+      : 'The weather provider is currently unavailable. No forecast is shown.') + '</p>';
+    return controls + savedNote + warning
       + (live ? panel(metric('Forecast precipitation',fmt(rain)+' mm','','wp-blue'))
-          + `<p><small>Weather data provided by ${attribution}. Rain chance is the maximum hourly precipitation probability. Production estimates are not connected.${data.forecast_source==='visual_crossing'?' The outlook starts today.':''}</small></p>`
+          + `<p><small>Weather data provided by ${attribution}. Rain chance is the maximum hourly precipitation probability. Production estimates are not connected. ${a.length} dates available.${data.forecast_source==='visual_crossing'?' The outlook starts today.':''}</small></p>`
           : panel(metric('Expected rainfall',fmt(rain)+' mm','','wp-blue')+metric('Expected lost hours',fmt(lost)+' h','','wp-risk')
         +metric('Forecast working hours',fmt(h)+' h','Original plan: '+fmt(plan)+' h')+metric('Forecast production',fmt(bcm),'BCM')))
       + '<h3>Expected daily rainfall (mm)</h3>'+rainfallLegend+chart(a.map(x=>dateText(x.date)),a.map(x=>x.rain))
@@ -62,28 +68,45 @@
   function history(data) {
     const rows = data.history;
     const day = d => dateText(d, {day:'numeric',month:'short',year:'numeric'});
-    return `<p data-date-range-error class="wp-error" role="alert"></p>
-      <small role="status">Showing ${day(data.start)} to ${day(data.end)} (SAST)</small>`
-      + panel(metric('Rainfall',fmt(sum(rows,'rain'))+' mm','','wp-blue')+metric('Rain days',rows.filter(x=>x.rain>0).length)
-        +metric('Lost hours',fmt(sum(rows,'lost'))+' h','','wp-risk'))
-      + '<h3>Recorded daily rainfall (mm)</h3>'+rainfallLegend+chart(rows.map(x=>dateText(x.date)),rows.map(x=>x.rain))
-      + '<h3>Weather and production history</h3>'
-      + table(['Date','Rain mm','Lost hours','Est. BCM lost'],rows.map(x=>row([dateText(x.date),fmt(x.rain),risk(x.lost),fmt(x.bcm)])).join(''));
+    const real = data.history_source === 'visual_crossing';
+    const dates = `<p data-date-range-error class="wp-error" role="alert"></p>
+      <small role="status">Showing ${day(data.start)} to ${day(data.end)} (SAST)</small>`;
+    const c = data.history_coverage || {present:rows.filter(x=>x.rain!=null).length,expected:rows.length,missing:0,total:sum(rows,'rain'),rain_days:rows.filter(x=>x.rain>0).length};
+    const coverage = real ? `<p><small>Provider-reported rainfall from
+      <a href="https://www.visualcrossing.com/">Visual Crossing Weather</a>.
+      ${c.present} of ${c.expected} requested days present; ${c.missing} missing. Missing days are not zero rainfall; ? marks gaps in the chart. These are not mine-gauge readings.
+      Provider data may be revised. Production losses are not connected.</small></p>` : '';
+
+    return dates+coverage
+      + panel(metric(real?'Rainfall on stored days':'Rainfall',fmt(real?c.total:sum(rows,'rain'))+' mm','','wp-blue')+metric('Rain days',real?c.rain_days:rows.filter(x=>x.rain>0).length)
+        +(real?'':metric('Lost hours',fmt(sum(rows,'lost'))+' h','','wp-risk')))
+      + (real?'<h3>Stored daily rainfall estimates (mm) · Provider-reported</h3>':'<h3>Recorded daily rainfall (mm)</h3>')
+        +rainfallLegend+chart(rows.map(x=>dateText(x.date)),rows.map(x=>x.rain))
+      + (real?'<h3>Stored rainfall by date</h3>'+table(['Date','Rain mm'],rows.map(x=>row([dateText(x.date),x.rain==null?'Missing':fmt(x.rain)])).join(''))
+         :'<h3>Weather and production history</h3>'+table(['Date','Rain mm','Lost hours','Est. BCM lost'],rows.map(x=>row([dateText(x.date),fmt(x.rain),risk(x.lost),fmt(x.bcm)])).join('')));
   }
+
   function season(data) {
     const {years,rows} = data.seasonality;
     const mtd = rows.find(x=>x.kind==='MTD');
     const label = d=>dateText(d,{month:'short',year:'2-digit'});
+    const real = data.seasonality.source === 'visual_crossing';
+    const coverage = real ? `<p><small><a href="https://www.visualcrossing.com/">Visual Crossing</a> provider-reported rainfall. ${data.seasonality.present} saved days available${data.seasonality.first_date?` (${data.seasonality.first_date} to ${data.seasonality.last_date})`:''}. Each comparison requires all days in all five completed calendar years. Missing comparisons stay blank; ? marks unavailable chart values.</small></p>` : '';
+    const shortArchive = real && rows.some(x=>x.baseline==null);
     return '<h3>Seasonal rainfall outlook</h3>'
-      + `<small>${years[0]}–${years[4]} average versus ${data.today.slice(0,4)} actual and upcoming months</small>`
-      + '<p class="wp-legend"><span><i class="wp-average"></i>5-year average</span><span><i class="wp-actual"></i>Actual</span><span><i class="wp-estimate"></i>Seasonal estimate</span></p>'
+      + `<small>${years[0]}–${years[4]} average versus ${data.today.slice(0,4)} actual and upcoming months</small>` + coverage
+      + (shortArchive ? '<p role="status">Archive too short or incomplete for five-year comparisons. No seasonal estimate is available for incomplete months. Backfill requires a separately approved quota budget.</p>' : '')
+      + '<p class="wp-legend"><span><i class="wp-average"></i>5-year average</span><span><i class="wp-actual"></i>Current year rainfall</span><span><i class="wp-estimate"></i>Seasonal estimate</span></p>'
       + chart(rows.map(x=>label(x.date)+(x.kind==='MTD'?'*':'')),rows.map(x=>x.baseline),
-        rows.map(x=>({value:x.actual??x.estimate,kind:x.actual===null?'estimate':'actual'})))
-      + `<small>* Month to date: ${fmt(mtd.actual)} mm versus ${fmt(mtd.baseline)} mm over the same first ${mtd.days} calendar days in each previous year (or the whole month in shorter years).</small>`
-      + '<h3>Upcoming months</h3>'
-      + table(['Month','Expected rain','Seasonal risk (demo)'],rows.filter(x=>x.kind==='Estimate').map(x=>row(
-        [dateText(x.date,{month:'long',year:'numeric'}),fmt(x.estimate)+' mm',x.estimate>=110?'<span class="wp-risk">High</span>':x.estimate>=60?'Medium':'Low'])).join(''))
-      + '<p><small>Seasonal estimates are historical averages, not confirmed weather forecasts.</small></p>';
+        rows.map(x=>({value:x.actual??x.estimate,kind:x.actual==null?'estimate':'actual'})))
+      + (mtd ? `<small>* Month to date: ${fmt(mtd.actual)} mm versus ${fmt(mtd.baseline)} mm over the same first ${mtd.days} ${real?'completed ':''}calendar days in each previous year (or the whole month in shorter years).${real?' Today is excluded.':''}</small>` : '')
+      + '<h3>Monthly rainfall and coverage</h3>'
+      + table(['Month','Current year mm','5-year average mm','Estimate mm',...(real?['Current days','Historical days']:[])],rows.map(x=>row([
+          dateText(x.date,{month:'long',year:'numeric'}),fmt(x.actual),fmt(x.baseline),fmt(x.estimate),
+          ...(real?[x.kind==='Estimate'?'—':`${x.actual_present}/${x.actual_expected}`,`${x.baseline_present}/${x.baseline_expected}`]:[])
+        ])).join(''))
+      + '<p><small>Seasonal estimates are historical averages, not confirmed weather forecasts. Incomplete current-month totals are blank.</small></p>';
+
   }
   frappe.pages['weather-planning-report'].on_page_load = wrapper => {
     const page = frappe.ui.make_app_page({parent:wrapper,title:__('Weather Planning Report'),single_column:true});
@@ -107,8 +130,10 @@
       if (showDates) {from.set_value(data.start); to.set_value(data.end);}
       const buttons = tabs.map(t=>`<button data-tab="${t}" type="button" aria-pressed="${state.tab===t}">${t}</button>`).join('');
       const note = state.tab === 'Forecast' && data.forecast_source && data.forecast_source !== 'demo'
-        ? 'Live provider pilot · Production hours and BCM are not estimated.'
-        : 'Demonstration data · All figures in this view are simulated and are not approved MPP targets.';
+        ? 'Saved forecast archive · Production hours and BCM are not estimated.'
+        : state.tab === 'History' && data.history_source === 'visual_crossing'
+          ? 'Historical weather archive · No production records are modified.'
+          : data.seasonality.source === 'visual_crossing' ? 'Saved rainfall seasonality · No simulated comparisons.' : 'Demonstration data · All figures in this view are simulated and are not approved MPP targets.';
       body.html(`<nav aria-label="Report view">${buttons}</nav><p class="wp-note">${note}</p>`
         +(state.tab==='Forecast'?forecast(data,state.days,state.expanded):state.tab==='History'?history(data):season(data)));
       if (focus) body.find(focus).trigger('focus');
@@ -122,7 +147,7 @@
       try {
         const {message} = await frappe.call({method,args:{site,days:state.days,rate:state.rate,start:state.start,end:state.end}});
         if (token!==request) return;
-        if (!message?.demo) throw new Error('Invalid demonstration response');
+        if (!message || message.site !== site || !Array.isArray(message.forecast)) throw new Error('Invalid weather response');
         data = message; render();
       } catch {
         if (token===request) {
