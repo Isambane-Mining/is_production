@@ -22,6 +22,7 @@
  "fields": [
   {
    "fieldname": "site",
+   "in_standard_filter": 1,
    "label": "Site",
    "fieldtype": "Link",
    "options": "Location",

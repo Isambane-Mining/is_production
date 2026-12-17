@@ -50,7 +50,7 @@ vm.runInNewContext(source,{frappe,$:jquery,__:x=>x,document:{getElementById:()=>
  historyMode='visual_crossing';
  await fields.site.df.change();
  assert.match(body.value,/Stored daily rainfall estimates/);
- assert.match(body.value,/Missing days are not zero rainfall/);
+ assert.match(body.value,/A dry day is 0 mm/);
  assert.doesNotMatch(body.value,/Est. BCM lost/);
  click('[data-tab]',{tab:'Seasonality'});
  assert.equal(fields.start_date.visible,false);
@@ -85,9 +85,10 @@ vm.runInNewContext(source,{frappe,$:jquery,__:x=>x,document:{getElementById:()=>
  fixture.history_coverage={present:1,expected:2,missing:1,total:0,rain_days:0};
  click('[data-tab]',{tab:'History'});
  await fields.site.df.change();
- assert.match(body.value,/1 of 2 requested days present; 1 missing/);
+ assert.match(body.value,/1 of 2 requested days have readings; 1 have no saved reading/);
  assert.match(body.value,/>0 mm</);
- assert.match(body.value,/<td>Missing<\/td>/);
+ assert.match(body.value,/<td>0 \(no rain\)<\/td>/);
+ assert.match(body.value,/<td>No reading yet<\/td>/);
  assert.match(body.value,/Provider-reported rainfall/);
  assert.doesNotMatch(body.value,/height="NaN"|height="null"/);
  fixture.seasonality={source:'visual_crossing',years:[2021,2022,2023,2024,2025],present:1,

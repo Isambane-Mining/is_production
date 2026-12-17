@@ -21,7 +21,7 @@ const date=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-ZA',{day:'numeric'
   body['[data-expand]']({currentTarget:{dataset:{expand:'0'}}});assert.match(body.value,/Hourly rainfall/);
   body['[data-tab]']({currentTarget:{dataset:{tab:'History'}}});
   assert.ok(body.value.includes(fmt(sample.historyTotal)+' mm'));
-  assert.ok(body.value.includes('30 of 30 requested days present; 0 missing'));
+  assert.ok(body.value.includes('30 of 30 requested days have readings; 0 have no saved reading'));
   for(const r of sample.report.history) assert.ok(body.value.includes(date(r.date)));
   body['[data-tab]']({currentTarget:{dataset:{tab:'Seasonality'}}});
   assert.match(body.value,/Archive too short or incomplete/);

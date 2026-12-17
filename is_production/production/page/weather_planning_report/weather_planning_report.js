@@ -74,7 +74,7 @@
     const c = data.history_coverage || {present:rows.filter(x=>x.rain!=null).length,expected:rows.length,missing:0,total:sum(rows,'rain'),rain_days:rows.filter(x=>x.rain>0).length};
     const coverage = real ? `<p><small>Provider-reported rainfall from
       <a href="https://www.visualcrossing.com/">Visual Crossing Weather</a>.
-      ${c.present} of ${c.expected} requested days present; ${c.missing} missing. Missing days are not zero rainfall; ? marks gaps in the chart. These are not mine-gauge readings.
+      ${c.present} of ${c.expected} requested days have readings; ${c.missing} have no saved reading. A dry day is 0 mm; ? marks days with no reading. These are not mine-gauge readings.
       Provider data may be revised. Production losses are not connected.</small></p>` : '';
 
     return dates+coverage
@@ -82,7 +82,7 @@
         +(real?'':metric('Lost hours',fmt(sum(rows,'lost'))+' h','','wp-risk')))
       + (real?'<h3>Stored daily rainfall estimates (mm) · Provider-reported</h3>':'<h3>Recorded daily rainfall (mm)</h3>')
         +rainfallLegend+chart(rows.map(x=>dateText(x.date)),rows.map(x=>x.rain))
-      + (real?'<h3>Stored rainfall by date</h3>'+table(['Date','Rain mm'],rows.map(x=>row([dateText(x.date),x.rain==null?'Missing':fmt(x.rain)])).join(''))
+      + (real?'<h3>Stored rainfall by date</h3>'+table(['Date','Rain mm'],rows.map(x=>row([dateText(x.date),x.rain==null?'No reading yet':x.rain===0?'0 (no rain)':fmt(x.rain)])).join(''))
          :'<h3>Weather and production history</h3>'+table(['Date','Rain mm','Lost hours','Est. BCM lost'],rows.map(x=>row([dateText(x.date),fmt(x.rain),risk(x.lost),fmt(x.bcm)])).join('')));
   }
 
