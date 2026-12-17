@@ -81349,3 +81349,90 @@ def _productivity_v119_report(filters):
 
 
 # END KOSI_PRODUCTIVITY_TRUCK_BENCHMARK_FINAL_DISPATCH
+
+
+# ============================================================
+# PRODUCTIVITY_RUN_CACHE
+#
+# One report run calls the base report, the material output map,
+# the area maps and the v71 excavator detail many times with the
+# same arguments (21, 25, 28 and 4 times for a three-week site
+# run, with only a few different argument sets). Inside
+# one run the data does not change, so each distinct call is
+# worked out once and the later calls get a deep copy of the
+# first result. The cache lives only for one call of execute().
+# ============================================================
+
+_productivity_run_cache = None
+
+
+def _productivity_cache_key(name, args, kwargs):
+    """A key for one call, or None when the arguments can't be written as JSON."""
+    try:
+        return name + ":" + _productivity_json_v15.dumps(
+            [args, kwargs], sort_keys=True, default=str
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def _productivity_cached(name, func):
+    """func, with its results kept for the rest of the current report run."""
+
+    def cached(*args, **kwargs):
+        cache = _productivity_run_cache
+        key = None if cache is None else _productivity_cache_key(name, args, kwargs)
+        if key is None:
+            return func(*args, **kwargs)
+
+        if key not in cache:
+            result = func(*args, **kwargs)
+            # what the call left in the filters it was given, for the later calls
+            after = [
+                copy.deepcopy(dict(arg)) if isinstance(arg, dict) else None
+                for arg in args
+            ]
+            cache[key] = (copy.deepcopy(result), after)
+            return result
+
+        result, after = cache[key]
+        for arg, state in zip(args, after):
+            if state is not None and isinstance(arg, dict):
+                arg.clear()
+                arg.update(copy.deepcopy(state))
+        return copy.deepcopy(result)
+
+    cached.__wrapped__ = func
+    return cached
+
+
+_productivity_execute_before_monthly_plans = _productivity_cached(
+    "base_report", _productivity_execute_before_monthly_plans
+)
+_productivity_material_output_map = _productivity_cached(
+    "material_output_map", _productivity_material_output_map
+)
+_productivity_build_area_maps = _productivity_cached(
+    "area_maps", _productivity_build_area_maps
+)
+_productivity_execute_before_excavator_detail_v71 = _productivity_cached(
+    "excavator_detail_v71", _productivity_execute_before_excavator_detail_v71
+)
+
+_productivity_execute_before_run_cache = execute
+
+
+def execute(filters=None):
+    global _productivity_run_cache
+
+    outer = _productivity_run_cache is None
+    if outer:
+        _productivity_run_cache = {}
+    try:
+        return _productivity_execute_before_run_cache(filters)
+    finally:
+        if outer:
+            _productivity_run_cache = None
+
+
+# END PRODUCTIVITY_RUN_CACHE
