@@ -5866,15 +5866,15 @@ body .hod-performance-dashboard:not(.hod-export-dashboard) {
 }
 
 .hod-safety-first-slide .hod-she-legend-lti {
-    background: #4b74c9;
+    background: var(--blue-600);
 }
 
 .hod-safety-first-slide .hod-she-legend-ltifr {
-    background: #f07c28;
+    background: var(--orange-600);
 }
 
 .hod-safety-first-slide .hod-she-legend-target {
-    background: #7f7f7f;
+    background: var(--gray-600);
 }
 
 /* END HOD SAFETY PRESENTATION STYLES V1 */
