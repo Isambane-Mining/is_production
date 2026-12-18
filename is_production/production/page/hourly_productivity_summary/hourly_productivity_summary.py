@@ -8,6 +8,7 @@ import frappe
 from frappe.utils import get_datetime, getdate, now_datetime
 
 from engineering.engineering.page.adt_hourly_productivity import adt_hourly_productivity as adt
+from is_production.production.controllers.hourly_productivity_rainfall import with_shift_rainfall
 from is_production.production.controllers.production_summary_periods import source_hour
 from is_production.production.controllers.hourly_productivity_schedule import hour_segments, shift_windows
 
@@ -395,7 +396,7 @@ def get_summary(date=None, shift="Day", site=None):
                                 "and its scheduling fields is required.")
     apply_schedule_presentation(data, plan, date, shift, site, fatigue)
     data["warnings"].append("ADT fleet uses current Asset site assignments; historical transfers are not reconstructed.")
-    return data
+    return with_shift_rainfall(data, site, date, shift)
 
 
 def select_plan(plans, site, date):

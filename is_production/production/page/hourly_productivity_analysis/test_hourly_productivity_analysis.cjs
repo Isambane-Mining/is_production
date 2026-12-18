@@ -222,7 +222,8 @@ test('Excavator Avail renders all 24 hours and production plus spare fleet', () 
   });
 
   assert.ok(html.includes('Production + Spare'));
-  assert.ok(html.includes('Total Fleet'));
+  assert.doesNotMatch(html, /<th[^>]*>(Month|Total Fleet)<\/th>/);
+  assert.match(html, /colspan="26"><span>November 2026/);
   assert.ok(html.includes('3 / 3'));
   assert.ok(html.includes('2 / 3'));
   assert.ok(html.includes('1 / 3'));
@@ -586,4 +587,43 @@ test('bottom ADT Util averages use the same 85 percent threshold as shift averag
   const bottom = renderMachineMatrix(data).split('hm-filtered-average-row')[1];
   assert.match(bottom, /hm-average-meets-target">100\.0%/);
   assert.match(bottom, /hm-average-below-target">75\.0%/);
+});
+
+test('only positive calendar-day rain creates a date button; hour details remain production-only', () => {
+  const data = fixture();
+  data.rows[0].rainfall_mm = 0.1;
+  data.rows[1].rainfall_mm = 0;
+  for (const [html, markerCount] of [[renderAnalysis(data),2], [renderMobileAnalysis(data),1],
+    [renderMachineMatrix(data,null,'availability'),1], [renderMachineMatrix(data,null,'utilisation'),1],
+    [renderExcavatorAvailabilityMatrix(data),1]]) {
+    assert.equal((html.match(/<button[^>]*class="hpa-rain-mark"/g) || []).length, markerCount);
+    assert.match(html, /aria-label="View rainfall for 2026-09-30"/);
+    assert.match(html, /data-hpa-rain-mm="0.1"/);
+    assert.doesNotMatch(html, /View rainfall for 2026-10-01/);
+  }
+  data.rows[1].rainfall_mm = null;
+  assert.doesNotMatch(renderMobileAnalysis(data, 'hour', 1), /hpa-rain-mark/);
+
+  const row = data.rows[0];
+  const hour = {...row.cells[18],rainfall_date:'2026-10-01',rainfall_mm:0};
+  const {renderMachineDetails,renderExcavatorAvailabilityDetails} = require('./hourly_productivity_analysis.js');
+  for (const render of [renderHourDetails, (r,c,i)=>renderMachineDetails(r,c,i,'availability'),
+    renderMachineDetails,renderExcavatorAvailabilityDetails]) {
+    assert.doesNotMatch(render(row,hour,18),/Rainfall|No rainfall data/i);
+  }
+});
+
+test('the historical hourly matrix keeps month separators, not a Month column', () => {
+  const html = renderAnalysis(fixture());
+  assert.doesNotMatch(html, /hpa-sticky-month|>Month<\/th>/);
+  assert.match(html, /colspan="28"><span>September 2026/);
+  assert.match(html, /colspan="2" class="hpa-filtered-average-label"/);
+});
+
+test('ADT Util omits the Month column and keeps a two-column average label', () => {
+  const data = {site: 'Koppie', hours: [], rows: [{date:'2026-12-18', day:'Fri', month:'December 2026', month_key:'2026-12', cells:[]}]};
+  const html = renderMachineMatrix(data, 'utilisation');
+  assert.doesNotMatch(html, /<th[^>]*>Month<\/th>/);
+  assert.match(html, /colspan="29"><span>December 2026/);
+  assert.match(html, /colspan="2" class="hm-filtered-average-label"/);
 });

@@ -33,6 +33,28 @@
     warning !== 'Unpaired MPP excavators are production/spare unknown: the original MPP stores empty production assignments in browser localStorage, not on these rows. They are not labelled as confirmed spares.' &&
     !/^MPP specifies \d+(?:\.\d+)? working hours for \d{4}-\d{2}-\d{2} (?:Day|Night), without clock times\. Only configured fatigue is shaded; the shorter shift's timing is unknown\.$/.test(warning);
 
+  function renderCalendarRainfall(summaries, date) {
+    const amounts = new Map();
+    const add = (day, mm) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return;
+      if (amounts.get(day) == null) amounts.set(day, Number.isFinite(mm) && mm >= 0 ? mm : null);
+    };
+    for (const summary of summaries.filter(Boolean)) {
+      const start = summary.date || String(summary.hours[0]?.start || '').slice(0, 10) || date;
+      add(start, summary.rainfall_mm);
+      for (const hour of summary.hours) {
+        add(hour.rainfall_date || String(hour.start || '').slice(0, 10), hour.rainfall_mm);
+      }
+    }
+    if (!amounts.size) return '';
+    const marker = [...amounts.values()].some(mm => mm > 0)
+      ? `<svg class="hps-rain-mark" width="13" height="13" viewBox="0 0 16 16" fill="var(--blue-600,#247ac0)"
+          aria-hidden="true" focusable="false"><path d="M8 1C6.7 3.8 3.6 6.1 3.6 10a4.4 4.4 0 0 0 8.8 0C12.4 6.1 9.3 3.8 8 1Z"/></svg>`
+      : '';
+    return `<div class="hps-rain-context"><strong>${marker}Calendar-day rainfall</strong>${[...amounts].sort().map(([day, mm]) =>
+      `<small>${escape(day)}: ${mm == null ? 'No rainfall data' : `${number(mm,3)} mm`}</small>`).join('')}</div>`;
+  }
+
   function renderMobileHour(hour) {
     const category = hourCategory(hour);
     const label = {green:'Target achieved',red:'Target not achieved',blue:'Scheduled fatigue',grey:'Confirmed non-working'}[category] || 'Target unknown';
@@ -74,6 +96,7 @@
     return `<h3>Full day · Day and Night</h3><p class="hps-day-caption">Actual BCM · achievement %</p>
       <div class="hps-day-key"><span><i class="hps-green"></i>Achieved</span><span><i class="hps-red"></i>Below target</span>
         <span><i class="hps-blue"></i>Fatigue</span><span><i class="hps-grey"></i>Confirmed off</span></div>
+      ${renderCalendarRainfall([shifts.Day,shifts.Night],date)}
       ${['Day','Night'].map(shift => {
         const data = shifts[shift];
         return `<div class="hps-day-heading"><h4>${shift} shift</h4><small>${escape(date)} · ${shift === 'Day' ? '06:00–18:00' : '18:00–06:00 next day'}</small></div>
@@ -139,6 +162,7 @@
         <div class="hps-legend"><strong>${escape(benchmarkLabel)} · ${number(pie.target)} BCM target</strong>
           <span><i class="hps-dot green"></i>Target Achieved <b>${number(pie.achieved, 1)} BCM</b></span>
           <span><i class="hps-dot red"></i>Target Not Achieved <b>${number(notAchieved, 1)} BCM</b></span>
+          <div class="hps-desktop-rain">${renderCalendarRainfall([data],data.date)}</div>
         </div>
       </section>
 
@@ -195,6 +219,10 @@
     .hps-pie{width:160px;height:160px;border-radius:50%;flex-shrink:0}.hps-legend{display:flex;flex-direction:column;gap:10px;font-size:15px}
     .hps-legend span{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.hps-dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex-shrink:0}
     .hps-dot.green{background:var(--hps-green)}.hps-dot.red{background:var(--hps-red)}
+    .hps-desktop-rain:empty{display:none}
+    .hps-rain-context{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 10px;font-size:13px;color:var(--text-color,#243447)}
+    .hps-rain-context>strong{display:flex;align-items:center;gap:4px;font-size:inherit}
+    .hps-rain-context>small{font-size:inherit}
     .hps-warning{background:#fff3dd;color:#754900;padding:10px 12px;border-radius:7px;font-size:14px;margin:10px 0}
     .hps-explanation,.hps-details{font-size:14px;margin:14px 0}.hps-explanation p{margin:8px 0}.hps-shell summary{cursor:pointer;font-weight:600}
     .hps-table-wrap{overflow:auto;border:1px solid var(--border-color,#e1e6eb);border-radius:10px;margin-top:12px}
@@ -243,7 +271,7 @@
       .hps-chart-section{gap:12px;padding:10px}.hps-pie{width:90px;height:90px}.hps-legend{font-size:13px}.hps-table{font-size:14px}
       .hps-table th,.hps-table td{padding:8px}.hps-shell{padding:8px 0}
       .hps-filters :is(input,select,button){min-height:44px;font-size:16px}
-      .hps-desktop-hours{display:none}.hps-mobile-hours{display:block;margin-top:16px}
+      .hps-desktop-hours,.hps-desktop-rain{display:none}.hps-mobile-hours{display:block;margin-top:16px}
       .hps-mobile-head,.hps-mobile-summary{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:6px;text-align:right;align-items:center}
       .hps-mobile-head{padding:8px 10px;font-size:12px}.hps-mobile-head>span:first-child,.hps-mobile-summary>span:first-child{text-align:left}
       .hps-mobile-hour{border:1px solid var(--border-color,#e1e6eb);border-radius:10px;margin:8px 0;overflow:hidden}

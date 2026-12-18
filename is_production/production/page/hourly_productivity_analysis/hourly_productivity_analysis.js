@@ -4,6 +4,15 @@
     ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const number = (value, digits = 0) => value == null ? 'unknown' :
     Number(value).toLocaleString(undefined, {maximumFractionDigits: digits});
+  const rainMarker = (value, date) => Number.isFinite(value) && value > 0
+    ? ` <button type="button" class="hpa-rain-mark" data-hpa-rain-date="${escape(date)}"
+      data-hpa-rain-mm="${value}" aria-label="View rainfall for ${escape(date)}" aria-haspopup="dialog"
+      title="View rainfall for ${escape(date)}"
+      style="display:inline-grid;place-items:center;width:22px;min-height:21px;vertical-align:middle;padding:0;background:none;border:0;cursor:pointer">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="var(--blue-600,#247ac0)" aria-hidden="true" focusable="false">
+      <path d="M8 1C6.7 3.8 3.6 6.1 3.6 10a4.4 4.4 0 0 0 8.8 0C12.4 6.1 9.3 3.8 8 1Z"/></svg></button>`
+    : '';
+
   const categories = [
     ['green', '#00b050', 'Green · 220 and above per production excavator'],
     ['amber', '#ff9f1c', 'Orange · 200–219 per production excavator'],
@@ -56,8 +65,8 @@
     return `<section class="hpa-mobile" aria-label="Hourly production by selected operational date">
       <div class="hpa-mobile-key" aria-label="Hour colour key">${categories.map(([key,colour],index) =>
         `<span class="hpa-key-item"><i style="background:${colour}"></i>${escape(keyLabels[index])}</span>`).join('')}</div>
-      <label class="hpa-mobile-date-label">Operational date<select class="hpa-mobile-date">${data.rows.map((item,index) =>
-        `<option value="${index}"${index === rowIndex ? ' selected' : ''}>${escape(item.date)} · ${escape(item.day)}</option>`).join('')}</select></label>
+      <div style="display:flex;align-items:end;gap:6px"><label class="hpa-mobile-date-label" style="flex:1;margin:0">Operational date<select class="hpa-mobile-date">${data.rows.map((item,index) =>
+        `<option value="${index}"${index === rowIndex ? ' selected' : ''}>${escape(item.date)} · ${escape(item.day)}</option>`).join('')}</select></label>${rainMarker(row.rainfall_mm,row.date)}</div>
       ${[['Day',0,12,'06:00–18:00'],['Night',12,24,'18:00–06:00 next day']].map(([shift,start,end,range]) =>
         `<h3>${shift} shift · ${range}</h3><div class="hpa-mobile-grid" aria-label="${shift} shift hours">${row.cells.slice(start,end).map((cell,offset) => {
           const index = start + offset;
@@ -219,7 +228,7 @@
     const filteredNightAverage = filteredShiftAverage(data.rows, "night");
 
     const filteredAverageRow = `<tr class="hpa-filtered-average-row">
-      <th colspan="3" class="hpa-filtered-average-label">
+      <th colspan="2" class="hpa-filtered-average-label" style="white-space:normal">
         Filtered Avg · BCM/h per production excavator
       </th>
       ${data.hours.map((hour, index) => {
@@ -277,12 +286,12 @@
         </div>${fleetCard}</section><div class="hpa-scroll hpa-analysis-scroll" tabindex="0" role="region" aria-label="Hourly BCM table; scroll horizontally">
       <table class="hpa-table hpa-analysis-matrix"><caption>Hourly recorded excavator BCM · ${escape(data.site)}</caption>
         <thead><tr><th rowspan="2" class="hpa-sticky-date">Date</th><th rowspan="2" class="hpa-sticky-day">Day</th>
-          <th rowspan="2" class="hpa-sticky-month">Month</th><th colspan="13" class="hpa-shift-day"><span>DAY SHIFT · 06:00–18:00</span></th>
+          <th colspan="13" class="hpa-shift-day"><span>DAY SHIFT · 06:00–18:00</span></th>
           <th colspan="13" class="hpa-shift-night"><span>NIGHT SHIFT · 18:00–06:00</span></th></tr>
           <tr>${data.hours.map((hour, i) => `<th class="hpa-hour ${i === 12 ? 'hpa-night-start' : ''}" title="${escape(hour)}">
             ${escape(hour.replaceAll(':00', ''))}</th>${i === 11 ? '<th class="hpa-hour hpa-average-heading">Day Avg</th>' : ''}${i === 23 ? '<th class="hpa-hour hpa-average-heading">Night Avg</th>' : ''}`).join('')}</tr></thead>
         <tbody>${data.rows.map((row, rowIndex) => {
-          const divider = row.month_key !== lastMonth ? `<tr class="hpa-month-divider"><th colspan="29"><span>${escape(row.month)}</span></th></tr>` : '';
+          const divider = row.month_key !== lastMonth ? `<tr class="hpa-month-divider"><th colspan="28"><span>${escape(row.month)}</span></th></tr>` : '';
           lastMonth = row.month_key;
 
           const productionExcavators = Number(row.excavator_fleet?.production);
@@ -306,8 +315,8 @@
             aria-controls="${escape(cardId)}"
             title="Open Night shift average details">${nightAverage == null ? '—' : number(nightAverage, 1)}</td>`;
 
-          return `${divider}<tr><th scope="row" class="hpa-sticky-date" title="MPP: ${escape(row.plan_name)}">${escape(row.date)}</th>
-            <td class="hpa-sticky-day">${escape(row.day)}</td><td class="hpa-sticky-month" title="${escape(row.month)}">${escape(row.month.replace(/^(\w{3})\w+/, '$1'))}</td>
+          return `${divider}<tr><th scope="row" class="hpa-sticky-date" title="MPP: ${escape(row.plan_name)}">${escape(row.date)}${rainMarker(row.rainfall_mm,row.date)}</th>
+            <td class="hpa-sticky-day">${escape(row.day)}</td>
             ${row.cells.map((cell, index) => {
               const category = categoryOf(cell);
               const segments = cell.segments || [];
@@ -945,7 +954,7 @@
 
     const filteredAverageRow = !isAvailability ? `
       <tr class="hm-filtered-average-row">
-        <th colspan="3" class="hm-filtered-average-label">
+        <th colspan="2" class="hm-filtered-average-label">
           Filtered Avg · Utilisation %
         </th>
         ${filteredHourlyAverages.map((average, index) =>
@@ -965,7 +974,7 @@
     const rows = data.rows.map((row, rowIndex) => {
       const divider = row.month_key !== lastMonth
         ? `<tr class="hpa-month-divider">
-             <th colspan="${isAvailability ? 28 : 30}"><span>${escape(row.month)}</span></th>
+             <th colspan="${isAvailability ? 28 : 29}"><span>${escape(row.month)}</span></th>
            </tr>`
         : '';
 
@@ -1078,9 +1087,8 @@
 
       const rowClass = row.day === 'Sun' ? 'hm-sunday-row' : '';
       return `${divider}<tr class="${rowClass}">
-        <th scope="row" class="hpa-sticky-date">${escape(row.date)}</th>
+        <th scope="row" class="hpa-sticky-date">${escape(row.date)}${rainMarker(row.rainfall_mm,row.date)}</th>
         <td class="hpa-sticky-day">${escape(row.day)}</td>
-        ${isAvailability ? '' : `<td class="hpa-sticky-month">${escape(row.month)}</td>`}
         ${cells}
         ${isAvailability ? '' : '<td class="hm-utilisation-overall-cell"></td>'}
       </tr>`;
@@ -1190,7 +1198,6 @@
           <tr>
             <th rowspan="2" class="hpa-sticky-date">Date</th>
             <th rowspan="2" class="hpa-sticky-day">Day</th>
-            ${isAvailability ? '' : '<th rowspan="2" class="hpa-sticky-month">Month</th>'}
             <th colspan="13" class="hpa-shift-day">
               DAY SHIFT · 06:00–18:00
             </th>
@@ -1288,7 +1295,7 @@
     const rows = data.rows.map((row, rowIndex) => {
       const divider = row.month_key !== lastMonth
         ? `<tr class="hpa-month-divider">
-             <th colspan="28"><span>${escape(row.month)}</span></th>
+             <th colspan="26"><span>${escape(row.month)}</span></th>
            </tr>`
         : "";
 
@@ -1337,10 +1344,8 @@
       }).join("");
 
       return `${divider}<tr>
-        <th scope="row" class="hpa-sticky-date">${escape(row.date)}</th>
+        <th scope="row" class="hpa-sticky-date">${escape(row.date)}${rainMarker(row.rainfall_mm,row.date)}</th>
         <td class="hpa-sticky-day">${escape(row.day)}</td>
-        <td class="hpa-sticky-month">${escape(row.month)}</td>
-        <td class="hm-cell hm-total">${total}</td>
         ${cells}
       </tr>`;
     }).join("");
@@ -1386,8 +1391,6 @@
             <tr>
               <th rowspan="2" class="hpa-sticky-date">Date</th>
               <th rowspan="2" class="hpa-sticky-day">Day</th>
-              <th rowspan="2" class="hpa-sticky-month">Month</th>
-              <th rowspan="2">Total Fleet</th>
               <th colspan="12" class="hpa-shift-day">DAY SHIFT · 06:00–18:00</th>
               <th colspan="12" class="hpa-shift-night">NIGHT SHIFT · 18:00–06:00</th>
             </tr>
@@ -1462,6 +1465,13 @@
     const page = frappe.ui.make_app_page({parent:wrapper,title:'Hourly Productivity',single_column:true});
     page.main.html(renderProductivityTabs());
     const root = page.main.find('.hpt-shell')[0];
+    page.main.on('click','.hpa-rain-mark',event => {
+      const {hpaRainDate:date,hpaRainMm:rain} = event.currentTarget.dataset;
+      const amount = Number(rain);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(amount) || amount <= 0) return;
+      frappe.msgprint({title:'Daily rainfall',
+        message:`Rainfall for ${escape(date)} (calendar day): ${escape(number(amount,3))} mm`});
+    });
     wrapper.hourlyProductivityAnalysis = new HourlyProductivityAnalysisPage(wrapper,{main:page.main.find('.hpt-analysis-panel')});
     let summaryLoading = null;
     const loadSummary = () => {
@@ -1472,7 +1482,7 @@
         if (!frappe.hourlySummaryViewLoading) {
           frappe.hourlySummaryViewLoading = new Promise((resolve,reject) => {
             const script = document.createElement('script');
-            script.src = '/assets/is_production/js/hourly_productivity_summary_view.js?v=20261218-shared-filters';
+            script.src = '/assets/is_production/js/hourly_productivity_summary_view.js?v=20261218-daily-rainfall';
             script.onload = () => frappe.hourlyProductivitySummaryView ? resolve() : reject(new Error('Summary view unavailable'));
             script.onerror = () => {script.remove();reject(new Error('Summary view could not be loaded'));};
             document.head.appendChild(script);
@@ -1909,7 +1919,7 @@
         cell.setAttribute("aria-expanded", "true");
 
         popup.querySelector(".he-popup-body").innerHTML =
-          `<h3>${escape(row.date)} · ${escape(hour.label)}</h3>` +
+          `<h3>${escape(hourHeading({...row,date:hour.rainfall_date || row.date}, hour))}</h3>` +
           renderExcavatorAvailabilityDetails(row, hour);
 
         popup.hidden = false;
@@ -2095,5 +2105,5 @@
   }
 
   if (typeof frappe !== 'undefined') frappe.pages['hourly-productivity-analysis'].on_page_load = mountProductivityTabs;
-  if (typeof module !== 'undefined' && module.exports) module.exports = {renderAnalysis, renderHourDetails, renderMobileAnalysis, HourlyProductivityAnalysisPage, renderProductivityTabs, mountProductivityTabs, createSharedProductivityFilters, renderMachineMatrix, renderMachineDetails, renderExcavatorAvailabilityMatrix, matchesUnavailableRange, renderShiftAverageDetails, renderMachineAverageDetails};
+  if (typeof module !== 'undefined' && module.exports) module.exports = {renderAnalysis, renderHourDetails, renderMobileAnalysis, HourlyProductivityAnalysisPage, renderProductivityTabs, mountProductivityTabs, createSharedProductivityFilters, renderMachineMatrix, renderMachineDetails, renderExcavatorAvailabilityMatrix, renderExcavatorAvailabilityDetails, matchesUnavailableRange, renderShiftAverageDetails, renderMachineAverageDetails};
 })();

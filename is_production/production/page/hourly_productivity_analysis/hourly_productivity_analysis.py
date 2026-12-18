@@ -6,6 +6,7 @@ from math import isfinite
 import frappe
 from frappe.utils import getdate, get_datetime, now_datetime
 
+from is_production.production.controllers.hourly_productivity_rainfall import with_historical_rainfall
 from is_production.production.controllers.production_summary_periods import source_hour
 from is_production.production.controllers.hourly_productivity_schedule import hour_segments, shift_windows
 from is_production.production.page.hourly_productivity_summary import hourly_productivity_summary as summary
@@ -803,7 +804,7 @@ def get_defaults():
 
 @frappe.whitelist()
 def get_analysis(site, from_date, to_date, machine_scope="all"):
-    return _get_analysis(site, from_date, to_date, machine_scope)
+    return with_historical_rainfall(_get_analysis(site, from_date, to_date, machine_scope), site, from_date, to_date)
 
 
 
@@ -838,9 +839,10 @@ def get_excavator_availability(site, from_date, to_date):
 
     breakdowns = load_excavator_pbm(site, start, end, assets)
 
-    return build_excavator_availability(
+    data = build_excavator_availability(
         first, last, site, plans, assets, breakdowns, documents
     )
+    return with_historical_rainfall(data, site, first, last)
 
 
 
@@ -1021,6 +1023,11 @@ def build_machine_availability_analysis(
 @frappe.whitelist()
 def get_machine_availability(site, from_date, to_date, machine_scope="all"):
     """Dedicated PBM-only endpoint for ADT Avail."""
+    data = _get_machine_availability(site, from_date, to_date, machine_scope)
+    return with_historical_rainfall(data, site, from_date, to_date)
+
+
+def _get_machine_availability(site, from_date, to_date, machine_scope):
     if frappe.session.user == "Guest":
         raise frappe.PermissionError("Login required")
 
@@ -1086,13 +1093,13 @@ def get_machine_analysis(site, from_date, to_date, machine_scope="all"):
     if not result.get("rows"):
         return result
 
-    availability = get_machine_availability(site, from_date, to_date, machine_scope)
+    availability = _get_machine_availability(site, from_date, to_date, machine_scope)
     if not availability.get("rows"):
         return availability
 
     all_availability = availability
     if machine_scope != "all":
-        all_availability = get_machine_availability(site, from_date, to_date, "all")
+        all_availability = _get_machine_availability(site, from_date, to_date, "all")
         if not all_availability.get("rows"):
             return all_availability
 
@@ -1111,7 +1118,7 @@ def get_machine_analysis(site, from_date, to_date, machine_scope="all"):
                 all_available=(fleet_available["available"] if fleet_available["availability_verified"] else None),
                 production_availability_segments=available["production_availability_segments"],
             )
-    return result
+    return with_historical_rainfall(result, site, from_date, to_date)
 
 
 def _get_analysis(site, from_date, to_date, machine_scope="all", *, include_machine_targets=False):
@@ -1330,22 +1337,20 @@ def make_excavator_availability_workbook(data):
     hourly.set_tab_color("#16A05A")
     hourly.set_landscape()
     hourly.fit_to_pages(1, 0)
-    hourly.freeze_panes(4, 4)
+    hourly.freeze_panes(4, 2)
     hourly.set_column("A:A", 14)
     hourly.set_column("B:B", 10)
-    hourly.set_column("C:C", 17)
-    hourly.set_column("D:D", 12)
-    hourly.set_column(4, 27, 12)
-    hourly.merge_range("A1:AB1", f"{data['site']} | EXCAVATOR AVAILABILITY", title)
-    hourly.merge_range("A3:D3", "OPERATIONAL DAY", section)
-    hourly.merge_range("E3:P3", "DAY SHIFT | 06:00-18:00", section)
-    hourly.merge_range("Q3:AB3", "NIGHT SHIFT | 18:00-06:00", section)
+    hourly.set_column(2, 25, 12)
+    hourly.merge_range("A1:Z1", f"{data['site']} | EXCAVATOR AVAILABILITY", title)
+    hourly.merge_range("A3:B3", "OPERATIONAL DAY", section)
+    hourly.merge_range("C3:N3", "DAY SHIFT | 06:00-18:00", section)
+    hourly.merge_range("O3:Z3", "NIGHT SHIFT | 18:00-06:00", section)
 
-    for col, label in enumerate(["Date", "Day", "Month", "Total Fleet"]):
+    for col, label in enumerate(["Date", "Day"]):
         hourly.write(3, col, label, header)
 
     for index, label in enumerate(data["hours"]):
-        hourly.write(3, index + 4, label, header)
+        hourly.write(3, index + 2, label, header)
 
     downtime_sheet = book.add_worksheet("Downtime Details")
     downtime_sheet.hide_gridlines(2)
@@ -1387,8 +1392,6 @@ def make_excavator_availability_workbook(data):
         excel_row = row_index + 4
         hourly.write(excel_row, 0, row["date"], normal)
         hourly.write(excel_row, 1, row["day"], normal)
-        hourly.write(excel_row, 2, row["month"], normal)
-        hourly.write_number(excel_row, 3, fleet, normal)
 
         for hour_index, cell in enumerate(row["cells"]):
             category = cell.get("category")
@@ -1397,7 +1400,7 @@ def make_excavator_availability_workbook(data):
 
             available = cell.get("available")
             display = f"{available} / {fleet}" if available is not None else f"— / {fleet}"
-            excel_col = hour_index + 4
+            excel_col = hour_index + 2
 
             hourly.write_string(
                 excel_row, excel_col, display, cell_formats[category]
@@ -1531,9 +1534,9 @@ def make_excavator_availability_workbook(data):
     summary_sheet.autofilter(
         7, 0, 7 + len(data["rows"]), 7
     )
-    hourly.freeze_panes(4, 4)
+    hourly.freeze_panes(4, 2)
     hourly.autofilter(
-        3, 0, max(3, hourly.dim_rowmax), 27
+        3, 0, max(3, hourly.dim_rowmax), 25
     )
     downtime_sheet.freeze_panes(1, 0)
     downtime_sheet.autofilter(
@@ -1840,20 +1843,22 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
         sheet.hide_gridlines(2)
         sheet.set_landscape()
         sheet.fit_to_pages(1, 0)
-        sheet.freeze_panes(6, 3)
+        is_availability = view_mode == "availability"
+        date_fields = ("date", "day", "month") if is_availability else ("date", "day")
+        sheet.freeze_panes(6, len(date_fields))
         sheet.set_column("A:A", 14)
         sheet.set_column("B:B", 10)
-        sheet.set_column("C:C", 18)
-        if view_mode == "availability":
+        if is_availability:
+            sheet.set_column("C:C", 18)
             sheet.set_column(3, 26, 6.5)
             sheet.set_column(27, 27, 13)
             sheet.set_column(28, 51, 6.5)
             sheet.set_column(52, 52, 13)
         else:
-            sheet.set_column(3, 26, 13)
+            sheet.set_column(2, 28, 13)
 
         sheet.merge_range(
-            "A1:BA2" if view_mode == "availability" else "A1:AA2",
+            "A1:BA2" if view_mode == "availability" else "A1:AC2",
             f"{site} | {rows[0]['month']} | " + ("AVAILABLE VS TOTAL FLEET" if view_mode == "availability" else "AVAILABLE VS UTILISED"),
             navy
         )
@@ -1862,17 +1867,17 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
         sheet.write("D3", "Value", heading)
         sheet.write_string("E3", "Available / Total fleet" if view_mode == "availability" else "Utilised / Available")
 
-        sheet.merge_range("A5:C5", "OPERATIONAL DAY", shift)
+        sheet.merge_range("A5:C5" if is_availability else "A5:B5", "OPERATIONAL DAY", shift)
         sheet.merge_range(
-            "D5:AA5" if view_mode == "availability" else "D5:P5",
+            "D5:AA5" if view_mode == "availability" else "C5:O5",
             "DAY SHIFT 06:00-18:00", shift
         )
         sheet.merge_range(
-            "AC5:AZ5" if view_mode == "availability" else "Q5:AC5",
+            "AC5:AZ5" if view_mode == "availability" else "P5:AB5",
             "NIGHT SHIFT 18:00-06:00", shift
         )
 
-        for col, label in enumerate(("Date", "Day", "Month")):
+        for col, label in enumerate(key.title() for key in date_fields):
             sheet.write(5, col, label, heading)
 
         for hour_index, label in enumerate(data["hours"]):
@@ -1885,22 +1890,22 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
                 elif hour_index == 23:
                     sheet.write(5, 52, "Night Avg", heading)
             else:
-                sheet.write(5, hour_index + 3 + (hour_index >= 12), label, heading)
+                sheet.write(5, hour_index + 2 + (hour_index >= 12), label, heading)
 
         if view_mode == "utilisation":
-            sheet.write(5, 15, "Day Avg", heading)
-            sheet.write(5, 28, "Night Avg", heading)
-            sheet.write(5, 29, "Overall Avg", heading)
+            sheet.write(5, 14, "Day Avg", heading)
+            sheet.write(5, 27, "Night Avg", heading)
+            sheet.write(5, 28, "Overall Avg", heading)
 
         for row_index, row in enumerate(rows, 6):
-            for col, key in enumerate(("date", "day", "month")):
+            for col, key in enumerate(date_fields):
                 sheet.write_string(row_index, col, str(row[key]), normal)
 
             for hour_index, cell in enumerate(row["cells"]):
                 col = (
                     3 + hour_index * 2 + (1 if hour_index >= 12 else 0)
                     if view_mode == "availability"
-                    else hour_index + 3 + (hour_index >= 12)
+                    else hour_index + 2 + (hour_index >= 12)
                 )
                 if view_mode == "availability":
                     raw_available = cell.get("available")
@@ -2017,15 +2022,15 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
 
         if view_mode == "utilisation":
             for row_index, row in enumerate(rows, 6):
-                write_fraction(sheet, row_index, 15, shift_fraction(row, 0))
-                write_fraction(sheet, row_index, 28, shift_fraction(row, 12))
+                write_fraction(sheet, row_index, 14, shift_fraction(row, 0))
+                write_fraction(sheet, row_index, 27, shift_fraction(row, 12))
             bottom = 6 + len(rows)
-            sheet.merge_range(bottom, 0, bottom, 2, "Filtered Avg · Selected date range", heading)
+            sheet.merge_range(bottom, 0, bottom, 1, "Filtered Avg · Selected date range", heading)
             for index, fraction in enumerate(full_range_averages):
-                write_fraction(sheet, bottom, index + 3 + (index >= 12), fraction)
-            write_fraction(sheet, bottom, 15, full_range_shift_averages[0])
-            write_fraction(sheet, bottom, 28, full_range_shift_averages[1])
-            write_fraction(sheet, bottom, 29, mean(full_range_averages))
+                write_fraction(sheet, bottom, index + 2 + (index >= 12), fraction)
+            write_fraction(sheet, bottom, 14, full_range_shift_averages[0])
+            write_fraction(sheet, bottom, 27, full_range_shift_averages[1])
+            write_fraction(sheet, bottom, 28, mean(full_range_averages))
 
         if view_mode == "availability":
             for row_index, row in enumerate(rows, 6):
@@ -2234,29 +2239,28 @@ def make_workbook(data):
         sheet.set_paper(8)
         sheet.set_margins(0.25, 0.25, 0.4, 0.4)
         sheet.repeat_rows(0, 5)
-        sheet.freeze_panes(6, 3)
+        sheet.freeze_panes(6, 2)
         sheet.set_column("A:A", 13)
         sheet.set_column("B:B", 9)
-        sheet.set_column("C:C", 14)
-        sheet.set_column(3, 28, 11)
+        sheet.set_column(2, 27, 11)
 
-        sheet.merge_range("A1:AC2", f"{data['site']} | {month_name} | HOURLY PRODUCTIVITY", title)
-        sheet.merge_range("A4:C4", "OPERATIONAL DAY 06:00-06:00", section)
-        sheet.merge_range("D4:P4", "DAY SHIFT | 06:00-18:00", section)
-        sheet.merge_range("Q4:AC4", "NIGHT SHIFT | 18:00-06:00", section)
+        sheet.merge_range("A1:AB2", f"{data['site']} | {month_name} | HOURLY PRODUCTIVITY", title)
+        sheet.merge_range("A4:B4", "OPERATIONAL DAY 06:00-06:00", section)
+        sheet.merge_range("C4:O4", "DAY SHIFT | 06:00-18:00", section)
+        sheet.merge_range("P4:AB4", "NIGHT SHIFT | 18:00-06:00", section)
 
-        for col, label in enumerate(["Date", "Day", "Month"]):
+        for col, label in enumerate(["Date", "Day"]):
             sheet.write(5, col, label, head)
 
         hours = [cell["label"] for cell in rows[0]["cells"]]
         for hour_index, label in enumerate(hours):
-            col = hour_index + 3 + (1 if hour_index >= 12 else 0)
+            col = hour_index + 2 + (1 if hour_index >= 12 else 0)
             sheet.write(5, col, label, head)
 
             if hour_index == 11:
-                sheet.write(5, 15, "Day Avg", head)
+                sheet.write(5, 14, "Day Avg", head)
             elif hour_index == 23:
-                sheet.write(5, 28, "Night Avg", head)
+                sheet.write(5, 27, "Night Avg", head)
 
         totals = {
             "actual": 0.0, "target": 0.0,
@@ -2267,7 +2271,6 @@ def make_workbook(data):
             excel_row = day_index + 6
             sheet.write(excel_row, 0, row["date"], text)
             sheet.write(excel_row, 1, row["day"], text)
-            sheet.write(excel_row, 2, row["month"], text)
 
             daily_target = row.get("mpp_daily_target_bcm")
             if daily_target is None:
@@ -2276,7 +2279,7 @@ def make_workbook(data):
                 totals["target"] += float(daily_target)
 
             for hour_index, cell in enumerate(row["cells"]):
-                col = hour_index + 3 + (1 if hour_index >= 12 else 0)
+                col = hour_index + 2 + (1 if hour_index >= 12 else 0)
                 category = cell["category"]
                 if category not in COLOURS:
                     category = "red"
@@ -2326,8 +2329,8 @@ def make_workbook(data):
             excel_row = day_index + 6
 
             for shift_cells, col in (
-                (row["cells"][:12], 15),
-                (row["cells"][12:24], 28),
+                (row["cells"][:12], 14),
+                (row["cells"][12:24], 27),
             ):
                 average = _shift_bcm_average(shift_cells)
                 production = (row.get("excavator_fleet") or {}).get("production")
@@ -2357,17 +2360,17 @@ def make_workbook(data):
             return sum(values) / len(values) if values else None
 
         footer = 6 + len(rows)
-        sheet.merge_range(footer, 0, footer, 2, "Filtered Avg · BCM/h per production excavator", head)
+        sheet.merge_range(footer, 0, footer, 1, "Filtered Avg · BCM/h per production excavator", head)
         for index in range(24):
             average = filtered_rate(0 if index < 12 else 12, index)
-            sheet.write(footer, index + 3 + (index >= 12), "—" if average is None else average, average_fill)
-        for start, col in ((0, 15), (12, 28)):
+            sheet.write(footer, index + 2 + (index >= 12), "—" if average is None else average, average_fill)
+        for start, col in ((0, 14), (12, 27)):
             average = filtered_rate(start)
             sheet.write(footer, col, "—" if average is None else average, average_fill)
 
         end_row = 6 + len(rows)
-        sheet.autofilter(5, 0, end_row - 1, 28)
-        sheet.print_area(0, 0, end_row + 5 + len(COLOURS), 28)
+        sheet.autofilter(5, 0, end_row - 1, 27)
+        sheet.print_area(0, 0, end_row + 5 + len(COLOURS), 27)
 
         note_row = end_row + 2
         sheet.merge_range(

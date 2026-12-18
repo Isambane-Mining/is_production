@@ -59,11 +59,11 @@ class TestHourlyProductivityExcel(TestCase):
             self.assertEqual(month.cell(row, 1).value, label)
             self.assertEqual(month.cell(row, 2).value, hours)
             self.assertEqual(month.cell(row, 1).fill.fgColor.rgb, colour)
-        self.assertEqual(month["E7"].fill.fgColor.rgb, "FF00B050")
-        self.assertEqual(month["F7"].fill.fgColor.rgb, "FFFF9F1C")
-        self.assertEqual(month["D7"].fill.fgColor.rgb, "FFD63C4B")
-        self.assertIn("grey: 50%", month["K7"].comment.text)
-        self.assertIn("red: 50%", month["K7"].comment.text)
+        self.assertEqual(month["D7"].fill.fgColor.rgb, "FF00B050")
+        self.assertEqual(month["E7"].fill.fgColor.rgb, "FFFF9F1C")
+        self.assertEqual(month["C7"].fill.fgColor.rgb, "FFD63C4B")
+        self.assertIn("grey: 50%", month["J7"].comment.text)
+        self.assertIn("red: 50%", month["J7"].comment.text)
         text = " ".join(str(cell.value) for sheet in book for row in sheet for cell in row if cell.value)
         self.assertNotIn("Zero-production", text)
         self.assertNotIn("machines available", text)
@@ -120,8 +120,8 @@ class TestHourlyProductivityExcel(TestCase):
         data = fixture.build(docs, plans=[plan])
         book = load_workbook(BytesIO(make_workbook(data)))
         self.assertEqual([book["Summary"].cell(10, col).value for col in range(6, 10)], [1, 1, 22, 0])
-        self.assertEqual(book["October 2026"]["E7"].fill.fgColor.rgb, "FF00B050")
-        self.assertEqual(book["October 2026"]["F7"].fill.fgColor.rgb, "FFFF9F1C")
+        self.assertEqual(book["October 2026"]["D7"].fill.fgColor.rgb, "FF00B050")
+        self.assertEqual(book["October 2026"]["E7"].fill.fgColor.rgb, "FFFF9F1C")
         self.assertEqual(data["pie"]["categories"]["green"]["hours"], 1)
         self.assertEqual(data["pie"]["categories"]["amber"]["hours"], 1)
 
@@ -132,17 +132,22 @@ class TestHourlyProductivityExcel(TestCase):
         sheet = book["October 2026"]
 
         first_row = self.data["rows"][0]
+        self.assertEqual(sheet.freeze_panes, "C7")
+        self.assertEqual(sheet.auto_filter.ref, "A6:AB7")
+        self.assertEqual([cell.value for cell in sheet[6]][:3], ["Date", "Day", first_row["cells"][0]["label"]])
+        self.assertNotIn("Month", [cell.value for cell in sheet[6]])
+        self.assertEqual(book["Summary"]["A9"].value, "Month")
 
-        self.assertEqual(sheet["P6"].value, "Day Avg")
-        self.assertEqual(sheet["Q6"].value, first_row["cells"][12]["label"])
-        self.assertEqual(sheet["AB6"].value, first_row["cells"][23]["label"])
-        self.assertEqual(sheet["AC6"].value, "Night Avg")
+        self.assertEqual(sheet["O6"].value, "Day Avg")
+        self.assertEqual(sheet["P6"].value, first_row["cells"][12]["label"])
+        self.assertEqual(sheet["AA6"].value, first_row["cells"][23]["label"])
+        self.assertEqual(sheet["AB6"].value, "Night Avg")
 
         exported_actual = 0.0
 
         for excel_row, row in enumerate(self.data["rows"], start=7):
             for hour_index, cell in enumerate(row["cells"]):
-                column = hour_index + 3 + (1 if hour_index >= 12 else 0)
+                column = hour_index + 2 + (1 if hour_index >= 12 else 0)
                 address = f"{get_column_letter(column + 1)}{excel_row}"
 
                 actual = float(cell.get("actual_bcm") or 0)
@@ -172,12 +177,12 @@ class TestHourlyProductivityExcel(TestCase):
         sheet = book["October 2026"]
         row = self.data["rows"][0]
 
-        self.assertEqual(sheet["P6"].value, "Day Avg")
-        self.assertEqual(sheet["AC6"].value, "Night Avg")
+        self.assertEqual(sheet["O6"].value, "Day Avg")
+        self.assertEqual(sheet["AB6"].value, "Night Avg")
 
         for address, cells in (
-            ("P7", row["cells"][:12]),
-            ("AC7", row["cells"][12:24]),
+            ("O7", row["cells"][:12]),
+            ("AB7", row["cells"][12:24]),
         ):
             values = [
                 (float(cell["actual_bcm"]), float(cell["average_productive_hours"]))
@@ -282,21 +287,24 @@ class TestHourlyProductivityExcel(TestCase):
 
         sheet = load_workbook(BytesIO(response["filecontent"]))["October 2026"]
         row = data["rows"][0]
-        self.assertEqual(sheet["P6"].value, "Day Avg")
-        self.assertEqual(sheet["Q6"].value, row["cells"][12]["label"])
-        self.assertEqual(sheet["AB6"].value, row["cells"][23]["label"])
-        self.assertEqual(sheet["AC6"].value, "Night Avg")
-        self.assertTrue(str(sheet["AA7"].value).strip())
+        self.assertEqual(sheet["O6"].value, "Day Avg")
+        self.assertEqual(sheet["P6"].value, row["cells"][12]["label"])
+        self.assertEqual(sheet["AA6"].value, row["cells"][23]["label"])
+        self.assertEqual(sheet["AB6"].value, "Night Avg")
+        self.assertTrue(str(sheet["Z7"].value).strip())
 
-        self.assertEqual(sheet["E7"].value, "5 / 5")
-        self.assertEqual(sheet["F7"].value, "4 / 5")
-        self.assertEqual(sheet["G7"].value, "3 / 5")
+        self.assertEqual(sheet["D7"].value, "5 / 5")
+        self.assertEqual(sheet["E7"].value, "4 / 5")
+        self.assertEqual(sheet["F7"].value, "3 / 5")
 
-        self.assertEqual(sheet["E7"].fill.fgColor.rgb, "FF22C55E")
+        self.assertEqual(sheet["D7"].fill.fgColor.rgb, "FF22C55E")
+        self.assertEqual(sheet["E7"].fill.fgColor.rgb, "FFEF4444")
         self.assertEqual(sheet["F7"].fill.fgColor.rgb, "FFEF4444")
-        self.assertEqual(sheet["G7"].fill.fgColor.rgb, "FFEF4444")
 
 
+
+        self.assertEqual([sheet.cell(6, i).value for i in (1, 2, 3)], ["Date", "Day", row["cells"][0]["label"]])
+        self.assertEqual(sheet.freeze_panes, "C7")
 
     def test_availability_export_preserves_averages_and_filter_across_months(self):
         data = deepcopy(self.availability_data)
@@ -387,13 +395,13 @@ class TestHourlyProductivityExcel(TestCase):
 
         sheet = load_workbook(BytesIO(response["filecontent"]))["October 2026"]
 
-        self.assertEqual(sheet["E7"].value, "9 / 10")
-        self.assertEqual(sheet["F7"].value, "6 / 10")
-        self.assertEqual(sheet["G7"].value, "5 / 10")
+        self.assertEqual(sheet["D7"].value, "9 / 10")
+        self.assertEqual(sheet["E7"].value, "6 / 10")
+        self.assertEqual(sheet["F7"].value, "5 / 10")
 
-        self.assertEqual(sheet["E7"].fill.fgColor.rgb, "FF22C55E")
+        self.assertEqual(sheet["D7"].fill.fgColor.rgb, "FF22C55E")
+        self.assertEqual(sheet["E7"].fill.fgColor.rgb, "FFEF4444")
         self.assertEqual(sheet["F7"].fill.fgColor.rgb, "FFEF4444")
-        self.assertEqual(sheet["G7"].fill.fgColor.rgb, "FFEF4444")
 
 class TestExcavatorAvailabilityExcel(TestCase):
 
@@ -485,11 +493,13 @@ class TestExcavatorAvailabilityExcel(TestCase):
         self.assertAlmostEqual(summary["H9"].value, 71.5 / 72)
 
         hourly = book["Hourly Detail"]
-        self.assertEqual(hourly["E5"].value, "2 / 3")
+        self.assertEqual([cell.value for cell in hourly[4]], ["Date", "Day", *data["hours"]])
+        self.assertEqual(hourly.freeze_panes, "C5")
+        self.assertEqual(hourly["C5"].value, "2 / 3")
 
         self.assertIn(
             "06:15:00-06:45:00: orange",
-            hourly["E5"].comment.text,
+            hourly["C5"].comment.text,
         )
 
         downtime = book["Downtime Details"]
@@ -520,18 +530,18 @@ class TestUtilisationExportParity(TestCase):
                 report.export_machine_excel("Kriel","2026-12-18","2026-12-18",machine_scope=scope)
             return load_workbook(BytesIO(response["filecontent"]))["December 2026"]
         spare = book("spare")
-        self.assertEqual(spare["D7"].value, "1 / 2")
-        self.assertEqual(spare["D7"].fill.fgColor.rgb, "FF22C55E")
-        self.assertEqual(spare["E7"].fill.fgColor.rgb, "FFEF4444")
-        self.assertEqual(spare["P7"].value, "—")
+        self.assertEqual(spare["C7"].value, "1 / 2")
+        self.assertEqual(spare["C7"].fill.fgColor.rgb, "FF22C55E")
+        self.assertEqual(spare["D7"].fill.fgColor.rgb, "FFEF4444")
+        self.assertEqual(spare["O7"].value, "—")
         all_ = book("all")
-        self.assertEqual(all_["P6"].value, "Day Avg")
-        self.assertEqual(all_["AC6"].value, "Night Avg")
-        self.assertAlmostEqual(all_["P7"].value, (1 + 11 * 0.75) / 12)
-        self.assertEqual(all_["D8"].value, 1)
-        self.assertEqual(all_["E8"].value, 0.75)
-        self.assertEqual(all_["D8"].font.color.rgb, "FF16A34A")
-        self.assertEqual(all_["E8"].font.color.rgb, "FFDC2626")
+        self.assertEqual(all_["O6"].value, "Day Avg")
+        self.assertEqual(all_["AB6"].value, "Night Avg")
+        self.assertAlmostEqual(all_["O7"].value, (1 + 11 * 0.75) / 12)
+        self.assertEqual(all_["C8"].value, 1)
+        self.assertEqual(all_["D8"].value, 0.75)
+        self.assertEqual(all_["C8"].font.color.rgb, "FF16A34A")
+        self.assertEqual(all_["D8"].font.color.rgb, "FFDC2626")
     def test_current_export_keeps_selected_shift_and_exact_values(self):
         response = {}
         data = {"plan_name":"MPP", "summary":{"actual_bcm":76,"shift_target_bcm":100,"achievement":76},
