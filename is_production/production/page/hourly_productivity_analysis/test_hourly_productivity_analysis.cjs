@@ -256,7 +256,7 @@ test('machine matrix displays source ADT availability and distinct utilisation w
   data.rows[0].production_fleet_total = 3;
   Object.assign(data.rows[0].cells[0],{
     completed:true, has_record:true,
-    available:3, utilised:2,
+    available:2.5, utilised:2, availability_verified:true,
     production_available:2.5,
     all_utilised:2
   });
@@ -446,6 +446,9 @@ test('ADT Util colour classification includes utilised spare machines', () => {
     utilised: 7,
     production_available: 8,
     production_utilised: 7,
+    availability_verified: true,
+    non_working_minutes: 0,
+    all_available: 12,
     all_utilised: 10
   });
 
@@ -467,7 +470,7 @@ test('ADT Util colour classification includes utilised spare machines', () => {
 
 
 
-test('ADT Util ratios use available production ADTs', () => {
+test('ADT Util displays scoped counts and uses the site cap for its percentages', () => {
   const data = fixture();
   const row = data.rows[0];
 
@@ -496,7 +499,8 @@ test('ADT Util ratios use available production ADTs', () => {
       completed: true,
       has_record: true,
       available: 10,
-      utilised: 7,
+      utilised: example.utilised,
+      availability_verified: true,
       production_available: example.available,
       production_utilised: example.utilised,
       all_available: 10,
@@ -514,18 +518,72 @@ test('ADT Util ratios use available production ADTs', () => {
   assert.match(cells[0][0], /hm-green/);
   assert.doesNotMatch(cells[0][0], /hm-green-anomaly/);
   assert.match(cells[0][1], /hm-used">9<\/span>/);
-  assert.match(cells[0][1], /hm-avail">8<\/span>/);
+  assert.match(cells[0][1], /hm-avail">10<\/span>/);
 
-  assert.match(cells[1][0], /hm-green/);
+  assert.match(cells[1][0], /hm-red/);
   assert.match(cells[1][1], /hm-used">6<\/span>/);
-  assert.match(cells[1][1], /hm-avail">6<\/span>/);
+  assert.match(cells[1][1], /hm-avail">10<\/span>/);
 
   assert.match(cells[2][0], /hm-red/);
   assert.match(cells[2][1], /hm-used">5<\/span>/);
-  assert.match(cells[2][1], /hm-avail">6<\/span>/);
+  assert.match(cells[2][1], /hm-avail">10<\/span>/);
 
   assert.match(html, /112[,.]5%/);
-  assert.match(html, /100(?:[,.]0)?%/);
+  assert.match(html, /75[,.]0%/);
+  assert.match(html, /62[,.]5%/);
   assert.match(html, /83[,.]3%/);
-  assert.match(html, /98[,.]6%/);
+});
+
+test('Spare ADT numbers use whole-site colours and keep neutral hours', () => {
+  const data = machineMatrixFixtureForSpare();
+  const html = renderMachineMatrix(data);
+  const cells = [...html.matchAll(/<td class="[^"]*hm-hour-cell[^"]*"[^>]*>.*?<\/td>/gs)].map(m => m[0]);
+  assert.match(cells[0], /hm-green(?:\s|")/);
+  assert.match(cells[0], /hm-used">1<.*hm-avail">2</s);
+  assert.match(cells[1], /hm-red(?:\s|")/);
+  assert.match(cells[2], /hm-neutral/);
+  assert.match(html, /Spare counts.*site production target/i);
+});
+
+function machineMatrixFixtureForSpare() {
+  const cells = Array.from({length:24}, (_, i) => ({
+    start:'2026-12-18 06:00:00', end:'2026-12-18 07:00:00', label:'06–07',
+    completed:true, has_record:i!==2, availability_verified:true,
+    available:2, utilised:1, all_available:10, all_utilised:i===0?8:3
+  }));
+  return {site:'Kriel',machine_scope:'spare',hours:cells.map(c=>c.label),
+    rows:[{date:'2026-12-18',month:'December 2026',month_key:'2026-12',day:'Fri',
+      production_fleet_total:8,fleet_total:2,cells}]};
+}
+
+const {createSharedProductivityFilters} = require('./hourly_productivity_analysis.js');
+const control = value => ({get_value:() => value});
+test('site and dates travel between tabs without copying local options', () => {
+  const shared = createSharedProductivityFilters();
+  const values = {site:control('Kriel'),from_date:control('2026-12-01'),to_date:control('2026-12-17'),shift:control('Night')};
+  shared.record(values, 'site');
+  shared.record(values, 'from_date');
+  assert.deepEqual(shared.valuesFor({site:control(null),date:control(null),shift:control('Day')}),{site:'Kriel',date:'2026-12-17'});
+  shared.record({date:control('2026-12-18')},'date');
+  assert.deepEqual(shared.valuesFor(values),{site:'Kriel',from_date:'2026-12-01',to_date:'2026-12-18'});
+  shared.record({site:control('Koppie')},'site');
+  shared.record({...values,to_date:control('2026-11-01')},'to_date');
+  assert.deepEqual(shared.valuesFor(values),{site:'Koppie',from_date:'2026-12-01',to_date:'2026-12-18'});
+  shared.record({date:control('2026-11-30')},'date');
+  assert.deepEqual(shared.valuesFor(values),{site:'Koppie',from_date:'2026-11-30',to_date:'2026-11-30'});
+});
+
+
+test('bottom ADT Util averages use the same 85 percent threshold as shift averages', () => {
+  const data = machineMatrixFixtureForSpare();
+  data.machine_scope = 'all';
+  data.rows[0].mpp_day_hours = 12;
+  data.rows[0].mpp_night_hours = 12;
+  for (const [i,cell] of data.rows[0].cells.entries()) {
+    cell.all_utilised = i === 0 ? 8 : 6;
+    cell.target_bcm = 100;
+  }
+  const bottom = renderMachineMatrix(data).split('hm-filtered-average-row')[1];
+  assert.match(bottom, /hm-average-meets-target">100\.0%/);
+  assert.match(bottom, /hm-average-below-target">75\.0%/);
 });

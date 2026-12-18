@@ -944,8 +944,8 @@ class TestHourlyProductivityAnalysis(TestCase):
             report, "planning_error", return_value=None
         ), patch.object(
             report, "load_mpp_adt_assets", return_value=self.f.assets
-        ), patch.object(
-            report, "load_excavator_pbm", return_value=[]
+        ), patch(
+            "engineering.controllers.pbm.get_pbm_records", return_value=[]
         ), patch.object(
             report, "now_datetime", return_value=datetime(2026, 10, 14)
         ), patch.object(

@@ -5506,15 +5506,15 @@ body .hod-performance-dashboard:not(.hod-export-dashboard) {
     .he-fleet-stat strong { font-size: 21px; }
 }
 
-/* Available ADTs: white normally, black only during fatigue */
+/* Available ADTs: white on performance colours, readable on neutral cells. */
 .hm-matrix:not(.hm-availability-matrix) td.hm-hour-cell .hm-avail {
   color: #FFFFFF !important;
   -webkit-text-stroke: 0 !important;
   text-shadow: none !important;
 }
 
-.hm-matrix:not(.hm-availability-matrix) td.hm-hour-cell.hm-fatigue .hm-avail {
-  color: #000000 !important;
+.hm-matrix:not(.hm-availability-matrix) td.hm-hour-cell.hm-neutral .hm-avail {
+  color: var(--text-color, #111827) !important;
 }
 
 /* ADT utilisation data anomaly */

@@ -280,21 +280,34 @@
             <option value="spare">Spare Machines</option>
           </select>
         </div>
-        <button class="btn btn-primary hps-refresh">Refresh</button></div>
+        <button class="btn btn-primary hps-refresh">Refresh</button>
+        <button type="button" class="btn btn-default hps-export">Export Excel</button></div>
         <div class="hps-content" aria-live="polite"></div></div>`);
       this.updateOverview = setupResponsiveOverview(this.page.main[0]);
       for (const [name, type, options] of [['site', 'Link', 'Location'], ['date', 'Date'], ['shift', 'Select', 'Day\nNight']]) {
         this[name] = frappe.ui.form.make_control({parent: this.page.main.find(`.hps-${name}`), render_input: true,
           df: {fieldname: name, fieldtype: type, label: name === 'date' ? 'Shift start date' : name[0].toUpperCase() + name.slice(1),
-            options, reqd: 1, onchange: () => this.load()}});
+            options, reqd: 1, onchange: () => {
+              const tabs = wrapper.hourlyProductivityTabs;
+              if (tabs?.isSyncing(this)) return;
+              if (!this.initializing && name !== 'shift') tabs?.recordFilters(this, name);
+              this.load();
+            }}});
       }
-      this.page.main.on('change', '.hps-scope', () => {
-        wrapper.hourlyProductivityTabs?.recordScope(
-          'summary', this.page.main.find('.hps-scope').val()
-        );
-        this.load();
-      });
+      this.page.main.on('change', '.hps-scope', () => this.load());
       this.page.main.on('click', '.hps-refresh', () => this.load());
+      this.page.main.on('click', '.hps-export', () => {
+        const site = this.site.get_value();
+        const date = this.date.get_value();
+        const shift = this.shift.get_value();
+        if (!site || !date || !shift || this.page.main.find('.hps-scope').val() !== 'all') {
+          frappe.msgprint('Select a site, date and shift with Machines set to All.');
+          return;
+        }
+        window.location.href =
+          '/api/method/is_production.production.page.hourly_productivity_analysis.hourly_productivity_analysis.export_current_productivity_excel?' +
+          new URLSearchParams({site, date, shift}).toString();
+      });
       this.phoneMedia = window.matchMedia('(max-width:600px)');
       this.phoneMedia.addEventListener('change',() => {if (this.phoneMedia.matches) this.loadFullDay();});
       this.page.main.on('click','.hps-day-hour',event => {
@@ -310,7 +323,7 @@
       });
       this.page.main.on('click','[data-hps-retry]',() => this.loadFullDay(true));
       this.message('Select a site to view the shift.');
-      this.initialize();
+      this.ready = this.initialize();
     }
 
     message(text) {
