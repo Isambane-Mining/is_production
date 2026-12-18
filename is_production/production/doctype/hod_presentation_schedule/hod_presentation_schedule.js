@@ -1,5 +1,15 @@
+(() => {
 frappe.ui.form.on('HOD Presentation Schedule', {
     refresh(frm) {
+        if (frm.doc.name === 'Daily HOD') {
+            frm.disable_save();
+            for (const field of frm.meta.fields) {
+                if (field.fieldname) frm.set_df_property(field.fieldname, 'read_only', 1);
+            }
+            frm.set_intro(__('This record is retained for delivery history. Configure Daily HOD in HOD Presentation Settings.'));
+            frm.add_custom_button(__('HOD Presentation Settings'), () => frappe.set_route('Form', 'HOD Presentation Settings'));
+            return;
+        }
         // These properties affect only this form, not other users of the shared tables.
         frm.fields_dict.recipients.grid.update_docfield_property('enabled', 'read_only', 1);
         const grid = frm.fields_dict.recipients.grid;
@@ -63,7 +73,7 @@ function hodRecipientSites(row) {
 
 frappe.ui.form.on('Production Notification Recipient', {
     form_render(frm, cdt, cdn) {
-        if (frm.doctype !== 'HOD Presentation Schedule') return;
+        if (frm.doctype !== 'HOD Presentation Schedule' || frm.doc.name === 'Daily HOD') return;
         const editor = frm.fields_dict.recipients.grid.get_row(cdn)?.grid_form;
         const row = locals[cdt][cdn];
         if (!editor || row.parentfield !== 'recipients') return;
@@ -102,7 +112,7 @@ frappe.ui.form.on('Production Notification Recipient', {
         return picker.set_value(JSON.parse(last));
     },
     user(frm, cdt, cdn) {
-        if (frm.doctype === 'HOD Presentation Schedule' && locals[cdt][cdn].hod_sites) {
+        if (frm.doctype === 'HOD Presentation Schedule' && frm.doc.name !== 'Daily HOD' && locals[cdt][cdn].hod_sites) {
             return frappe.model.set_value(cdt, cdn, 'hod_sites', '').then(() => {
                 const open = frm.fields_dict.recipients.grid.get_row(cdn)?.grid_form;
                 if (open?.wrapper.is(':visible')) return frm.script_manager.trigger('form_render', cdt, cdn);
@@ -110,3 +120,4 @@ frappe.ui.form.on('Production Notification Recipient', {
         }
     }
 });
+})();
