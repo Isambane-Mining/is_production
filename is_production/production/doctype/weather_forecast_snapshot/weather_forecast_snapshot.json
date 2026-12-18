@@ -1,0 +1,130 @@
+{
+ "doctype": "DocType",
+ "name": "Weather Forecast Snapshot",
+ "module": "Production",
+ "autoname": "field:archive_key",
+ "allow_rename": 0,
+ "field_order": [
+  "site",
+  "saved_at",
+  "forecast_date_range",
+  "total_forecast_rainfall",
+  "daily_preview",
+  "first_forecast_date",
+  "last_forecast_date",
+  "source",
+  "latitude",
+  "longitude",
+  "forecast_data",
+  "display_title",
+  "archive_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "site",
+   "in_standard_filter": 1,
+   "label": "Site",
+   "fieldtype": "Link",
+   "options": "Location",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "saved_at",
+   "label": "Saved At",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "forecast_date_range",
+   "label": "Forecast Date Range",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "total_forecast_rainfall",
+   "label": "Total Forecast Rainfall (mm)",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "daily_preview",
+   "label": "Saved daily forecast",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "first_forecast_date",
+   "label": "First forecast date",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_forecast_date",
+   "label": "Last forecast date",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "source",
+   "label": "Provider",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "latitude",
+   "label": "Latitude",
+   "fieldtype": "Float",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "longitude",
+   "label": "Longitude",
+   "fieldtype": "Float",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "forecast_data",
+   "label": "Forecast data",
+   "fieldtype": "Long Text",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "display_title",
+   "label": "Display title",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "archive_key",
+   "label": "Record key",
+   "fieldtype": "Data",
+   "unique": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "create": 1
+  }
+ ],
+ "title_field": "site",
+ "show_title_field_in_link": 1,
+ "sort_field": "saved_at",
+ "sort_order": "DESC"
+}

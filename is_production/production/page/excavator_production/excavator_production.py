@@ -91,6 +91,8 @@ def fleet(row, field, fallback):
 class Production:
     def __init__(self):
         self.trucks = set()
+        self.planned = None
+        self.loaded = set()
         self.by_hour = defaultdict(set)
         self.bcm = Decimal(0)
         self.loads = self.known = 0
@@ -105,6 +107,8 @@ class Production:
         loads = int(row.get("loads") or 0)
         if loads <= 0:
             return
+        if truck:
+            self.loaded.add((row.get("parent"), truck))
         self.loads += loads
         label, km = distance(row.get("exc_hauling_distance_meter"))
         if km is not None:
@@ -121,7 +125,38 @@ class Production:
         return sum(map(len, self.by_hour.values())) / hours if hours else None
 
 
-def aggregate(loads):
+    def average_loaded(self, hours):
+        return len(self.loaded) / hours if hours else None
+
+
+def planned_assignments(site, day, parents):
+    """Use the linked, readable site plan or the single matching date range."""
+    doctype = "Monthly Production Planning"
+    if not frappe.has_permission(doctype, "read"):
+        return None
+    refs = {p["month_prod_planning"] for p in parents if p.get("month_prod_planning")}
+    if len(refs) > 1:
+        return None
+    filters = {"location": site, "docstatus": ["<", 2],
+               "prod_month_start_date": ["<=", day], "prod_month_end_date": [">=", day]}
+    if refs:
+        filters["name"] = next(iter(refs))
+    plans = frappe.get_list(doctype, filters=filters, fields=["name"], limit_page_length=2)
+    if len(plans) != 1:
+        return None
+    return frappe.db.sql("""
+        SELECT e.asset_name AS excavator_plant_no, link.excavator AS asset_name_shoval,
+               a.asset_name AS truck_plant_no, link.truck AS asset_name_truck
+          FROM `tabExcavator Truck Link` link
+          LEFT JOIN `tabAsset` e ON e.name = link.excavator
+          JOIN `tabAsset` a ON a.name = link.truck AND a.asset_category = 'ADT'
+         WHERE link.parent = %s AND link.parenttype = 'Monthly Production Planning'
+           AND link.parentfield = 'excavator_truck_assignments'
+           AND COALESCE(link.excavator, '') != ''
+    """, (plans[0]["name"],), as_dict=True)
+
+
+def aggregate(loads, plan=None):
     machines = defaultdict(Production)
     total = Production()
     for row in loads:
@@ -129,10 +164,22 @@ def aggregate(loads):
         truck = fleet(row, "truck_plant_no", "asset_name_truck")
         if not (machine and truck) and not (row.get("loads") or row.get("bcms")):
             continue
-        if not machine:
+        if not machine or row.get("asset_category", "ADT") != "ADT":
             truck = ""
         machines[machine or "Unassigned"].add(row, truck)
         total.add(row, truck)
+    if plan is not None:
+        planned = defaultdict(set)
+        site_trucks = set()
+        for row in plan:
+            machine = fleet(row, "excavator_plant_no", "asset_name_shoval")
+            truck = fleet(row, "truck_plant_no", "asset_name_truck")
+            if machine and truck:
+                planned[machine].add(truck)
+                site_trucks.add(truck)
+        total.planned = len(site_trucks)
+        for machine in set(machines) | set(planned):
+            machines[machine].planned = len(planned[machine])
     return total, sorted(machines.items())
 
 
@@ -162,7 +209,7 @@ def daily_report(site: str, prod_date: str, pdf: int = 0):
     parents = frappe.get_list(
         "Hourly Production",
         filters={"location": site, "prod_date": day, "docstatus": ["<", 2]},
-        fields=["name", "hour_slot"], order_by="modified desc, name desc", limit_page_length=0,
+        fields=["name", "hour_slot", "month_prod_planning"], order_by="modified desc, name desc", limit_page_length=0,
     )
     if not parents:
         return None
@@ -173,7 +220,8 @@ def daily_report(site: str, prod_date: str, pdf: int = 0):
             unique.setdefault(int(row["hour_slot"].split(":")[0]), row)
     if not unique:
         return None
-    total, machines = aggregate(_loads(list(unique.values())))
+    selected = list(unique.values())
+    total, machines = aggregate(_loads(selected), planned_assignments(site, day, selected))
     hours = len(unique)
     period = f"{day:%d %b %Y}, 06:00 – {day + timedelta(days=1):%d %b %Y}, 06:00 SAST"
     pages = render(site, period, hours, total, machines)

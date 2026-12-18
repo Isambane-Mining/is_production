@@ -1,0 +1,93 @@
+{
+ "doctype": "DocType",
+ "name": "Weather Daily Rainfall",
+ "module": "Production",
+ "autoname": "field:archive_key",
+ "allow_rename": 0,
+ "field_order": [
+  "weather_date",
+  "site",
+  "rainfall_mm",
+  "source",
+  "saved_at",
+  "latitude",
+  "longitude",
+  "archive_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "weather_date",
+   "label": "Weather Date",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "site",
+   "in_standard_filter": 1,
+   "label": "Site",
+   "fieldtype": "Link",
+   "options": "Location",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "rainfall_mm",
+   "label": "Rainfall (mm)",
+   "fieldtype": "Float",
+   "precision": "3",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "source",
+   "label": "Provider",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "saved_at",
+   "label": "Saved At",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "latitude",
+   "label": "Latitude",
+   "fieldtype": "Float",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "longitude",
+   "label": "Longitude",
+   "fieldtype": "Float",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "archive_key",
+   "label": "Record key",
+   "fieldtype": "Data",
+   "unique": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "create": 1
+  }
+ ],
+ "title_field": "weather_date",
+ "show_title_field_in_link": 1,
+ "sort_field": "weather_date",
+ "sort_order": "DESC"
+}
