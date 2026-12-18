@@ -1,0 +1,17 @@
+{
+ "doctype": "Page",
+ "name": "weather-planning-report",
+ "page_name": "weather-planning-report",
+ "title": "Weather Planning Report",
+ "module": "Production",
+ "standard": "Yes",
+ "system_page": 0,
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Production Manager"},
+  {"role": "Production User"}
+ ],
+ "content": null,
+ "script": null,
+ "style": null
+}

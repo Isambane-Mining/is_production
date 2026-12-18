@@ -242,6 +242,7 @@ is_production.ui.HourlyProductionUI = class {
             // Load both UIs
             this.loadExcavatorUI(visibleExcavators, visibleTrucks);
             this.loadDozersUI(visibleDozers);
+            await this.refreshTruckDowntime();
 
         } catch (error) {
             console.error('Error loading UI:', error);
@@ -805,6 +806,67 @@ is_production.ui.HourlyProductionUI = class {
         });
     }
 
+    truckDowntimeKey() {
+        const doc = this.frm.doc;
+        return [doc.name, doc.location, doc.prod_date, doc.hour_slot, doc.month_prod_planning].join('|');
+    }
+
+    async refreshTruckDowntime() {
+        const {location, prod_date, hour_slot, month_prod_planning, name} = this.frm.doc;
+        const key = this.truckDowntimeKey();
+        const request = (this.truckDowntimeRequest || 0) + 1;
+        this.truckDowntimeRequest = request;
+        if (this.truckDowntimeStatus?.key !== key) {
+            this.truckDowntimeStatus = {key, trucks: {}};
+            this.applyTruckDowntime();
+        }
+        if (!location || !prod_date || !hour_slot || !month_prod_planning || !navigator.onLine) return;
+
+        try {
+            const {message} = await frappe.call({
+                method: 'is_production.production.doctype.hourly_production.hourly_production.get_hourly_truck_downtime',
+                args: {
+                    location, prod_date, hour_slot, plan_name: month_prod_planning,
+                    production_name: this.frm.is_new() ? null : name,
+                },
+            });
+            if (request !== this.truckDowntimeRequest || key !== this.truckDowntimeKey()) return;
+            this.truckDowntimeStatus = {key, trucks: message || {}};
+            this.applyTruckDowntime();
+        } catch (error) {
+            console.error('Could not read truck downtime:', error);
+        }
+    }
+
+    getTruckDowntime(truck) {
+        const status = this.truckDowntimeStatus;
+        return status?.key === this.truckDowntimeKey()
+            ? status.trucks[truck.asset_name_truck] : null;
+    }
+
+    applyTruckDowntime() {
+        const wrapper = this.frm.fields_dict.dnd_html_excavator_ui.$wrapper[0];
+        const trucks = new Map((this.frm.doc.truck_loads || []).map(row => [row.name, row]));
+        wrapper.querySelectorAll('.truck-block').forEach(card => {
+            const truck = trucks.get(card.dataset.rowName);
+            if (!truck) return;
+            const status = this.getTruckDowntime(truck);
+            const icon = card.querySelector('.truck-pbm-icon');
+            if (!icon) return;
+            icon.hidden = !status;
+            icon.title = status
+                ? __('PBM downtime: {0} min', [Math.round(status.seconds / 6) / 10]) : '';
+            card.style.filter = status?.blocked ? 'grayscale(1)' : '';
+            card.style.opacity = status?.blocked ? '0.75' : '';
+            const preserveLoads = status?.blocked && Number(truck.loads || 0) > 0;
+            card.draggable = !preserveLoads;
+            const remove = card.querySelector('.btn-remove-truck');
+            if (remove) remove.disabled = Boolean(preserveLoads);
+            const input = card.querySelector('.truck-loads');
+            if (input) input.disabled = Boolean(status?.blocked);
+        });
+    }
+
     createTruckCard(truck) {
     const isAssigned = !!truck.asset_name_shoval;
     console.log('Creating truck card for:', truck.asset_name_truck, 'isAssigned:', isAssigned, 'excavator:', truck.asset_name_shoval);
@@ -818,19 +880,26 @@ is_production.ui.HourlyProductionUI = class {
     }).join('');
 
     let areaHtml = '';
+    const downtime = this.getTruckDowntime(truck);
+    const preserveLoads = downtime?.blocked && Number(truck.loads || 0) > 0;
+    const downtimeTitle = downtime
+        ? __('PBM downtime: {0} min', [Math.round(downtime.seconds / 6) / 10]) : '';
 
     return `
         <div class="truck-block"
              data-truck-name="${truck.asset_name_truck}"
              data-row-name="${truck.name}"
-             draggable="true">
+             ${downtime?.blocked ? 'style="filter: grayscale(1); opacity: 0.75"' : ''}
+             draggable="${!preserveLoads}">
 
             <div class="truck-header">
                 <img src="/assets/is_production/images/mining-truck.png" class="truck-icon">
                 <div class="truck-name">${truck.asset_name_truck}</div>
+                <span class="truck-pbm-icon" role="img" aria-label="${frappe.utils.escape_html(__('Breakdown or maintenance'))}"
+                      title="${frappe.utils.escape_html(downtimeTitle)}" ${downtime ? '' : 'hidden'}>🔧</span>
                 ${isAssigned ? `
                     <button type="button" class="btn-remove-truck"
-                            title="Move to Unassigned" data-row-name="${truck.name}">
+                            title="Move to Unassigned" data-row-name="${truck.name}" ${preserveLoads ? 'disabled' : ''}>
                         ✖
                     </button>
                 ` : ''}
@@ -842,6 +911,7 @@ is_production.ui.HourlyProductionUI = class {
                         <label>Loads</label>
                         <input type="number"
                                class="form-control truck-loads"
+                               ${downtime?.blocked ? 'disabled' : ''}
                                value="${truck.loads || 0}"
                                data-row-name="${truck.name}"
                                min="0" step="0.1">
@@ -2104,3 +2174,18 @@ console.log('HourlyProductionUI class registered');
   });
 })();
 // === FORCE HOUR REPORT MPP MONTHLY STATS END ===
+
+frappe.ui.form.on('Hourly Production', {
+    hour_slot(frm) {
+        frm._hourlyProductionUI?.refreshTruckDowntime();
+    },
+    prod_date(frm) {
+        frm._hourlyProductionUI?.refreshTruckDowntime();
+    },
+    location(frm) {
+        frm._hourlyProductionUI?.refreshTruckDowntime();
+    },
+    month_prod_planning(frm) {
+        frm._hourlyProductionUI?.refreshTruckDowntime();
+    },
+});

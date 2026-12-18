@@ -1,0 +1,52 @@
+{
+ "doctype": "DocType",
+ "name": "Excavator Report Settings",
+ "module": "Production",
+ "engine": "InnoDB",
+ "custom": 0,
+ "field_order": [
+  "enabled",
+  "send_time",
+  "delivery_site",
+  "recipients"
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "label": "Enable daily email",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "send_time",
+   "label": "Send time (SAST)",
+   "fieldtype": "Time",
+   "default": "06:20:00",
+   "reqd": 1,
+   "description": "Reports cover the previous production day from 06:00 to 06:00."
+  },
+  {
+   "fieldname": "delivery_site",
+   "label": "Sending Frappe site",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "description": "Only this server can send. To change servers, disable and save first."
+  },
+  {
+   "fieldname": "recipients",
+   "label": "Recipients",
+   "fieldtype": "Table",
+   "options": "Excavator Report Recipient",
+   "description": "Enter one email address per row and select one or more sites. Each person gets one email with their own PNG reports."
+  }
+ ],
+ "issingle": 1,
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ]
+}

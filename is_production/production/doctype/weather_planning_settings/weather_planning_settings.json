@@ -1,0 +1,63 @@
+{
+ "doctype": "DocType",
+ "name": "Weather Planning Settings",
+ "module": "Production",
+ "field_order": [
+  "enable_forecasts",
+  "provider",
+  "visual_crossing_key",
+  "open_meteo_key",
+  "sites",
+  "enable_automatic_collection"
+ ],
+ "fields": [
+  {
+   "fieldname": "enable_forecasts",
+   "label": "Enable weather forecasts on LAB",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "provider",
+   "label": "Forecast provider",
+   "fieldtype": "Select",
+   "options": "Visual Crossing (free)\nOpen-Meteo (commercial)",
+   "default": "Visual Crossing (free)"
+  },
+  {
+   "fieldname": "visual_crossing_key",
+   "label": "Visual Crossing API key (optional)",
+   "fieldtype": "Password",
+   "depends_on": "eval:doc.provider == 'Visual Crossing (free)'",
+   "description": "Leave blank for keyless access. If entering a key, verify the account is on the Free plan."
+  },
+  {
+   "fieldname": "open_meteo_key",
+   "label": "Open-Meteo commercial API key",
+   "fieldtype": "Password",
+   "depends_on": "eval:doc.provider == 'Open-Meteo (commercial)'"
+  },
+  {
+   "fieldname": "sites",
+   "label": "Forecast sites",
+   "fieldtype": "Table",
+   "options": "Weather Planning Site"
+  },
+  {
+   "fieldname": "enable_automatic_collection",
+   "label": "Enable automatic Weather collection on LAB",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Forecast every six hours; History daily at 06:40 SAST. Saves records for each enabled Location (up to 20 on LAB)."
+  }
+ ],
+ "issingle": 1,
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ]
+}
