@@ -4,6 +4,7 @@ import json
 import re
 from datetime import date, datetime, time, timedelta
 
+LIVE_DELIVERY_SITES = frozenset({'www.isambane.co.za', 'isambane.co.za'})
 WEEKDAYS = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
 DEFAULTS = {
     'summary_type': 'Average Per Machine',
@@ -41,6 +42,25 @@ def send_time(value) -> time:
     if result.second or result.microsecond:
         raise ValueError('Use a whole minute for send time.')
     return result
+
+
+def delivery_allowed_on_site(site):
+    return site in LIVE_DELIVERY_SITES
+
+
+def is_monday_schedule(doc):
+    try:
+        return (doc.get('name') == 'Daily HOD' and doc.get('frequency') == 'Weekly'
+                and doc.get('weekday') == 'Monday' and bool(doc.get('send_time'))
+                and send_time(doc.get('send_time')) == time(6))
+    except (TypeError, ValueError):
+        return False
+
+
+def migrate_weekly_enabled(doc, previous_switch, site):
+    return (delivery_allowed_on_site(site) and bool(int(previous_switch or 0))
+            and bool(int(doc.get('enabled') or 0))
+            and doc.get('delivery_site') == site and is_monday_schedule(doc))
 
 
 def due_slot(doc, now: datetime):

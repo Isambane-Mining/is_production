@@ -78,8 +78,7 @@ def validate_schedule(doc):
 
 
 def monday_schedule(doc):
-    return (doc.name == 'Daily HOD' and doc.frequency == 'Weekly' and doc.weekday == 'Monday'
-            and policy.send_time(doc.send_time).isoformat() == '06:00:00')
+    return policy.is_monday_schedule(doc)
 
 
 def _settings():
@@ -90,6 +89,8 @@ def _settings():
 
 
 def weekly_dispatch_enabled():
+    if not policy.delivery_allowed_on_site(frappe.local.site):
+        return False
     settings = _settings()
     return bool(settings and settings.enable_weekly_dispatch)
 
@@ -231,6 +232,8 @@ def _save_presentation(doc, content, filename):
 
 def _email_ready():
     from frappe.utils import cint
+    if not policy.delivery_allowed_on_site(frappe.local.site):
+        raise ValueError("HOD email is available only on Isambane Live. Use Preview on this site.")
     if cint(frappe.conf.get('mute_emails')) or cint(frappe.conf.get('disable_email_queue')):
         raise ValueError('Email is muted/disabled on this site; preview is still available.')
     if not frappe.db.exists('Email Account', {'enable_outgoing':1,'default_outgoing':1}):

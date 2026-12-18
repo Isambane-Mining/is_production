@@ -55,6 +55,29 @@ class DailyTest(unittest.TestCase):
         self.assertEqual(recorded_hours(hours), 24)
         self.assertEqual(recorded_hours(hours[1:] + hours[1:2]), 23)
 
+    def test_daily_presentation_shows_allocated_adts_without_adts_with_loads(self):
+        from unittest.mock import patch
+        from PIL import ImageDraw
+
+        labels = []
+        draw_text = ImageDraw.ImageDraw.text
+
+        def capture(draw, xy, label, *args, **kwargs):
+            labels.append(label)
+            return draw_text(draw, xy, label, *args, **kwargs)
+
+        with patch.object(ImageDraw.ImageDraw, "text", capture):
+            render("Test", "Day and night", 1, *aggregate([
+                dict(row(), parent="a"), dict(row(truck="T2", loads=0), parent="a"),
+            ]))
+
+        self.assertNotIn("ADTs with loads", labels)
+        self.assertEqual(labels.count("Allocated ADT’s"), 2)
+        self.assertEqual(labels.count("2.0"), 2)
+        self.assertIn("Loads", labels)
+        self.assertIn("Planned ADTs", labels)
+        self.assertIn("Bands (km)", labels)
+
     def test_downloads(self):
         for rows in [[], [row(truck=f"T{i}") for i in range(15)]]:
             pages = render("Test", "Day and night", 14, *aggregate(rows))

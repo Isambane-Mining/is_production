@@ -4,6 +4,15 @@
     ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const number = (value, digits = 0) => value == null ? 'unknown' :
     Number(value).toLocaleString(undefined, {maximumFractionDigits: digits});
+  const rainMarker = (value, date) => Number.isFinite(value) && value > 0
+    ? ` <button type="button" class="hpa-rain-mark" data-hpa-rain-date="${escape(date)}"
+      data-hpa-rain-mm="${value}" aria-label="View rainfall for ${escape(date)}" aria-haspopup="dialog"
+      title="View rainfall for ${escape(date)}"
+      style="display:inline-grid;place-items:center;width:22px;min-height:21px;vertical-align:middle;padding:0;background:none;border:0;cursor:pointer">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="var(--blue-600,#247ac0)" aria-hidden="true" focusable="false">
+      <path d="M8 1C6.7 3.8 3.6 6.1 3.6 10a4.4 4.4 0 0 0 8.8 0C12.4 6.1 9.3 3.8 8 1Z"/></svg></button>`
+    : '';
+
   const categories = [
     ['green', '#00b050', 'Green · 220 and above per production excavator'],
     ['amber', '#ff9f1c', 'Orange · 200–219 per production excavator'],
@@ -56,8 +65,8 @@
     return `<section class="hpa-mobile" aria-label="Hourly production by selected operational date">
       <div class="hpa-mobile-key" aria-label="Hour colour key">${categories.map(([key,colour],index) =>
         `<span class="hpa-key-item"><i style="background:${colour}"></i>${escape(keyLabels[index])}</span>`).join('')}</div>
-      <label class="hpa-mobile-date-label">Operational date<select class="hpa-mobile-date">${data.rows.map((item,index) =>
-        `<option value="${index}"${index === rowIndex ? ' selected' : ''}>${escape(item.date)} · ${escape(item.day)}</option>`).join('')}</select></label>
+      <div style="display:flex;align-items:end;gap:6px"><label class="hpa-mobile-date-label" style="flex:1;margin:0">Operational date<select class="hpa-mobile-date">${data.rows.map((item,index) =>
+        `<option value="${index}"${index === rowIndex ? ' selected' : ''}>${escape(item.date)} · ${escape(item.day)}</option>`).join('')}</select></label>${rainMarker(row.rainfall_mm,row.date)}</div>
       ${[['Day',0,12,'06:00–18:00'],['Night',12,24,'18:00–06:00 next day']].map(([shift,start,end,range]) =>
         `<h3>${shift} shift · ${range}</h3><div class="hpa-mobile-grid" aria-label="${shift} shift hours">${row.cells.slice(start,end).map((cell,offset) => {
           const index = start + offset;
@@ -219,7 +228,7 @@
     const filteredNightAverage = filteredShiftAverage(data.rows, "night");
 
     const filteredAverageRow = `<tr class="hpa-filtered-average-row">
-      <th colspan="3" class="hpa-filtered-average-label">
+      <th colspan="2" class="hpa-filtered-average-label" style="white-space:normal">
         Filtered Avg · BCM/h per production excavator
       </th>
       ${data.hours.map((hour, index) => {
@@ -277,23 +286,22 @@
         </div>${fleetCard}</section><div class="hpa-scroll hpa-analysis-scroll" tabindex="0" role="region" aria-label="Hourly BCM table; scroll horizontally">
       <table class="hpa-table hpa-analysis-matrix"><caption>Hourly recorded excavator BCM · ${escape(data.site)}</caption>
         <thead><tr><th rowspan="2" class="hpa-sticky-date">Date</th><th rowspan="2" class="hpa-sticky-day">Day</th>
-          <th rowspan="2" class="hpa-sticky-month">Month</th><th colspan="13" class="hpa-shift-day"><span>DAY SHIFT · 06:00–18:00</span></th>
+          <th colspan="13" class="hpa-shift-day"><span>DAY SHIFT · 06:00–18:00</span></th>
           <th colspan="13" class="hpa-shift-night"><span>NIGHT SHIFT · 18:00–06:00</span></th></tr>
           <tr>${data.hours.map((hour, i) => `<th class="hpa-hour ${i === 12 ? 'hpa-night-start' : ''}" title="${escape(hour)}">
             ${escape(hour.replaceAll(':00', ''))}</th>${i === 11 ? '<th class="hpa-hour hpa-average-heading">Day Avg</th>' : ''}${i === 23 ? '<th class="hpa-hour hpa-average-heading">Night Avg</th>' : ''}`).join('')}</tr></thead>
         <tbody>${data.rows.map((row, rowIndex) => {
-          const divider = row.month_key !== lastMonth ? `<tr class="hpa-month-divider"><th colspan="29"><span>${escape(row.month)}</span></th></tr>` : '';
+          const divider = row.month_key !== lastMonth ? `<tr class="hpa-month-divider"><th colspan="28"><span>${escape(row.month)}</span></th></tr>` : '';
           lastMonth = row.month_key;
 
           const productionExcavators = Number(row.excavator_fleet?.production);
 
-          const dayAverage = productionExcavators > 0
-            ? shiftAverage(row.cells.slice(0, 12)) / productionExcavators
-            : null;
-
-          const nightAverage = productionExcavators > 0
-            ? shiftAverage(row.cells.slice(12, 24)) / productionExcavators
-            : null;
+          const perExcavator = cells => {
+            const average = shiftAverage(cells);
+            return productionExcavators > 0 && average != null ? average / productionExcavators : null;
+          };
+          const dayAverage = perExcavator(row.cells.slice(0, 12));
+          const nightAverage = perExcavator(row.cells.slice(12, 24));
 
           const dayAverageCell = `<td class="hpa-cell hpa-shift-average hpa-day-average ${averageRateClass(dayAverage)}"
             data-hpa-row="${rowIndex}" data-hpa-average-shift="day"
@@ -307,8 +315,8 @@
             aria-controls="${escape(cardId)}"
             title="Open Night shift average details">${nightAverage == null ? '—' : number(nightAverage, 1)}</td>`;
 
-          return `${divider}<tr><th scope="row" class="hpa-sticky-date" title="MPP: ${escape(row.plan_name)}">${escape(row.date)}</th>
-            <td class="hpa-sticky-day">${escape(row.day)}</td><td class="hpa-sticky-month" title="${escape(row.month)}">${escape(row.month.replace(/^(\w{3})\w+/, '$1'))}</td>
+          return `${divider}<tr><th scope="row" class="hpa-sticky-date" title="MPP: ${escape(row.plan_name)}">${escape(row.date)}${rainMarker(row.rainfall_mm,row.date)}</th>
+            <td class="hpa-sticky-day">${escape(row.day)}</td>
             ${row.cells.map((cell, index) => {
               const category = categoryOf(cell);
               const segments = cell.segments || [];
@@ -348,20 +356,12 @@
       for (const [name,label,type,options] of [['site','Site','Link','Location'],['from_date','From Date','Date'],['to_date','To Date','Date']]) {
         this[name] = frappe.ui.form.make_control({parent:this.page.main.find('.hpa-' + name),render_input:true,
           df:{fieldname:name,label,fieldtype:type,options,reqd:1,onchange:()=>{
-            if (!this.initializing) {
-              const tabs = wrapper.hourlyProductivityTabs;
-              if (name === 'site') tabs?.markSite('analysis');
-              else tabs?.markDates('analysis');
-            }
+            if (wrapper.hourlyProductivityTabs?.isSyncing(this)) return;
+            if (!this.initializing) wrapper.hourlyProductivityTabs?.recordFilters(this, name);
             this.load();
           }}});
       }
-      this.page.main.on('change','.hpa-scope', () => {
-        wrapper.hourlyProductivityTabs?.recordScope(
-          'analysis', this.page.main.find('.hpa-scope').val()
-        );
-        this.load();
-      });
+      this.page.main.on('change','.hpa-scope', () => this.load());
       this.page.main.on('click','.hpa-refresh',()=>this.load());
       this.page.main.on('click','.hpa-export', () => {
         const site = this.site.get_value();
@@ -380,7 +380,7 @@
           '/api/method/' + endpoint + '?' + params.toString();
       });
       this.message('Select a site and date range.');
-      this.initialize();
+      this.ready = this.initialize();
     }
     bindHourCard() {
       const main = this.page.main;
@@ -875,7 +875,10 @@
         : null;
     };
 
-    const averageUtilisation = averageProductionUtilisation;
+    const spareScope = data.machine_scope === 'spare';
+    // The site target is colour context, not a spare-fleet utilisation percentage.
+    const averageUtilisation = spareScope ? () => null : averageProductionUtilisation;
+    const averageColour = value => value < 85 ? 'hm-average-below-target' : 'hm-average-meets-target';
 
     const metric = (value, cls, digits) =>
       Number.isFinite(Number(value)) && value != null && Number(value) >= 0
@@ -946,12 +949,12 @@
     const overallAverage = isAvailability ? null :
       filteredMean(filteredHourlyAverages);
 
-    const formatFilteredAverage = value =>
-      value == null ? '—' : `${number(value, 1)}%`;
+    const formatFilteredAverage = value => value == null ? '—' :
+      `<span class="${averageColour(value)}">${value.toLocaleString("en-US", {minimumFractionDigits: 1, maximumFractionDigits: 1})}%</span>`;
 
     const filteredAverageRow = !isAvailability ? `
       <tr class="hm-filtered-average-row">
-        <th colspan="3" class="hm-filtered-average-label">
+        <th colspan="2" class="hm-filtered-average-label">
           Filtered Avg · Utilisation %
         </th>
         ${filteredHourlyAverages.map((average, index) =>
@@ -971,7 +974,7 @@
     const rows = data.rows.map((row, rowIndex) => {
       const divider = row.month_key !== lastMonth
         ? `<tr class="hpa-month-divider">
-             <th colspan="${isAvailability ? 28 : 30}"><span>${escape(row.month)}</span></th>
+             <th colspan="${isAvailability ? 28 : 29}"><span>${escape(row.month)}</span></th>
            </tr>`
         : '';
 
@@ -1002,10 +1005,8 @@
             maximumFractionDigits: 1
           })}%`;
 
-        const averageClass = average == null ? '' :
-          average.percentage < 85
-            ? 'hm-average-below-target'
-            : 'hm-average-meets-target';
+        const averageClass = average == null ? '' : averageColour(average.percentage);
+        if (spareScope) return '<td class="hpa-cell hm-cell hm-utilisation-average">—</td>';
 
         return `<td class="hpa-cell hm-cell hm-utilisation-average hm-average-cell"
           data-hm-row="${rowIndex}" data-hm-average-shift="${shift}"
@@ -1054,7 +1055,7 @@
           ? (available === '—' ? '—' : `${available} / ${totalFleet}`)
           : (available === '—' && utilised === '—' ? '—' : `${utilised} / ${available}`);
 
-        const productionVerified = verified && data.machine_scope !== 'spare';
+        const productionVerified = verified;
         const colour = machineColour(
           row.production_fleet_total,
           cell.all_available,
@@ -1086,9 +1087,8 @@
 
       const rowClass = row.day === 'Sun' ? 'hm-sunday-row' : '';
       return `${divider}<tr class="${rowClass}">
-        <th scope="row" class="hpa-sticky-date">${escape(row.date)}</th>
+        <th scope="row" class="hpa-sticky-date">${escape(row.date)}${rainMarker(row.rainfall_mm,row.date)}</th>
         <td class="hpa-sticky-day">${escape(row.day)}</td>
-        ${isAvailability ? '' : `<td class="hpa-sticky-month">${escape(row.month)}</td>`}
         ${cells}
         ${isAvailability ? '' : '<td class="hm-utilisation-overall-cell"></td>'}
       </tr>`;
@@ -1166,7 +1166,8 @@
           <div class="hm-legend-formula">Expected = min(P, A)</div>
           <p><strong>P</strong> = MPP production ADT count</p>
           <p><strong>A</strong> = available production and spare ADTs</p>
-          <p>Actual utilisation includes production and spare ADTs.</p>
+          <p>${spareScope ? 'Spare counts shown; colours use the site production target.' :
+            'Actual utilisation includes production and spare ADTs.'}</p>
         </section>
         <section class="hm-legend-section hm-legend-classification">
           <h3><span class="hm-legend-heading-icon">▥</span>Performance classification</h3>
@@ -1197,7 +1198,6 @@
           <tr>
             <th rowspan="2" class="hpa-sticky-date">Date</th>
             <th rowspan="2" class="hpa-sticky-day">Day</th>
-            ${isAvailability ? '' : '<th rowspan="2" class="hpa-sticky-month">Month</th>'}
             <th colspan="13" class="hpa-shift-day">
               DAY SHIFT · 06:00–18:00
             </th>
@@ -1295,7 +1295,7 @@
     const rows = data.rows.map((row, rowIndex) => {
       const divider = row.month_key !== lastMonth
         ? `<tr class="hpa-month-divider">
-             <th colspan="28"><span>${escape(row.month)}</span></th>
+             <th colspan="26"><span>${escape(row.month)}</span></th>
            </tr>`
         : "";
 
@@ -1344,10 +1344,8 @@
       }).join("");
 
       return `${divider}<tr>
-        <th scope="row" class="hpa-sticky-date">${escape(row.date)}</th>
+        <th scope="row" class="hpa-sticky-date">${escape(row.date)}${rainMarker(row.rainfall_mm,row.date)}</th>
         <td class="hpa-sticky-day">${escape(row.day)}</td>
-        <td class="hpa-sticky-month">${escape(row.month)}</td>
-        <td class="hm-cell hm-total">${total}</td>
         ${cells}
       </tr>`;
     }).join("");
@@ -1393,8 +1391,6 @@
             <tr>
               <th rowspan="2" class="hpa-sticky-date">Date</th>
               <th rowspan="2" class="hpa-sticky-day">Day</th>
-              <th rowspan="2" class="hpa-sticky-month">Month</th>
-              <th rowspan="2">Total Fleet</th>
               <th colspan="12" class="hpa-shift-day">DAY SHIFT · 06:00–18:00</th>
               <th colspan="12" class="hpa-shift-night">NIGHT SHIFT · 18:00–06:00</th>
             </tr>
@@ -1426,14 +1422,59 @@
     </div>`;
   }
 
+  function createSharedProductivityFilters() {
+    const values = {};
+    const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+    return {
+      record(controls, field) {
+        if (field === 'site') {
+          values.site = controls.site.get_value() || '';
+        } else if (field === 'date') {
+          const date = controls.date.get_value();
+          if (!validDate(date)) return;
+          values.to_date = date;
+          if (values.from_date > date) values.from_date = date;
+        } else if (field === 'from_date' || field === 'to_date') {
+          const from = controls.from_date.get_value();
+          const to = controls.to_date.get_value();
+          if (validDate(from) && validDate(to) && from <= to) {
+            Object.assign(values, {from_date: from, to_date: to});
+          }
+        }
+      },
+      valuesFor(controls) {
+        const next = {};
+        if (values.site !== undefined) next.site = values.site;
+        if (controls.date) {
+          if (values.to_date) next.date = values.to_date;
+        } else {
+          const from = values.from_date ?? controls.from_date.get_value();
+          const to = values.to_date ?? controls.to_date.get_value();
+          if (values.from_date || (validDate(from) && validDate(to) && from > to)) {
+            next.from_date = validDate(to) && from > to ? to : from;
+          }
+          if (values.to_date) next.to_date = values.to_date;
+        }
+        return next;
+      }
+    };
+  }
+
   function mountProductivityTabs(wrapper) {
     const page = frappe.ui.make_app_page({parent:wrapper,title:'Hourly Productivity',single_column:true});
     page.main.html(renderProductivityTabs());
     const root = page.main.find('.hpt-shell')[0];
+    page.main.on('click','.hpa-rain-mark',event => {
+      const {hpaRainDate:date,hpaRainMm:rain} = event.currentTarget.dataset;
+      const amount = Number(rain);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(amount) || amount <= 0) return;
+      frappe.msgprint({title:'Daily rainfall',
+        message:`Rainfall for ${escape(date)} (calendar day): ${escape(number(amount,3))} mm`});
+    });
     wrapper.hourlyProductivityAnalysis = new HourlyProductivityAnalysisPage(wrapper,{main:page.main.find('.hpt-analysis-panel')});
     let summaryLoading = null;
     const loadSummary = () => {
-      if (wrapper.hourlyProductivitySummary) return Promise.resolve(wrapper.hourlyProductivitySummary);
       if (summaryLoading) return summaryLoading;
       const summaryPage = {main:page.main.find('.hpt-summary-panel')};
       summaryPage.main.html('<div class="hpt-message">Loading Current Productivity Analysis…</div>');
@@ -1441,7 +1482,7 @@
         if (!frappe.hourlySummaryViewLoading) {
           frappe.hourlySummaryViewLoading = new Promise((resolve,reject) => {
             const script = document.createElement('script');
-            script.src = '/assets/is_production/js/hourly_productivity_summary_view.js?v=20261110-utilised-available';
+            script.src = '/assets/is_production/js/hourly_productivity_summary_view.js?v=20261218-daily-rainfall';
             script.onload = () => frappe.hourlyProductivitySummaryView ? resolve() : reject(new Error('Summary view unavailable'));
             script.onerror = () => {script.remove();reject(new Error('Summary view could not be loaded'));};
             document.head.appendChild(script);
@@ -1450,8 +1491,9 @@
         }
         return frappe.hourlySummaryViewLoading;
       })();
-      summaryLoading = ready.then(() => {
+      summaryLoading = ready.then(async () => {
         wrapper.hourlyProductivitySummary = new frappe.hourlyProductivitySummaryView.HourlyProductivitySummaryPage(wrapper,summaryPage);
+        await wrapper.hourlyProductivitySummary.ready;
         return wrapper.hourlyProductivitySummary;
       }).catch(() => {
         summaryLoading = null;
@@ -1462,6 +1504,10 @@
 
 
     let machineViewMode = 'utilisation';
+    const machineFilters = {
+      utilisation: {scope: 'all', unavailable: ''},
+      availability: {scope: 'all', unavailable: ''}
+    };
     let machineLoading = null;
     const loadMachines = () => {
       if (machineLoading) return machineLoading;
@@ -1536,6 +1582,8 @@
         machinePopup?.hide();
 
         const token = ++requestToken;
+        machineData = null;
+        const mode = machineViewMode;
         const site = controls.site.get_value();
         const from_date = controls.from_date.get_value();
         const to_date = controls.to_date.get_value();
@@ -1564,7 +1612,7 @@
             args: {site,from_date,to_date,machine_scope:scope}
           });
 
-          if (token !== requestToken) return;
+          if (token !== requestToken || mode !== machineViewMode) return;
 
           const data = response.message;
 
@@ -1582,7 +1630,7 @@
 
           machineData = data;
           const selector = panel.find('.hm-unavailable');
-          const previous = selector.val();
+          const previous = machineFilters[mode].unavailable;
           const maximum = Math.max(0, ...data.rows.map(
             row => Number(row.fleet_total) || 0
           ));
@@ -1625,11 +1673,8 @@
             options,
             reqd: 1,
             onchange: () => {
-              if (!initializing) {
-                const tabs = wrapper.hourlyProductivityTabs;
-                if (name === 'site') tabs?.markSite('machines');
-                else tabs?.markDates('machines');
-              }
+              if (wrapper.hourlyProductivityTabs?.isSyncing(controls)) return;
+              if (!initializing) wrapper.hourlyProductivityTabs?.recordFilters(controls, name);
               refresh();
             }
           }
@@ -1659,12 +1704,13 @@
           params.toString();
       });
 
-      panel.find('.hm-unavailable').on('change',drawMachineData);
+      panel.find('.hm-unavailable').on('change', () => {
+        machineFilters[machineViewMode].unavailable = panel.find('.hm-unavailable').val() || '';
+        drawMachineData();
+      });
       panel.find('.hm-refresh').on('click',refresh);
       panel.find('.hm-scope').on('change', () => {
-        wrapper.hourlyProductivityTabs?.recordScope(
-          'machines', panel.find('.hm-scope').val()
-        );
+        machineFilters[machineViewMode].scope = panel.find('.hm-scope').val();
         refresh();
       });
 
@@ -1686,11 +1732,7 @@
           await controls.from_date.set_value(from_date);
           await controls.to_date.set_value(to_date);
 
-          const site = analysis.site.get_value();
-          if (site) await controls.site.set_value(site);
-
           initializing = false;
-          if (site) await refresh();
         } catch (error) {
           initializing = false;
           panel.find('.hm-status').text(
@@ -1702,9 +1744,9 @@
       wrapper.hourlyProductivityMachines = {
         refresh,
         draw: drawMachineData,
-        site: controls.site,
-        from_date: controls.from_date,
-        to_date: controls.to_date
+        controls,
+        ...controls,
+        restoreOptions: () => panel.find('.hm-scope').val(machineFilters[machineViewMode].scope)
       };
 
       machineLoading = Promise.resolve(initialize());
@@ -1826,11 +1868,8 @@
             options,
             reqd: 1,
             onchange: () => {
-              if (!initializing) {
-                const tabs = wrapper.hourlyProductivityTabs;
-                if (name === "site") tabs?.markSite("excavator");
-                else tabs?.markDates("excavator");
-              }
+              if (wrapper.hourlyProductivityTabs?.isSyncing(controls)) return;
+              if (!initializing) wrapper.hourlyProductivityTabs?.recordFilters(controls, name);
               refresh();
             }
           }
@@ -1880,7 +1919,7 @@
         cell.setAttribute("aria-expanded", "true");
 
         popup.querySelector(".he-popup-body").innerHTML =
-          `<h3>${escape(row.date)} · ${escape(hour.label)}</h3>` +
+          `<h3>${escape(hourHeading({...row,date:hour.rainfall_date || row.date}, hour))}</h3>` +
           renderExcavatorAvailabilityDetails(row, hour);
 
         popup.hidden = false;
@@ -1958,11 +1997,7 @@
           await controls.from_date.set_value(from_date);
           await controls.to_date.set_value(to_date);
 
-          const site = analysis.site.get_value();
-          if (site) await controls.site.set_value(site);
-
           initializing = false;
-          if (site) await refresh();
 
         } catch (error) {
           initializing = false;
@@ -1971,122 +2006,45 @@
       };
 
       wrapper.hourlyProductivityExcavators = {
-        refresh, draw,
-        site: controls.site,
-        from_date: controls.from_date,
-        to_date: controls.to_date
+        refresh, draw, controls, ...controls
       };
 
       excavatorLoading = Promise.resolve(initialize());
       return excavatorLoading;
     };
 
-    // Machine scope defaults are shared, but each tab remains independent.
-    let lastMachineScope = 'all';
-    const editedMachineScopes = new Set();
+    const sharedFilters = createSharedProductivityFilters();
+    const syncing = new WeakSet();
+    const syncQueue = new WeakMap();
+    let activation = 0;
 
-    const scopeSelector = {
-      summary: '.hps-scope',
-      analysis: '.hpa-scope',
-      machines: '.hm-scope'
-    };
-
-    const scopePanel = {
-      summary: '.hpt-summary-panel',
-      analysis: '.hpt-analysis-panel',
-      machines: '.hpt-machines-panel'
-    };
-
-    const recordScope = (name, value) => {
-      if (!['all','production','spare'].includes(value)) return;
-      editedMachineScopes.add(name);
-      lastMachineScope = value;
-    };
-
-    const applyScope = name => {
-      if (editedMachineScopes.has(name)) return;
-
-      const panel = page.main.find(scopePanel[name]);
-      const select = panel.find(scopeSelector[name]);
-      if (!select.length) return;
-
-      if (select.val() === lastMachineScope) return;
-
-      select.val(lastMachineScope);
-
-      if (name === 'summary') {
-        wrapper.hourlyProductivitySummary?.load();
-      } else if (name === 'analysis') {
-        wrapper.hourlyProductivityAnalysis?.load();
-      } else {
-        wrapper.hourlyProductivityMachines?.refresh();
-      }
-    };
-
-    // Share defaults without linking independently edited filters.
-    const tabFilterState = {
-      active: 'summary',
-      syncing: false,
-      editedSites: new Set(),
-      editedDates: new Set()
-    };
-
-    const markSite = name => {
-      if (!tabFilterState.syncing) tabFilterState.editedSites.add(name);
-    };
-    const markDates = name => {
-      if (!tabFilterState.syncing) tabFilterState.editedDates.add(name);
-    };
-
-    const syncFilters = async (from, to) => {
-      const analysis = wrapper.hourlyProductivityAnalysis;
-      const summary = wrapper.hourlyProductivitySummary;
-      const machines = wrapper.hourlyProductivityMachines;
-      const excavators = wrapper.hourlyProductivityExcavators;
-
-      const sourceName = from === 'availability' ? 'machines' : from;
-      const targetName = to === 'availability' ? 'machines' : to;
-      const source = sourceName === 'summary' ? summary :
-        sourceName === 'analysis' ? analysis :
-        sourceName === 'excavator' ? excavators : machines;
-      const target = targetName === 'summary' ? summary :
-        targetName === 'analysis' ? analysis :
-        targetName === 'excavator' ? excavators : machines;
-
-      if (!source || !target) return;
-
-      tabFilterState.syncing = true;
-      try {
-        // Current Productivity Analysis is the default site source.
-        if (targetName !== 'summary' && summary?.site &&
-            !tabFilterState.editedSites.has(targetName)) {
-          const site = summary.site.get_value();
-          if (site && target.site.get_value() !== site) {
-            await target.site.set_value(site);
-          }
-        }
-
-        // Historical tabs exchange date defaults only.
-        if (sourceName !== 'summary' && targetName !== 'summary' &&
-            !tabFilterState.editedDates.has(targetName)) {
-          for (const field of ['from_date','to_date']) {
-            if (!source[field] || !target[field]) continue;
-            const value = source[field].get_value();
-            if (value && target[field].get_value() !== value) {
-              await target[field].set_value(value);
+    const syncFilters = (controls, version) => {
+      const previous = syncQueue.get(controls) || Promise.resolve();
+      const next = previous.catch(() => {}).then(async () => {
+        if (version !== activation) return false;
+        syncing.add(controls);
+        let changed = false;
+        try {
+          for (const [field, value] of Object.entries(sharedFilters.valuesFor(controls))) {
+            if (version !== activation) break;
+            if (controls[field].get_value() !== value) {
+              await controls[field].set_value(value);
+              changed = true;
             }
           }
+        } finally {
+          syncing.delete(controls);
         }
-      } finally {
-        tabFilterState.syncing = false;
-      }
+        return changed;
+      });
+      syncQueue.set(controls, next);
+      return next;
     };
 
     const tabs = Array.from(root.querySelectorAll('[role=tab]'));
     const activate = name => {
       if (!['analysis','summary','machines','availability','excavator'].includes(name)) return;
-      const previous = tabFilterState.active;
-      tabFilterState.active = name;
+      const version = ++activation;
       wrapper.hourlyProductivityAnalysis.hideHourCard();
       const machineTab = name === 'machines' || name === 'availability';
       for (const tab of tabs) {
@@ -2105,34 +2063,26 @@
           name === 'availability' ? 'hpt-availability-tab' : 'hpt-machines-tab'
         );
       }
-      if (name === 'summary') {
-        loadSummary().then(() => {
-          if (tabFilterState.active === 'summary') applyScope('summary');
-        });
-      }
-      if (name === 'machines' || name === 'availability') {
+      if (machineTab) {
         machineViewMode = name === 'availability' ? 'availability' : 'utilisation';
-        loadMachines().then(async () => {
-          if (tabFilterState.active !== name) return;
-          await syncFilters(previous,name);
-          if (tabFilterState.active === name) {
-            await wrapper.hourlyProductivityMachines?.refresh();
-            applyScope('machines');
-          }
-        });
-      } else if (name === 'excavator') {
-        loadExcavators().then(async () => {
-          if (tabFilterState.active !== name) return;
-          await syncFilters(previous,name);
-          if (tabFilterState.active === name) {
-            wrapper.hourlyProductivityExcavators?.refresh();
-          }
-        });
-      } else if (name === 'analysis') {
-        syncFilters(previous,name).then(() => {
-          if (tabFilterState.active === 'analysis') applyScope('analysis');
-        });
+        wrapper.hourlyProductivityMachines?.restoreOptions();
       }
+
+      const analysis = wrapper.hourlyProductivityAnalysis;
+      const ready = name === 'summary' ? loadSummary() :
+        machineTab ? loadMachines() :
+        name === 'excavator' ? loadExcavators() : analysis.ready;
+      return Promise.resolve(ready).then(async () => {
+        if (version !== activation) return;
+        const target = name === 'summary' ? wrapper.hourlyProductivitySummary :
+          machineTab ? wrapper.hourlyProductivityMachines :
+          name === 'excavator' ? wrapper.hourlyProductivityExcavators : analysis;
+        if (!target) return;
+        const changed = await syncFilters(target.controls || target, version);
+        if (version !== activation) return;
+        if (machineTab || name === 'excavator') await target.refresh();
+        else if (changed) await target.load();
+      }).catch(error => console.error('Unable to apply shared report filters:', error));
     };
     for (const tab of tabs) {
       tab.addEventListener('click',() => activate(tab.dataset.reportTab));
@@ -2145,14 +2095,15 @@
         tabs[next].focus();
       });
     }
-    activate('summary');
     wrapper.hourlyProductivityTabs = {
-      activate, markSite, markDates, recordScope,
-      get syncing() { return tabFilterState.syncing; }
+      activate,
+      isSyncing: controls => syncing.has(controls),
+      recordFilters: (controls, field) => sharedFilters.record(controls, field)
     };
+    activate('summary');
     return wrapper.hourlyProductivityTabs;
   }
 
   if (typeof frappe !== 'undefined') frappe.pages['hourly-productivity-analysis'].on_page_load = mountProductivityTabs;
-  if (typeof module !== 'undefined' && module.exports) module.exports = {renderAnalysis, renderHourDetails, renderMobileAnalysis, HourlyProductivityAnalysisPage, renderProductivityTabs, mountProductivityTabs, renderMachineMatrix, renderMachineDetails, renderExcavatorAvailabilityMatrix, matchesUnavailableRange, renderShiftAverageDetails, renderMachineAverageDetails};
+  if (typeof module !== 'undefined' && module.exports) module.exports = {renderAnalysis, renderHourDetails, renderMobileAnalysis, HourlyProductivityAnalysisPage, renderProductivityTabs, mountProductivityTabs, createSharedProductivityFilters, renderMachineMatrix, renderMachineDetails, renderExcavatorAvailabilityMatrix, renderExcavatorAvailabilityDetails, matchesUnavailableRange, renderShiftAverageDetails, renderMachineAverageDetails};
 })();

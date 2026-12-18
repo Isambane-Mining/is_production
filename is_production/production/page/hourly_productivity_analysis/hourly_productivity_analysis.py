@@ -6,6 +6,7 @@ from math import isfinite
 import frappe
 from frappe.utils import getdate, get_datetime, now_datetime
 
+from is_production.production.controllers.hourly_productivity_rainfall import with_historical_rainfall
 from is_production.production.controllers.production_summary_periods import source_hour
 from is_production.production.controllers.hourly_productivity_schedule import hour_segments, shift_windows
 from is_production.production.page.hourly_productivity_summary import hourly_productivity_summary as summary
@@ -803,7 +804,7 @@ def get_defaults():
 
 @frappe.whitelist()
 def get_analysis(site, from_date, to_date, machine_scope="all"):
-    return _get_analysis(site, from_date, to_date, machine_scope)
+    return with_historical_rainfall(_get_analysis(site, from_date, to_date, machine_scope), site, from_date, to_date)
 
 
 
@@ -838,9 +839,10 @@ def get_excavator_availability(site, from_date, to_date):
 
     breakdowns = load_excavator_pbm(site, start, end, assets)
 
-    return build_excavator_availability(
+    data = build_excavator_availability(
         first, last, site, plans, assets, breakdowns, documents
     )
+    return with_historical_rainfall(data, site, first, last)
 
 
 
@@ -1021,6 +1023,11 @@ def build_machine_availability_analysis(
 @frappe.whitelist()
 def get_machine_availability(site, from_date, to_date, machine_scope="all"):
     """Dedicated PBM-only endpoint for ADT Avail."""
+    data = _get_machine_availability(site, from_date, to_date, machine_scope)
+    return with_historical_rainfall(data, site, from_date, to_date)
+
+
+def _get_machine_availability(site, from_date, to_date, machine_scope):
     if frappe.session.user == "Guest":
         raise frappe.PermissionError("Login required")
 
@@ -1086,13 +1093,13 @@ def get_machine_analysis(site, from_date, to_date, machine_scope="all"):
     if not result.get("rows"):
         return result
 
-    availability = get_machine_availability(site, from_date, to_date, machine_scope)
+    availability = _get_machine_availability(site, from_date, to_date, machine_scope)
     if not availability.get("rows"):
         return availability
 
     all_availability = availability
-    if machine_scope == "production":
-        all_availability = get_machine_availability(site, from_date, to_date, "all")
+    if machine_scope != "all":
+        all_availability = _get_machine_availability(site, from_date, to_date, "all")
         if not all_availability.get("rows"):
             return all_availability
 
@@ -1108,10 +1115,10 @@ def get_machine_analysis(site, from_date, to_date, machine_scope="all"):
             cell.update(
                 available=available["available"],
                 availability_verified=available["availability_verified"],
-                all_available=(fleet_available["available"] if machine_scope != "spare" else None),
+                all_available=(fleet_available["available"] if fleet_available["availability_verified"] else None),
                 production_availability_segments=available["production_availability_segments"],
             )
-    return result
+    return with_historical_rainfall(result, site, from_date, to_date)
 
 
 def _get_analysis(site, from_date, to_date, machine_scope="all", *, include_machine_targets=False):
@@ -1154,6 +1161,74 @@ def _get_analysis(site, from_date, to_date, machine_scope="all", *, include_mach
 
 
 @frappe.whitelist()
+def export_current_productivity_excel(site, date, shift="Day"):
+    """Export the same site, date and shift as the Current Productivity tab."""
+    from io import BytesIO
+    import xlsxwriter
+
+    data = summary.get_summary(date=date, shift=shift, site=site)
+    output = BytesIO()
+    book = xlsxwriter.Workbook(output, {"in_memory": True})
+    sheet = book.add_worksheet("Current Productivity")
+    sheet.set_column("A:A", 27)
+    sheet.set_column("B:M", 18)
+    sheet.freeze_panes(9, 1)
+    heading = book.add_format({"bold": True, "bg_color": "#DFE8F1", "text_wrap": True})
+    colors = {"green": "#B9EDC5", "red": "#F3A6AE", "blue": "#C8E2FA",
+              "grey": "#E8EDF2", "neutral": "#FFFFFF"}
+    formats = {key: book.add_format({"bg_color": color}) for key, color in colors.items()}
+    percentages = {key: book.add_format({"bg_color": color, "num_format": "0.00%"}) for key, color in colors.items()}
+
+    def write(row, col, value, fmt=None):
+        if value is None:
+            sheet.write_string(row, col, "—", fmt)
+        elif isinstance(value, (int, float)):
+            sheet.write_number(row, col, value, fmt)
+        else:
+            sheet.write_string(row, col, str(value), fmt)
+
+    sheet.write_string(0, 0, "Current Productivity Analysis", heading)
+    for row, (label, value) in enumerate((("Site", site), ("Shift start date", getdate(date).isoformat()),
+                                          ("Shift", shift), ("MPP", data.get("plan_name"))), 1):
+        sheet.write_string(row, 0, label, heading)
+        write(row, 1, value)
+    for col, (label, key) in enumerate((("Actual BCM", "actual_bcm"), ("Shift target BCM", "shift_target_bcm"),
+                                        ("Achievement", "achievement"), ("Average ADTs available", "average_available"),
+                                        ("Unique ADTs utilised", "adts_utilised"))):
+        sheet.write_string(6, col, label, heading)
+        value = data["summary"].get(key)
+        write(7, col, value / 100 if key == "achievement" and value is not None else value,
+              percentages["neutral"] if key == "achievement" else None)
+    columns = (
+        ("Hour", "label"), ("Actual BCM", "actual_bcm"), ("Target BCM", "target_bcm"),
+        ("Achievement", "achievement"), ("ADTs Available", "available"), ("ADTs Utilised", "utilised"),
+        ("Available − utilised", "difference"), ("Excavators Available", "excavator_available"),
+        ("Excavators Utilised", "excavator_utilised"), ("Excavators PBM", "excavator_unavailable"),
+        ("PBM affected", "excavator_pbm_count"), ("Capture status", "record_status"),
+        ("Non-working minutes", "non_working_minutes"),
+    )
+    for col, (label, _) in enumerate(columns):
+        sheet.write_string(8, col, label, heading)
+    for row, hour in enumerate(data["hours"], 9):
+        category = hour.get("presentation_colour", "neutral")
+        if hour.get("record_status") == "pending" or category not in colors:
+            category = "neutral"
+        for col, (_, key) in enumerate(columns):
+            value = hour.get(key)
+            write(row, col, value / 100 if key == "achievement" and value is not None else value,
+                  percentages[category] if key == "achievement" else formats[category])
+        segments = hour.get("presentation_segments") or []
+        if len(segments) > 1 and hour.get("record_status") != "pending":
+            sheet.write_comment(row, 0, "; ".join(
+                f"{part['category']}: {part['start_percent']:g}%–{part['end_percent']:g}%" for part in segments
+            ))
+    book.close()
+    safe_site = "".join(c if c.isalnum() or c in "-_" else "_" for c in site)[:60]
+    frappe.response.update(filename=f"{safe_site}_Current_Productivity_{getdate(date).isoformat()}_{shift}.xlsx",
+                           filecontent=output.getvalue(), type="download")
+
+
+@frappe.whitelist()
 def export_excel(site, from_date, to_date, machine_scope="all"):
     """Download the same permission-checked data shown on the dashboard."""
     from frappe.utils import cint
@@ -1162,17 +1237,6 @@ def export_excel(site, from_date, to_date, machine_scope="all"):
     data = get_analysis(site, from_date, to_date, machine_scope=machine_scope)
     if not data.get("rows"):
         frappe.throw("No exportable analysis. Check planning and configuration access.")
-
-    missing_targets = [
-        row["date"] for row in data["rows"]
-        if row.get("mpp_daily_target_bcm") is None
-    ]
-
-    if missing_targets:
-        frappe.throw(
-            "MPP daily targets unavailable for: "
-            + ", ".join(missing_targets)
-        )
 
     safe_site = "".join(
         character if character.isalnum() or character in "-_" else "_"
@@ -1273,22 +1337,20 @@ def make_excavator_availability_workbook(data):
     hourly.set_tab_color("#16A05A")
     hourly.set_landscape()
     hourly.fit_to_pages(1, 0)
-    hourly.freeze_panes(4, 4)
+    hourly.freeze_panes(4, 2)
     hourly.set_column("A:A", 14)
     hourly.set_column("B:B", 10)
-    hourly.set_column("C:C", 17)
-    hourly.set_column("D:D", 12)
-    hourly.set_column(4, 27, 12)
-    hourly.merge_range("A1:AB1", f"{data['site']} | EXCAVATOR AVAILABILITY", title)
-    hourly.merge_range("A3:D3", "OPERATIONAL DAY", section)
-    hourly.merge_range("E3:P3", "DAY SHIFT | 06:00-18:00", section)
-    hourly.merge_range("Q3:AB3", "NIGHT SHIFT | 18:00-06:00", section)
+    hourly.set_column(2, 25, 12)
+    hourly.merge_range("A1:Z1", f"{data['site']} | EXCAVATOR AVAILABILITY", title)
+    hourly.merge_range("A3:B3", "OPERATIONAL DAY", section)
+    hourly.merge_range("C3:N3", "DAY SHIFT | 06:00-18:00", section)
+    hourly.merge_range("O3:Z3", "NIGHT SHIFT | 18:00-06:00", section)
 
-    for col, label in enumerate(["Date", "Day", "Month", "Total Fleet"]):
+    for col, label in enumerate(["Date", "Day"]):
         hourly.write(3, col, label, header)
 
     for index, label in enumerate(data["hours"]):
-        hourly.write(3, index + 4, label, header)
+        hourly.write(3, index + 2, label, header)
 
     downtime_sheet = book.add_worksheet("Downtime Details")
     downtime_sheet.hide_gridlines(2)
@@ -1330,8 +1392,6 @@ def make_excavator_availability_workbook(data):
         excel_row = row_index + 4
         hourly.write(excel_row, 0, row["date"], normal)
         hourly.write(excel_row, 1, row["day"], normal)
-        hourly.write(excel_row, 2, row["month"], normal)
-        hourly.write_number(excel_row, 3, fleet, normal)
 
         for hour_index, cell in enumerate(row["cells"]):
             category = cell.get("category")
@@ -1340,7 +1400,7 @@ def make_excavator_availability_workbook(data):
 
             available = cell.get("available")
             display = f"{available} / {fleet}" if available is not None else f"— / {fleet}"
-            excel_col = hour_index + 4
+            excel_col = hour_index + 2
 
             hourly.write_string(
                 excel_row, excel_col, display, cell_formats[category]
@@ -1474,9 +1534,9 @@ def make_excavator_availability_workbook(data):
     summary_sheet.autofilter(
         7, 0, 7 + len(data["rows"]), 7
     )
-    hourly.freeze_panes(4, 4)
+    hourly.freeze_panes(4, 2)
     hourly.autofilter(
-        3, 0, max(3, hourly.dim_rowmax), 27
+        3, 0, max(3, hourly.dim_rowmax), 25
     )
     downtime_sheet.freeze_panes(1, 0)
     downtime_sheet.autofilter(
@@ -1564,6 +1624,14 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
         "align": "center",
         "valign": "vcenter",
     })
+
+    percent_formats = {
+        meets: book.add_format({
+            "bg_color": "#DDEBF7", "border": 1, "align": "center", "bold": True,
+            "num_format": "0.0%", "font_color": "#16A34A" if meets else "#DC2626",
+        })
+        for meets in (True, False)
+    }
 
     backgrounds = {
         "green": "#22C55E",
@@ -1658,7 +1726,7 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
         return result.rstrip("0").rstrip(".") if digits else result
 
     def utilisation_colour(row, cell, verified):
-        if not verified or machine_scope == "spare":
+        if not verified:
             return "unknown"
 
         production = valid_nonnegative(row.get("production_fleet_total"))
@@ -1670,23 +1738,62 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
         )
         utilised = valid_nonnegative(raw_utilised)
 
-        if production is None or available is None or utilised is None or production <= 0 or available <= 0:
+        if production is None or available is None or utilised is None or production <= 0:
             return "unknown"
 
         expected = min(production, available)
         return "green" if utilised >= expected else "red"
 
     def utilisation_anomaly(cell, verified):
-        if not verified or machine_scope == "spare":
+        if not verified:
             return False
 
-        available = valid_nonnegative(cell.get("all_available", cell.get("available")))
+        available = valid_nonnegative(cell.get("all_available"))
         utilised = valid_nonnegative(cell.get("all_utilised", cell.get("utilised")))
 
         if available is None or utilised is None:
             return False
 
         return utilised > available
+
+    def mean(values):
+        present = [value for value in values if value is not None]
+        return sum(present) / len(present) if present else None
+
+    def utilisation_fraction(row, cell):
+        if (machine_scope == "spare" or not cell.get("completed") or not cell.get("has_record")
+                or (valid_nonnegative(cell.get("non_working_minutes")) or 0) > 0):
+            return None
+        planned = valid_nonnegative(row.get("production_fleet_total"))
+        available = valid_nonnegative(cell.get("all_available"))
+        raw_utilised = cell.get("all_utilised")
+        utilised = valid_nonnegative(raw_utilised if raw_utilised is not None else cell.get("utilised"))
+        if not planned or not available or utilised is None:
+            return None
+        return utilised / min(planned, available)
+
+    def shift_fraction(row, start):
+        return mean(utilisation_fraction(row, cell) for cell in row["cells"][start:start + 12])
+
+    def planned_rows(start):
+        key = "mpp_day_hours" if start == 0 else "mpp_night_hours"
+        return [row for row in data["rows"] if valid_nonnegative(row.get(key))]
+
+    def write_fraction(sheet, row_index, column, fraction):
+        if fraction is None:
+            sheet.write_string(row_index, column, "—", average_format)
+        else:
+            sheet.write_number(row_index, column, fraction, percent_formats[fraction >= .85])
+
+    if view_mode == "utilisation":
+        day_rows, night_rows = planned_rows(0), planned_rows(12)
+        full_range_averages = [
+            mean(utilisation_fraction(row, row["cells"][index]) for row in (day_rows if index < 12 else night_rows))
+            for index in range(24)
+        ]
+        full_range_shift_averages = [
+            mean(shift_fraction(row, start) for row in planned) for start, planned in ((0, day_rows), (12, night_rows))
+        ]
 
     months = OrderedDict()
     for row in data["rows"]:
@@ -1728,26 +1835,30 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
         overview.write("A14", "Red · Any shortfall below production requirement", formats["red"])
         overview.write("A15", "Green + red border · Utilised ADTs exceed available ADTs (data anomaly)", anomaly_format)
         overview.write("A16", "Grey · Non-production hours / fatigue / unavailable or unverified", formats["unknown"])
+        if machine_scope == "spare":
+            overview.write("A17", "Spare counts shown; colours use the site production target.", normal)
 
     for month, rows in months.items():
         sheet = book.add_worksheet(rows[0]["month"][:31])
         sheet.hide_gridlines(2)
         sheet.set_landscape()
         sheet.fit_to_pages(1, 0)
-        sheet.freeze_panes(6, 3)
+        is_availability = view_mode == "availability"
+        date_fields = ("date", "day", "month") if is_availability else ("date", "day")
+        sheet.freeze_panes(6, len(date_fields))
         sheet.set_column("A:A", 14)
         sheet.set_column("B:B", 10)
-        sheet.set_column("C:C", 18)
-        if view_mode == "availability":
+        if is_availability:
+            sheet.set_column("C:C", 18)
             sheet.set_column(3, 26, 6.5)
             sheet.set_column(27, 27, 13)
             sheet.set_column(28, 51, 6.5)
             sheet.set_column(52, 52, 13)
         else:
-            sheet.set_column(3, 26, 13)
+            sheet.set_column(2, 28, 13)
 
         sheet.merge_range(
-            "A1:BA2" if view_mode == "availability" else "A1:AA2",
+            "A1:BA2" if view_mode == "availability" else "A1:AC2",
             f"{site} | {rows[0]['month']} | " + ("AVAILABLE VS TOTAL FLEET" if view_mode == "availability" else "AVAILABLE VS UTILISED"),
             navy
         )
@@ -1756,17 +1867,17 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
         sheet.write("D3", "Value", heading)
         sheet.write_string("E3", "Available / Total fleet" if view_mode == "availability" else "Utilised / Available")
 
-        sheet.merge_range("A5:C5", "OPERATIONAL DAY", shift)
+        sheet.merge_range("A5:C5" if is_availability else "A5:B5", "OPERATIONAL DAY", shift)
         sheet.merge_range(
-            "D5:AA5" if view_mode == "availability" else "D5:O5",
+            "D5:AA5" if view_mode == "availability" else "C5:O5",
             "DAY SHIFT 06:00-18:00", shift
         )
         sheet.merge_range(
-            "AC5:AZ5" if view_mode == "availability" else "P5:AA5",
+            "AC5:AZ5" if view_mode == "availability" else "P5:AB5",
             "NIGHT SHIFT 18:00-06:00", shift
         )
 
-        for col, label in enumerate(("Date", "Day", "Month")):
+        for col, label in enumerate(key.title() for key in date_fields):
             sheet.write(5, col, label, heading)
 
         for hour_index, label in enumerate(data["hours"]):
@@ -1779,17 +1890,22 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
                 elif hour_index == 23:
                     sheet.write(5, 52, "Night Avg", heading)
             else:
-                sheet.write(5, hour_index + 3, label, heading)
+                sheet.write(5, hour_index + 2 + (hour_index >= 12), label, heading)
+
+        if view_mode == "utilisation":
+            sheet.write(5, 14, "Day Avg", heading)
+            sheet.write(5, 27, "Night Avg", heading)
+            sheet.write(5, 28, "Overall Avg", heading)
 
         for row_index, row in enumerate(rows, 6):
-            for col, key in enumerate(("date", "day", "month")):
+            for col, key in enumerate(date_fields):
                 sheet.write_string(row_index, col, str(row[key]), normal)
 
             for hour_index, cell in enumerate(row["cells"]):
                 col = (
                     3 + hour_index * 2 + (1 if hour_index >= 12 else 0)
                     if view_mode == "availability"
-                    else hour_index + 3
+                    else hour_index + 2 + (hour_index >= 12)
                 )
                 if view_mode == "availability":
                     raw_available = cell.get("available")
@@ -1861,7 +1977,7 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
                 value = (
                     f"{display_number(utilised_value, 0)} / "
                     f"{display_number(available_value, 2)}"
-                ) if verified else "—"
+                ) if utilised_value is not None or available_value is not None else "—"
 
                 # Use the same fleet availability and production target as the dashboard.
                 colour = utilisation_colour(row, cell, verified)
@@ -1903,6 +2019,18 @@ def export_machine_excel(site, from_date, to_date, machine_scope="all", unavaila
                     value,
                     cell_format
                 )
+
+        if view_mode == "utilisation":
+            for row_index, row in enumerate(rows, 6):
+                write_fraction(sheet, row_index, 14, shift_fraction(row, 0))
+                write_fraction(sheet, row_index, 27, shift_fraction(row, 12))
+            bottom = 6 + len(rows)
+            sheet.merge_range(bottom, 0, bottom, 1, "Filtered Avg · Selected date range", heading)
+            for index, fraction in enumerate(full_range_averages):
+                write_fraction(sheet, bottom, index + 2 + (index >= 12), fraction)
+            write_fraction(sheet, bottom, 14, full_range_shift_averages[0])
+            write_fraction(sheet, bottom, 27, full_range_shift_averages[1])
+            write_fraction(sheet, bottom, 28, mean(full_range_averages))
 
         if view_mode == "availability":
             for row_index, row in enumerate(rows, 6):
@@ -1984,17 +2112,19 @@ LABELS = {
 
 
 def _shift_bcm_average(cells):
-    values = []
+    actual = duration = 0.0
     for cell in cells:
         if not cell.get("completed") or not cell.get("has_record"):
             continue
         try:
             value = float(cell["actual_bcm"])
+            hours = float(cell["average_productive_hours"])
         except (TypeError, ValueError, KeyError):
             continue
-        if isfinite(value):
-            values.append(value)
-    return sum(values) / len(values) if values else None
+        if isfinite(value) and isfinite(hours) and hours > 0:
+            actual += value
+            duration += hours
+    return actual / duration if duration else None
 
 
 def make_workbook(data):
@@ -2071,6 +2201,7 @@ def make_workbook(data):
     overview.set_column("B:B", 18)
     overview.set_column("C:H", 19)
     overview.set_column("I:I", 27)
+    overview.set_column("J:J", 27)
 
     overview.merge_range("A1:I2", "HOURLY PRODUCTIVITY | MANAGEMENT SUMMARY", title)
     overview.write("A4", "Site", section)
@@ -2081,14 +2212,14 @@ def make_workbook(data):
     overview.write("B6", data["to_date"], text)
     overview.merge_range(
         "A7:I7",
-        "Actual BCM source: Monthly Production Planning - Monthly Actual BCMs",
+        "MPP Actual is the period total; Recorded BCM is from the selected hourly dates.",
         text,
     )
 
     headers = [
         "Month", "Days", "Actual BCM (MPP)", "Target BCM",
         "Achievement", "Green hrs", "Orange hrs",
-        "Red hrs", "Fatigue / Non-working hrs",
+        "Red hrs", "Fatigue / Non-working hrs", "Recorded BCM (selected dates)",
     ]
 
     for col, label in enumerate(headers):
@@ -2096,16 +2227,10 @@ def make_workbook(data):
 
     for month_index, (month_key, rows) in enumerate(months.items()):
         month_name = rows[0]["month"]
-        monthly_actuals = [row.get("mpp_month_actual_bcm") for row in rows]
-
-        if any(value is None for value in monthly_actuals):
-            raise ValueError(f"MPP Monthly Actual BCMs unavailable for {month_name}")
-
-        monthly_actuals = {float(value) for value in monthly_actuals}
-        if len(monthly_actuals) != 1:
-            raise ValueError(f"Inconsistent MPP Monthly Actual BCMs for {month_name}")
-
-        monthly_actual = monthly_actuals.pop()
+        monthly_actuals = {row.get("mpp_month_actual_bcm") for row in rows}
+        monthly_actual = next(iter(monthly_actuals)) if len(monthly_actuals) == 1 else None
+        if monthly_actual is not None:
+            monthly_actual = float(monthly_actual)
         sheet = workbook.add_worksheet(month_name[:31])
         sheet.set_tab_color("#00B050")
         sheet.hide_gridlines(2)
@@ -2114,29 +2239,28 @@ def make_workbook(data):
         sheet.set_paper(8)
         sheet.set_margins(0.25, 0.25, 0.4, 0.4)
         sheet.repeat_rows(0, 5)
-        sheet.freeze_panes(6, 3)
+        sheet.freeze_panes(6, 2)
         sheet.set_column("A:A", 13)
         sheet.set_column("B:B", 9)
-        sheet.set_column("C:C", 14)
-        sheet.set_column(3, 28, 11)
+        sheet.set_column(2, 27, 11)
 
-        sheet.merge_range("A1:AC2", f"{data['site']} | {month_name} | HOURLY PRODUCTIVITY", title)
-        sheet.merge_range("A4:C4", "OPERATIONAL DAY 06:00-06:00", section)
-        sheet.merge_range("D4:P4", "DAY SHIFT | 06:00-18:00", section)
-        sheet.merge_range("Q4:AC4", "NIGHT SHIFT | 18:00-06:00", section)
+        sheet.merge_range("A1:AB2", f"{data['site']} | {month_name} | HOURLY PRODUCTIVITY", title)
+        sheet.merge_range("A4:B4", "OPERATIONAL DAY 06:00-06:00", section)
+        sheet.merge_range("C4:O4", "DAY SHIFT | 06:00-18:00", section)
+        sheet.merge_range("P4:AB4", "NIGHT SHIFT | 18:00-06:00", section)
 
-        for col, label in enumerate(["Date", "Day", "Month"]):
+        for col, label in enumerate(["Date", "Day"]):
             sheet.write(5, col, label, head)
 
         hours = [cell["label"] for cell in rows[0]["cells"]]
         for hour_index, label in enumerate(hours):
-            col = hour_index + 3 + (1 if hour_index >= 12 else 0)
+            col = hour_index + 2 + (1 if hour_index >= 12 else 0)
             sheet.write(5, col, label, head)
 
             if hour_index == 11:
-                sheet.write(5, 15, "Day Avg", head)
+                sheet.write(5, 14, "Day Avg", head)
             elif hour_index == 23:
-                sheet.write(5, 28, "Night Avg", head)
+                sheet.write(5, 27, "Night Avg", head)
 
         totals = {
             "actual": 0.0, "target": 0.0,
@@ -2147,16 +2271,15 @@ def make_workbook(data):
             excel_row = day_index + 6
             sheet.write(excel_row, 0, row["date"], text)
             sheet.write(excel_row, 1, row["day"], text)
-            sheet.write(excel_row, 2, row["month"], text)
 
             daily_target = row.get("mpp_daily_target_bcm")
             if daily_target is None:
-                raise ValueError(f"MPP daily target missing for {row['date']}")
-
-            totals["target"] += float(daily_target)
+                totals["missing_target"] = True
+            else:
+                totals["target"] += float(daily_target)
 
             for hour_index, cell in enumerate(row["cells"]):
-                col = hour_index + 3 + (1 if hour_index >= 12 else 0)
+                col = hour_index + 2 + (1 if hour_index >= 12 else 0)
                 category = cell["category"]
                 if category not in COLOURS:
                     category = "red"
@@ -2206,18 +2329,48 @@ def make_workbook(data):
             excel_row = day_index + 6
 
             for shift_cells, col in (
-                (row["cells"][:12], 15),
-                (row["cells"][12:24], 28),
+                (row["cells"][:12], 14),
+                (row["cells"][12:24], 27),
             ):
                 average = _shift_bcm_average(shift_cells)
+                production = (row.get("excavator_fleet") or {}).get("production")
+                average = average / float(production) if average is not None and production and float(production) > 0 else None
                 if average is None:
                     sheet.write_string(excel_row, col, "—", average_fill)
                 else:
                     sheet.write_number(excel_row, col, average, average_fill)
 
+        def filtered_rate(start, index=None):
+            values = []
+            key = "mpp_day_hours" if start == 0 else "mpp_night_hours"
+            for day in data["rows"]:
+                production = (day.get("excavator_fleet") or {}).get("production")
+                if not day.get(key) or float(day[key]) <= 0 or not production or float(production) <= 0:
+                    continue
+                if index is None:
+                    rate = _shift_bcm_average(day["cells"][start:start + 12])
+                else:
+                    hour = day["cells"][index]
+                    duration = hour.get("average_productive_hours")
+                    actual = hour.get("actual_bcm")
+                    rate = (float(actual) / float(duration) if hour.get("completed") and hour.get("has_record")
+                            and actual is not None and duration is not None and float(duration) > 0 else None)
+                if rate is not None:
+                    values.append(rate / float(production))
+            return sum(values) / len(values) if values else None
+
+        footer = 6 + len(rows)
+        sheet.merge_range(footer, 0, footer, 1, "Filtered Avg · BCM/h per production excavator", head)
+        for index in range(24):
+            average = filtered_rate(0 if index < 12 else 12, index)
+            sheet.write(footer, index + 2 + (index >= 12), "—" if average is None else average, average_fill)
+        for start, col in ((0, 14), (12, 27)):
+            average = filtered_rate(start)
+            sheet.write(footer, col, "—" if average is None else average, average_fill)
+
         end_row = 6 + len(rows)
-        sheet.autofilter(5, 0, end_row - 1, 28)
-        sheet.print_area(0, 0, end_row + 5 + len(COLOURS), 28)
+        sheet.autofilter(5, 0, end_row - 1, 27)
+        sheet.print_area(0, 0, end_row + 5 + len(COLOURS), 27)
 
         note_row = end_row + 2
         sheet.merge_range(
@@ -2234,16 +2387,19 @@ def make_workbook(data):
         sheet.set_column("A:A", 48)
 
         summary_row = 9 + month_index
+        selected_target = totals["target"] if not totals.get("missing_target") else None
         values = [
-            month_name, len(rows), monthly_actual, totals["target"],
-            monthly_actual / totals["target"] if totals["target"] else 0,
+            month_name, len(rows), monthly_actual, selected_target,
+            monthly_actual / selected_target if monthly_actual is not None and selected_target else None,
             totals["green"], totals["amber"], totals["red"],
-            totals["grey"],
+            totals["grey"], totals["actual"],
         ]
         for col, value in enumerate(values):
             fmt = percentage if col == 4 else decimal if col >= 5 else integer if col in (1, 2, 3) else text
-            if isinstance(value, str):
-                overview.write(summary_row, col, value, fmt)
+            if value is None:
+                overview.write_string(summary_row, col, "—", text)
+            elif isinstance(value, str):
+                overview.write_string(summary_row, col, value, fmt)
             else:
                 overview.write_number(summary_row, col, value, fmt)
 

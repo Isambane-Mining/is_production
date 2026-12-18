@@ -59,11 +59,12 @@ def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None):
             ["resolved_datetime", ">", start],
             ["open_closed", "=", "Open"],
         ],
-        fields=["asset_name", "breakdown_start_datetime", "resolved_datetime", "open_closed"],
+        fields=["asset_name", "breakdown_start_datetime", "resolved_datetime", "open_closed", "downtime_type"],
         limit_page_length=0,
     )
 
     intervals = defaultdict(list)
+    breakdown_blocks = set()
     for record in records:
         status = (record.open_closed or "").strip().lower()
         if status == "open":
@@ -73,8 +74,13 @@ def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None):
         else:
             continue
         began = get_datetime(record.breakdown_start_datetime)
-        if began < resolved:
-            intervals[aliases[record.asset_name]].append((began, resolved))
+        if began < observed_end and resolved > start and began < resolved:
+            asset = aliases[record.asset_name]
+            intervals[asset].append((began, resolved))
+            # Breakdown must be cleared before the end of the capture hour.
+            # An open breakdown blocks any hour it overlaps, even if it started mid-hour.
+            if record.downtime_type == "Breakdown" and (status == "open" or resolved >= end):
+                breakdown_blocks.add(asset)
 
     observed_seconds = (observed_end - start).total_seconds()
     result = {}
@@ -83,14 +89,14 @@ def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None):
         if seconds:
             result[truck] = {
                 "seconds": seconds,
-                "blocked": seconds >= observed_seconds,
+                "blocked": truck in breakdown_blocks or seconds >= observed_seconds,
             }
     return result
 
 
 @frappe.whitelist()
 def get_hourly_truck_downtime(location, prod_date, hour_slot, plan_name, production_name=None):
-    """Return only the capture status for trucks on a permitted site and hour."""
+    """Return only the capture status for trucks and excavators for a permitted site and hour."""
     plan = frappe.get_doc("Monthly Production Planning", plan_name)
     plan.check_permission("read")
     day = getdate(prod_date)
@@ -100,7 +106,7 @@ def get_hourly_truck_downtime(location, prod_date, hour_slot, plan_name, product
     ):
         frappe.throw(_("The selected site and date must match the production plan."))
 
-    old_trucks = []
+    saved_assets = []
     if production_name:
         production = frappe.get_doc("Hourly Production", production_name)
         production.check_permission("read")
@@ -110,24 +116,30 @@ def get_hourly_truck_downtime(location, prod_date, hour_slot, plan_name, product
             or production.hour_slot != hour_slot
         ):
             frappe.throw(_("The selected hour must match the saved production record."))
-        old_trucks = [
-            (row.asset_name_truck, row.truck_plant_no)
-            for row in production.truck_loads
+        saved_assets = [
+            asset for row in production.truck_loads for asset in _load_row_equipment(row)
         ]
     else:
         frappe.has_permission("Hourly Production", "create", throw=True)
 
     assets = frappe.get_list(
         "Asset",
-        filters={"location": location, "asset_category": ["in", ["ADT", "RIGID"]], "docstatus": 1},
+        filters={"location": location, "asset_category": ["in", ["ADT", "RIGID", "Excavator"]], "docstatus": 1},
         fields=["name", "asset_name"],
         limit_page_length=0,
     )
-    truck_aliases = [(asset.name, asset.asset_name) for asset in assets] + old_trucks
+    truck_aliases = [(asset.name, asset.asset_name) for asset in assets] + saved_assets
     try:
         return _truck_downtime(location, day, hour_slot, truck_aliases)
     except ValueError:
         frappe.throw(_("Select a valid one-hour production slot."))
+
+
+def _load_row_equipment(row):
+    return (
+        (row.asset_name_truck, row.truck_plant_no),
+        (row.asset_name_shoval, getattr(row, "excavator_plant_no", None)),
+    )
 
 
 def validate_excavator_boundary_load_times(
@@ -504,6 +516,8 @@ class HourlyProduction(Document):
         # v16 migration safety: ensure Link fields store Asset.name (primary key)
         self.normalize_asset_links()
 
+        self.validate_truck_downtime_loads()
+
         validate_excavator_boundary_load_times(
             shift=self.shift,
             shift_num_hour=self.shift_num_hour,
@@ -514,7 +528,6 @@ class HourlyProduction(Document):
         )
 
         self.validate_hourly_machine_exclusions()
-        self.validate_truck_downtime_loads()
         self.populate_truck_material_types()
         self.apply_planning_tub_factors()
         self.validate_truck_loads()
@@ -855,33 +868,48 @@ class HourlyProduction(Document):
 
 
     def validate_truck_downtime_loads(self):
-        """Reject conflicting capture while preserving unchanged historical loads."""
+        """Validate new loads and reassignments without changing historical capture."""
         previous = self.get_doc_before_save()
-        saved_rows = {row.name: row for row in previous.truck_loads} if previous else {}
+        same_hour = previous is not None and (
+            previous.location == self.location
+            and str(previous.prod_date) == str(self.prod_date)
+            and previous.hour_slot == self.hour_slot
+        )
+        saved_rows = {row.name: row for row in previous.truck_loads} if same_hour else {}
         changed = []
         for row in self.truck_loads:
-            if not row.asset_name_truck or flt(row.loads) <= 0:
+            equipment = _load_row_equipment(row)
+            if not any(asset for asset, _ in equipment) or flt(row.loads) <= 0:
                 continue
             old = saved_rows.get(row.name)
-            if old and old.asset_name_truck in (row.asset_name_truck, row.truck_plant_no) and flt(old.loads) == flt(row.loads):
+            if (
+                old
+                and (old.asset_name_truck or None) in (equipment[0][0] or None, equipment[0][1] or equipment[0][0] or None)
+                and (old.asset_name_shoval or None) in (equipment[1][0] or None, equipment[1][1] or equipment[1][0] or None)
+                and flt(old.loads) == flt(row.loads)
+            ):
                 continue
-            changed.append(row)
+            changed.append(equipment)
 
         if not changed:
             return
 
-        truck_aliases = [(row.asset_name_truck, row.truck_plant_no) for row in changed]
         try:
-            downtime = _truck_downtime(self.location, self.prod_date, self.hour_slot, truck_aliases)
+            downtime = _truck_downtime(
+                self.location, self.prod_date, self.hour_slot,
+                [asset for equipment in changed for asset in equipment],
+            )
         except ValueError:
             frappe.throw(_("Select a valid one-hour production slot."))
 
-        for row in changed:
-            if downtime.get(row.asset_name_truck, {}).get("blocked"):
-                frappe.throw(
-                    _("Row {0}: Loads cannot be entered for {1} because PBM covers the whole production hour.")
-                    .format(row.idx, escape(row.truck_plant_no or row.asset_name_truck))
-                )
+        for equipment in changed:
+            for asset, plant_no in equipment:
+                if downtime.get(asset, {}).get("blocked"):
+                    frappe.throw(
+                        _("{0} was down during this hour. Remove its loads or check the breakdown record.")
+                        .format(escape(plant_no or asset)),
+                        title=_("Loads not allowed"),
+                    )
 
     def validate_truck_loads(self):
         for row in getattr(self, "truck_loads", []):

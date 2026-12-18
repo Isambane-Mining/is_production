@@ -65,30 +65,26 @@ def render(site, period, hours, total, machines):
         text(1132, 88, f"Partial day · {hours}/24 hours", 17, "#FFCE80", 320, "rs")
     text(32, 124, period, 18, WHITE, 1080, "ls", False)
 
-    def averages(group):
-        if not hours:
-            return "—", "—"
-        return f"{group.average_trucks(hours):.1f}", f"{group.average_loaded(hours):.1f}"
+    def allocated(group):
+        return f"{group.average_trucks(hours):.1f}" if hours else "—"
 
-    assigned, loaded = averages(total)
-    metrics = [(32, "Total BCM", volume(total)), (238, "Planned ADTs", planned(total)),
-               (455, "Allocated ADT’s", assigned), (720, "ADTs with loads", loaded),
-               (947, "Est. avg. haul", haul(total))]
+    metrics = [(32, "Total BCM", volume(total)), (310, "Planned ADTs", planned(total)),
+               (588, "Allocated ADT’s", allocated(total)), (866, "Est. avg. haul", haul(total))]
     for i, (x, label, value) in enumerate(metrics):
         if i:
             box(x-17, 175, 1, 55, "#D5E1E4")
         text(x, 186, label, 14, GREY, 175, "ls")
-        text(x, 226, value, 29, TEAL if i in (2, 3) else NAVY, 175, "ls")
+        text(x, 226, value, 29, TEAL if i == 2 else NAVY, 175, "ls")
 
     box(24, 253, 1116, 78, NAVY)
-    box(365, 253, 456, 78, "#075952")
-    for start, end, label in [(24, 365, "PRODUCTION"), (365, 821, "ADT PLAN  /  HOURLY AVERAGES"),
-                              (821, 1140, "HAUL DISTANCE")]:
+    box(365, 253, 350, 78, "#075952")
+    for start, end, label in [(24, 365, "PRODUCTION"), (365, 715, "ADT PLAN  /  HOURLY AVERAGES"),
+                              (715, 1140, "HAUL DISTANCE")]:
         text((start+end)/2, 277, label, 13, "#AFDEDA", end-start-24)
         box(start+12, 288, end-start-24, 1, "#5A8188")
     text(38, 316, "Excavator", 15, WHITE, 125, "ls")
-    for x, label in [(208, "BCM"), (318, "Loads"), (431, "Planned ADTs"), (591, "Allocated ADT’s"),
-                     (750, "ADTs with loads"), (913, "Bands (km)"), (1073, "Est. avg.")]:
+    for x, label in [(208, "BCM"), (318, "Loads"), (452, "Planned ADTs"), (627, "Allocated ADT’s"),
+                     (842, "Bands (km)"), (1054, "Est. avg.")]:
         text(x, 316, label, 14, WHITE)
 
     peak = max([1] + [g.bcm for _, g in machines])
@@ -99,21 +95,19 @@ def render(site, period, hours, total, machines):
     for i, (name, group, lines, h) in enumerate(rows):
         if i % 2 == 0:
             box(24, y, 1116, h, PALE)
-        box(365, y, 456, h, MINT if i % 2 == 0 else "#F2FAF8")
+        box(365, y, 350, h, MINT if i % 2 == 0 else "#F2FAF8")
         mid = y + h//2
         text(38, mid+7, name, 18, NAVY, 108, "ls")
         text(208, mid+3, volume(group), 17, NAVY, 110)
         box(171, mid+11, 74, 4, "#D3E2E3")
         if group.bcm > 0:
             box(171, mid+11, max(1, round(74*group.bcm/peak)), 4, TEAL)
-        assigned, loaded = averages(group)
         text(318, mid+7, f"{group.loads:,}", 18, NAVY, 80)
-        text(431, mid+7, planned(group), 18, NAVY, 115)
-        text(591, mid+7, assigned, 18, TEAL)
-        text(750, mid+7, loaded, 18, TEAL, 125)
+        text(452, mid+7, planned(group), 18, NAVY, 115)
+        text(627, mid+7, allocated(group), 18, TEAL)
         for j, line in enumerate(lines):
-            text(913, mid+6+20*j-10*(len(lines)-1), line, 15, NAVY, 178, bold=False)
-        text(1073, mid+7, haul(group), 18, NAVY, 124)
+            text(842, mid+6+20*j-10*(len(lines)-1), line, 15, NAVY, 178, bold=False)
+        text(1054, mid+7, haul(group), 18, NAVY, 124)
         y += h
     box(24, y, 1116, 1, "#CEDDE1")
     return [page]
