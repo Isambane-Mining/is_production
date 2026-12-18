@@ -20,7 +20,6 @@ ENGINEERING_PAGES = {"daily-availability-and-utilization-dashboard", "adt-hourly
 CAPTURE = {
 	"Monthly Production Planning",
 	"Define Monthly Production",
-	"Hourly Site Control",
 	"Drilling Meter Planning",
 	"Hourly Production",
 	"Machine Availability Hourly",
@@ -40,6 +39,7 @@ CAPTURE = {
 }
 # filled by the scheduler or by other records, settings or lookup lists: not capture points
 NOT_CAPTURE = {
+	"Hourly Site Control",
 	"Production Efficiency",
 	"Breakdown History",
 	"Production Notification Group",
@@ -111,32 +111,71 @@ class TestWorkspaceLinks(unittest.TestCase):
 					elif entry["link_to"] in NOT_CAPTURE:
 						self.assertNotIn("(Capture)", entry["label"])
 
-	def test_production_cards_shortest_first(self):
-		# cards sit in pairs, shortest at the top, so left and right stay about the same length
+	def test_production_sections(self):
 		doc = load("production")
-		sizes = {label: count for label, (count, _links) in cards(doc).items()}
-		blocks = [b["data"] for b in content(doc) if b["type"] == "card"]
-		lengths = [sizes[b["card_name"]] for b in blocks]
-		self.assertEqual(lengths, sorted(lengths))
-		self.assertTrue(all(b["col"] == 6 for b in blocks))
+		heads = [
+			b["data"]["text"].split(">", 1)[1].split("<", 1)[0]
+			for b in content(doc)
+			if b["type"] == "header" and 'class="h3"' in b["data"]["text"]
+		]
+		self.assertEqual(heads, ["Dashboards", "Capture", "Reports", "Settings", "Unfinished"])
 
-	def test_production_card_rows_have_spacers(self):
-		# two cards, then a spacer: rows stay aligned even when cards differ in length
-		kinds = [b["type"] for b in content(load("production")) if b["type"] in ("card", "spacer")]
-		first = kinds.index("card")
-		rows = "".join("c" if kind == "card" else "|" for kind in kinds[first:]).split("|")
-		self.assertTrue(all(row == "cc" for row in rows[:-1]), rows)
-		self.assertIn(rows[-1], ("c", "cc"))
+	def test_production_blocks_three_to_a_row(self):
+		# col 4 everywhere; a full-width spacer after every third card, none at the end of a section
+		blocks = content(load("production"))
+		for b in blocks:
+			if b["type"] in ("card", "shortcut"):
+				self.assertEqual(b["data"]["col"], 4)
+		run = 0
+		for b in blocks:
+			if b["type"] == "card":
+				run += 1
+				self.assertLessEqual(run, 3)
+			elif b["type"] == "spacer":
+				run = 0
 
-	def test_production_shortcuts_same_width(self):
-		widths = {b["data"]["col"] for b in content(load("production")) if b["type"] == "shortcut"}
-		self.assertEqual(widths, {6})
-
-	def test_production_card_links_longest_label_first(self):
-		for label, (_count, links) in cards(load("production")).items():
-			lengths = [len(link) for link in links]
+	def test_production_cards_hold_at_most_six_links(self):
+		for label, (count, _links) in cards(load("production")).items():
 			with self.subTest(card=label):
-				self.assertEqual(lengths, sorted(lengths, reverse=True))
+				self.assertLessEqual(count, 6)
+
+	def test_production_targets_linked_once(self):
+		doc = load("production")
+		targets = [(e["link_type"], e["link_to"]) for e in doc["links"] if e["type"] == "Link"]
+		targets += [(s["type"], s["link_to"]) for s in doc["shortcuts"]]
+		self.assertEqual(len(targets), len(set(targets)))
+
+	def test_production_tiles_are_dashboards_and_capture_is_doctypes(self):
+		doc = load("production")
+		blocks = content(doc)
+		sections = {}
+		current = None
+		for b in blocks:
+			if b["type"] == "header" and 'class="h3"' in b["data"]["text"]:
+				current = b["data"]["text"].split(">", 1)[1].split("<", 1)[0]
+				sections[current] = []
+			elif current:
+				sections[current].append(b)
+		self.assertTrue(all(b["type"] in ("shortcut", "spacer") for b in sections["Dashboards"]))
+		self.assertTrue(all(b["type"] in ("card", "spacer") for b in sections["Capture"]))
+		capture_cards = {b["data"]["card_name"] for b in sections["Capture"] if b["type"] == "card"}
+		current = None
+		for e in doc["links"]:
+			if e["type"] == "Card Break":
+				current = e["label"]
+			elif current in capture_cards:
+				with self.subTest(link=e["label"]):
+					self.assertEqual(e["link_type"], "DocType")
+
+	def test_production_efficiency_tile_last(self):
+		tiles = [b["data"]["shortcut_name"] for b in content(load("production")) if b["type"] == "shortcut"]
+		self.assertEqual(tiles[-1], "Production Efficiency (Weekly)")
+
+	def test_production_links_are_not_pages(self):
+		# pages are dashboard tiles; the cards hold forms and reports
+		for e in load("production")["links"]:
+			if e["type"] == "Link":
+				self.assertNotEqual(e["link_type"], "Page", e["label"])
 
 
 class TestSidebar(unittest.TestCase):
@@ -161,22 +200,29 @@ class TestSidebar(unittest.TestCase):
 				with self.subTest(item=item["label"]):
 					self.assertIn(item["link_to"], titles)
 
-	def test_dashboards_are_in_the_sidebar(self):
-		targets = {item["link_to"] for item in self.items}
-		for page in (
-			"production-dashboard",
-			"daily-availability-and-utilization-dashboard",
-			"hourly-productivity-analysis",
-			"adt-hourly-productivity",
-			"ceo-dashboard-1",
-			"hourly-dashboard",
-			"site-volume-graphs",
-			"hourly-productivity-summary",
-			"hauling-distance",
-			"bell-data-health",
-		):
-			with self.subTest(page=page):
-				self.assertIn(page, targets)
+	def test_workspaces_come_first_then_most_used(self):
+		types = [(i["type"], i["label"]) for i in self.items]
+		first = [i for i in self.items if i["link_type"] == "Workspace"]
+		self.assertEqual(self.items[: len(first)], first)
+		self.assertEqual(types[len(first)], ("Section Break", "Most Used"))
+
+	def test_most_used_children_are_forms_and_reports(self):
+		start = next(n for n, i in enumerate(self.items) if i["label"] == "Most Used")
+		children = []
+		for i in self.items[start + 1 :]:
+			if not i["child"]:
+				break
+			children.append(i)
+		self.assertTrue(children)
+		for i in children:
+			with self.subTest(item=i["label"]):
+				self.assertIn(i["link_type"], ("DocType", "Report"))
+
+	def test_dashboard_pages_are_tiles_not_sidebar_items(self):
+		tiles = {s["link_to"] for s in load("production")["shortcuts"] if s["type"] == "Page"}
+		for i in self.items:
+			if i["link_type"] == "Page":
+				self.assertNotIn(i["link_to"], tiles)
 
 
 if __name__ == "__main__":
