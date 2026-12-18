@@ -55,7 +55,7 @@
  "module": "Production",
  "name": "Productivity",
  "owner": "Administrator",
- "prepared_report": 0,
+ "prepared_report": 1,
  "ref_doctype": "Hourly Production",
  "report_name": "Productivity",
  "report_type": "Script Report",
