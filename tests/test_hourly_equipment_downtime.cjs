@@ -12,7 +12,8 @@ const buildUI = new Function('frappe', 'navigator', '__', 'console',
 const translate = (value, args) => args ? value.replace('{0}', args[0]) : value;
 
 function fixture(call, online = true) {
-    const UI = buildUI({call}, {onLine: online}, translate, {error() {}});
+    const alerts = [];
+    const UI = buildUI({call, show_alert: alert => alerts.push(alert)}, {onLine: online}, translate, {error() {}});
     const ui = new UI();
     const input = {disabled: false};
     const badge = {};
@@ -27,7 +28,7 @@ function fixture(call, online = true) {
     ui.frm = {is_new: () => true, fields_dict: {dnd_html_excavator_ui: {$wrapper: [wrap]}},
         doc: {name: 'local', location: 'Kriel Rehabilitation', prod_date: '2026-12-18', hour_slot: '09:00-10:00',
             month_prod_planning: 'MPP', truck_loads: [truck]}};
-    return {ui, input, badge, excavator};
+    return {ui, input, badge, excavator, alerts};
 }
 
 test('assigned excavator breakdown locks card Loads', async () => {
@@ -71,4 +72,50 @@ test('offline and malformed status do not allow Loads', async () => {
         assert.equal(f.input.disabled, true);
         assert.match(f.badge.textContent, /couldn.t check/i);
     }
+});
+
+test('new hour rechecks late allocations and the refresh button preserves edits', async () => {
+    const calls = [];
+    let click, finishFirst;
+    const first = new Promise(resolve => { finishFirst = resolve; });
+    const f = fixture(({args}) => {
+        calls.push(args);
+        if (calls.length === 1) return first;
+        return {message: calls.length === 2 ? {ADT1: {blocked: true, seconds: 3600}} : {}};
+    });
+    const wrapper = f.ui.frm.fields_dict.dnd_html_excavator_ui.$wrapper;
+    wrapper.empty = wrapper.append = () => {};
+    const button = {};
+    wrapper[0].querySelector = sel => sel === '.refresh-equipment-status' ? button : f.badge;
+    const container = html => ({
+        find(selector) {
+            assert.ok(html.includes(selector.slice(1)));
+            return {on(event, handler) { assert.equal(event, 'click'); click = handler; }};
+        },
+    });
+    const load = file.slice(file.indexOf('    async loadUI()'), file.indexOf('    // Static method'));
+    const Loader = new Function('$', '__', 'console', 'return class {' + load + '}')(
+        container, translate, {log() {}, error(error) { throw error; }}
+    );
+    f.ui.loadUI = Loader.prototype.loadUI;
+    f.ui.getAssetsByCategory = async () => [];
+    f.ui.getHourlyExcludedAssets = async () => new Set();
+    f.ui.loadExcavatorUI = f.ui.loadDozersUI = () => {};
+    const loading = f.ui.loadUI();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls[0].production_name, null);
+    assert.equal(button.disabled, true);
+    await f.ui.loadUI();
+    finishFirst({message: {}});
+    await loading;
+    assert.equal(calls.length, 2);
+    assert.equal(f.input.disabled, true);
+    assert.equal(button.disabled, false);
+    Object.assign(f.ui.frm.doc.truck_loads[0], {loads: 4, geo_mat_layer_truck: 'Midburden'});
+    const before = structuredClone(f.ui.frm.doc);
+    await click();
+    assert.equal(calls.length, 3);
+    assert.equal(f.input.disabled, false);
+    assert.deepEqual(f.ui.frm.doc, before);
+    assert.equal(f.alerts.length, 1);
 });

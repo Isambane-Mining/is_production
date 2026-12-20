@@ -191,7 +191,8 @@ is_production.ui.HourlyProductionUI = class {
     async loadUI() {
         // Prevent multiple loads
         if (this.isLoading) {
-            console.log('UI already loading, skipping');
+            // Previous-hour rows can finish populating while the first check is in flight.
+            if (this.frm.is_new()) this.reloadAfterPopulation = true;
             return;
         }
 
@@ -230,15 +231,24 @@ is_production.ui.HourlyProductionUI = class {
                 name => !excludedAssets.has(String(name || '').trim())
             );
 
+            // Any earlier population request is covered by the render below.
+            this.reloadAfterPopulation = false;
             // Create container
             const container = $(`
                 <div class="equipment-ui-container">
+                    <button type="button" class="btn btn-default btn-sm mb-2 refresh-equipment-status">
+                        ${__('Refresh Equipment Status')}
+                    </button>
                     <div class="equipment-downtime-message text-muted small" role="status" hidden></div>
                     <div class="excavator-ui-section"></div>
                     <div class="dozer-ui-section"></div>
                 </div>
             `);
             this.frm.fields_dict.dnd_html_excavator_ui.$wrapper.append(container);
+
+            container.find('.refresh-equipment-status').on('click', () =>
+                this.refreshTruckDowntime({manual: true})
+            );
 
             // Load both UIs
             this.loadExcavatorUI(visibleExcavators, visibleTrucks);
@@ -249,6 +259,10 @@ is_production.ui.HourlyProductionUI = class {
             console.error('Error loading UI:', error);
         } finally {
             this.isLoading = false;
+            if (this.reloadAfterPopulation) {
+                this.reloadAfterPopulation = false;
+                await this.loadUI();
+            }
         }
     }
 
@@ -813,7 +827,7 @@ is_production.ui.HourlyProductionUI = class {
         return [doc.name, doc.location, doc.prod_date, doc.hour_slot, doc.month_prod_planning].join('|');
     }
 
-    async refreshTruckDowntime() {
+    async refreshTruckDowntime({manual = false} = {}) {
         const {location, prod_date, hour_slot, month_prod_planning, name} = this.frm.doc;
         const key = this.truckDowntimeKey();
         const request = (this.truckDowntimeRequest || 0) + 1;
@@ -837,6 +851,7 @@ is_production.ui.HourlyProductionUI = class {
             }
             this.truckDowntimeStatus = {key, equipment: message, phase: 'ready'};
             this.applyTruckDowntime();
+            if (manual) frappe.show_alert({message: __('Equipment status updated.'), indicator: 'green'});
         } catch (error) {
             if (request !== this.truckDowntimeRequest || key !== this.truckDowntimeKey()) return;
             this.truckDowntimeStatus = {key, equipment: {}, phase: 'failed'};
@@ -864,12 +879,14 @@ is_production.ui.HourlyProductionUI = class {
         if (!wrapper) return;
         const phase = this.currentDowntimeCheck()?.phase;
         const banner = wrapper.querySelector('.equipment-downtime-message');
+        const complete = ['location', 'prod_date', 'hour_slot', 'month_prod_planning']
+            .every(field => this.frm.doc[field]);
+        const button = wrapper.querySelector('.refresh-equipment-status');
+        if (button) button.disabled = !complete || phase === 'pending';
         if (banner) {
-            const complete = ['location', 'prod_date', 'hour_slot', 'month_prod_planning']
-                .every(field => this.frm.doc[field]);
             banner.hidden = phase === 'ready' || !complete;
             banner.textContent = phase === 'failed'
-                ? __("Couldn't check breakdowns. Reopen this hour to try again.")
+                ? __("Couldn't check breakdowns. Click Refresh Equipment Status to try again.")
                 : __('Checking breakdowns…');
         }
         wrapper.querySelectorAll('.excavator-block[data-excavator-name]').forEach(card => {
