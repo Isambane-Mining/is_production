@@ -8,6 +8,24 @@
  "field_order": [
   "dispatch_section",
   "enable_weekly_dispatch",
+  "delivery_timing",
+  "delivery_site",
+  "run_as",
+  "filters_section",
+  "presentation_type",
+  "period_rule",
+  "summary_type",
+  "filter_column",
+  "machine_scope",
+  "asset_ownership",
+  "au_target_filter",
+  "site_section",
+  "recipients",
+  "last_section",
+  "last_run",
+  "last_status",
+  "last_presentation",
+  "last_error",
   "preview_section",
   "allow_historical_preview"
  ],
@@ -35,6 +53,128 @@
    "label": "Allow Historical Preview",
    "default": "0",
    "description": "Allows previews for historical Sundays when the HOD schedule is disabled. Intended for LAB."
+  },
+  {
+   "fieldname": "delivery_site",
+   "label": "Delivery Frappe Site",
+   "fieldtype": "Data",
+   "description": "Bound to this ERP site. Automatic email is available only on Isambane Live.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "run_as",
+   "label": "Run As",
+   "fieldtype": "Link",
+   "options": "User",
+   "description": "This account must have access to every selected site and report. Safety and All require Safety access."
+  },
+  {
+   "fieldname": "filters_section",
+   "label": "Presentation filters",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "presentation_type",
+   "label": "Presentation Type",
+   "fieldtype": "Select",
+   "options": "All\nProduction\nEngineering\nProduction and Engineering\nSafety",
+   "default": "All",
+   "description": "All includes Safety first, then Production and Engineering together for each site."
+  },
+  {
+   "fieldname": "period_rule",
+   "label": "Period Rule",
+   "fieldtype": "Data",
+   "default": "Planning period start through previous Sunday",
+   "read_only": 1,
+   "description": "Safety uses the same reporting Sunday and its own reporting periods."
+  },
+  {
+   "fieldname": "summary_type",
+   "label": "Summary Type",
+   "fieldtype": "Select",
+   "options": "Daily Summary\nAverage Per Machine\nWeekly Summary\nMonthly Summary",
+   "default": "Average Per Machine",
+   "depends_on": "eval:doc.presentation_type!=\"Safety\""
+  },
+  {
+   "fieldname": "filter_column",
+   "label": "Equipment",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "machine_scope",
+   "label": "Machine Scope",
+   "fieldtype": "Select",
+   "options": "Production Machines\nSwing/Spare Machines\nInclude Swing/Spare",
+   "default": "Include Swing/Spare",
+   "depends_on": "eval:doc.presentation_type!=\"Safety\""
+  },
+  {
+   "fieldname": "asset_ownership",
+   "label": "Asset Ownership",
+   "fieldtype": "Select",
+   "options": "Isambane & Excavo Assets\nSuppliers Assets\nAll Assets",
+   "default": "All Assets",
+   "depends_on": "eval:doc.presentation_type!=\"Safety\""
+  },
+  {
+   "fieldname": "au_target_filter",
+   "label": "A & U Formula",
+   "fieldtype": "Select",
+   "options": "Industry Formula\n100% A & U\n85% A & U",
+   "default": "Industry Formula",
+   "description": "Industry uses Engine (24) Availability and Use of Availability. The 100% and 85% options use Isambane.",
+   "depends_on": "eval:doc.presentation_type!=\"Safety\""
+  },
+  {
+   "fieldname": "site_section",
+   "label": "Sites and recipients",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "recipients",
+   "label": "Recipients and their sites",
+   "fieldtype": "Table",
+   "options": "Production Notification Recipient",
+   "description": "Open each recipient row to search all permitted Locations. Each person receives only their selected sites. Select up to 30 per presentation."
+  },
+  {
+   "fieldname": "last_section",
+   "label": "Last Run",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "last_run",
+   "label": "Last Run",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_status",
+   "label": "Last Status",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_presentation",
+   "label": "Last Presentation",
+   "fieldtype": "Link",
+   "options": "File",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error",
+   "label": "Last Error",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "delivery_timing",
+   "fieldtype": "Data",
+   "label": "Automatic send time",
+   "read_only": 1,
+   "default": "Monday at 06:00 SAST"
   }
  ],
  "permissions": [

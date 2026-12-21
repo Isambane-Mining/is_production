@@ -29,6 +29,12 @@ class HODPresentationSchedule(Document):
             row.idx = idx
 
     def validate(self):
+        if self.name == 'Daily HOD' and not self.flags.from_hod_settings:
+            frappe.throw('Edit Daily HOD in HOD Presentation Settings.')
         validate_schedule(self)
         if self.enabled:
             check_environment(self)
+
+    def on_trash(self):
+        if self.name == 'Daily HOD':
+            frappe.throw('Daily HOD is retained for delivery history. Disable sending in HOD Presentation Settings.')

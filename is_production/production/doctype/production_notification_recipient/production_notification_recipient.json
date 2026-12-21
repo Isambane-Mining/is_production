@@ -36,7 +36,7 @@
    "fieldtype": "Check",
    "in_list_view": 1,
    "label": "Receive all sites",
-   "depends_on": "eval:doc.parenttype!=\"HOD Presentation Schedule\""
+   "depends_on": "eval:![\"HOD Presentation Schedule\", \"HOD Presentation Settings\"].includes(doc.parenttype)"
   },
   {
    "fieldname": "notes",
@@ -62,7 +62,7 @@
    "fieldname": "hod_sites",
    "fieldtype": "Small Text",
    "label": "HOD Sites",
-   "depends_on": "eval:doc.parenttype==\"HOD Presentation Schedule\"",
+   "depends_on": "eval:[\"HOD Presentation Schedule\", \"HOD Presentation Settings\"].includes(doc.parenttype)",
    "no_copy": 1
   }
  ],

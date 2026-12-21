@@ -279,7 +279,7 @@ class HodPresentationPage {
 
                 safetyData = response.message;
                 if (all && !hodSameSites(sites, safetyData?.safe_days_sites)) {
-                    this.$status.text(__("All requires Safety access and configuration for every selected site."));
+                    this.$status.text(__("Safety totals are not available for every selected site."));
                     return;
                 }
             }
@@ -2355,7 +2355,7 @@ function hodSheGraphSvg(graph, width) {
             aria-label="${message}">
             <text x="${width / 2}" y="95"
                 text-anchor="middle" font-size="13"
-                fill="#64748b">${message}</text>
+                style="fill:var(--text-muted)">${message}</text>
         </svg>`;
     }
 
@@ -2419,7 +2419,7 @@ function hodSheGraphSvg(graph, width) {
         return `<text x="${left - 9}"
             y="${ltiY(value) + 3}"
             text-anchor="end" font-size="9"
-            fill="#475569">${label}</text>`;
+            style="fill:var(--text-color)">${label}</text>`;
     }).join("");
 
     // Numbered right axis: YTD LTIFR.
@@ -2429,7 +2429,7 @@ function hodSheGraphSvg(graph, width) {
     ).map(value => `<text x="${right + 9}"
         y="${rateY(value) + 3}"
         text-anchor="start" font-size="9"
-        fill="#475569">${value.toFixed(2)}</text>`
+        style="fill:var(--text-color)">${value.toFixed(2)}</text>`
     ).join("");
 
     const barWidth = Math.min(18, span / points.length * 0.38);
@@ -2446,13 +2446,13 @@ function hodSheGraphSvg(graph, width) {
         const bar = count > 0
             ? `<rect x="${x(i) - barWidth / 2}"
                  y="${y}" width="${barWidth}"
-                 height="${bottom - y}" fill="#4b74c9"/>`
+                 height="${bottom - y}" style="fill:var(--blue-600)"/>`
             : "";
 
         return bar + `<text x="${x(i)}"
             y="${Math.max(top + 9, y - 3)}"
             text-anchor="middle" font-size="9"
-            fill="#334155">${count}</text>`;
+            style="fill:var(--text-color)">${count}</text>`;
     }).join("");
 
     // Do not connect a line across unavailable LTIFR months.
@@ -2480,10 +2480,10 @@ function hodSheGraphSvg(graph, width) {
         if (points.length === 1) {
             const [cx, cy] = points[0].split(",");
             return `<circle cx="${cx}" cy="${cy}" r="3"
-                fill="#f07c28"/>`;
+                style="fill:var(--orange-600)"/>`;
         }
         return `<polyline points="${points.join(" ")}"
-            fill="none" stroke="#f07c28"
+            fill="none" style="stroke:var(--orange-600)"
             stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`;
     }).join("");
 
@@ -2492,7 +2492,7 @@ function hodSheGraphSvg(graph, width) {
     const rateMarkers = points.map((m, i) =>
         valid(m.ytd_ltifr)
             ? `<circle cx="${x(i)}" cy="${rateY(m.ytd_ltifr)}"
-                r="4.5" fill="#f07c28" stroke="#ffffff"
+                r="4.5" style="fill:var(--orange-600);stroke:var(--fg-color)"
                 stroke-width="1"/>`
             : ""
     ).join("");
@@ -2507,7 +2507,7 @@ function hodSheGraphSvg(graph, width) {
         return `<text x="${x(i)}"
             y="${Math.max(top + 10, rateY(value) - 9)}"
             text-anchor="middle" font-size="9"
-            fill="#b45309">${value.toFixed(2)}</text>`;
+            style="fill:var(--orange-600)">${value.toFixed(2)}</text>`;
     }).join("");
 
     const allZero = months.every(m =>
@@ -2519,7 +2519,7 @@ function hodSheGraphSvg(graph, width) {
     const zeroSummary = allZero
         ? `<text x="${width / 2}" y="72"
             text-anchor="middle" font-size="14"
-            font-weight="600" fill="#334155">
+            font-weight="600" style="fill:var(--text-color)">
             No LTIs recorded | YTD LTIFR: 0.00
           </text>`
         : "";
@@ -2533,7 +2533,7 @@ function hodSheGraphSvg(graph, width) {
         ? ""
         : `<line x1="${separatorX}" y1="${top}"
             x2="${separatorX}" y2="${bottom}"
-            stroke="#94a3b8" stroke-width="1"
+            style="stroke:var(--gray-500)" stroke-width="1"
             stroke-dasharray="3 3"/>`;
 
     const targetLine = target === null
@@ -2541,12 +2541,12 @@ function hodSheGraphSvg(graph, width) {
         : `<line x1="${x(0)}" y1="${rateY(target)}"
             x2="${x(points.length - 1)}"
             y2="${rateY(target)}"
-            stroke="#7f7f7f" stroke-width="2"/>`;
+            style="stroke:var(--gray-600)" stroke-width="2"/>`;
 
     const labels = points.map((m, i) =>
         `<text x="${x(i)}" y="158"
             text-anchor="middle" font-size="10"
-            fill="#64748b">${hodEscape(m.label)}</text>`
+            style="fill:var(--text-muted)">${hodEscape(m.label)}</text>`
     ).join("");
 
     // HOD_SHE_CAPTION_UNAVAILABLE_DATA_V1
@@ -2570,10 +2570,10 @@ function hodSheGraphSvg(graph, width) {
         aria-label="Monthly LTI counts, YTD LTIFR and target">
         <line x1="${left}" y1="${bottom}"
             x2="${right}" y2="${bottom}"
-            stroke="#cfd8e3"/>
+            style="stroke:var(--border-color)"/>
         <line x1="${left}" y1="${top}"
             x2="${left}" y2="${bottom}"
-            stroke="#cfd8e3"/>
+            style="stroke:var(--border-color)"/>
         ${leftTicks}
         ${rightTicks}
         ${annualSeparator}
@@ -2586,7 +2586,7 @@ function hodSheGraphSvg(graph, width) {
         ${labels}
         <text x="${width / 2}" y="175"
             text-anchor="middle" font-size="11"
-            fill="#64748b">${note}</text>
+            style="fill:var(--text-muted)">${note}</text>
     </svg>`;
 }
 
@@ -2597,22 +2597,22 @@ function hodSheKpiGraphSvg(graph, width) {
     const series = [
         {
             key: "fatal", label: "FATAL",
-            bar: "#17688b", line: "#ed782c",
+            bar: "var(--red-600)", line: "var(--red-500)",
             cumulativeLabel: "Cumm Fatal"
         },
         {
             key: "lti", label: "LTI",
-            bar: "#287638", line: "#109ac5",
+            bar: "var(--green-600)", line: "var(--green-500)",
             cumulativeLabel: "Cumm LTI"
         },
         {
             key: "mtc", label: "MTC",
-            bar: "#a02a91", line: "#74a943",
+            bar: "var(--purple-600)", line: "var(--purple-500)",
             cumulativeLabel: "Cumm MTC"
         },
         {
             key: "fa", label: "FA",
-            bar: "#173b50", line: "#943e13",
+            bar: "var(--blue-600)", line: "var(--blue-500)",
             cumulativeLabel: "Cumm FA"
         }
     ];
@@ -2641,7 +2641,7 @@ function hodSheKpiGraphSvg(graph, width) {
             role="img" aria-label="${message}">
             <text x="${width / 2}" y="90"
                 text-anchor="middle" font-size="13"
-                fill="#64748b">${message}</text>
+                style="fill:var(--text-muted)">${message}</text>
         </svg>`;
     }
 
@@ -2683,13 +2683,13 @@ function hodSheKpiGraphSvg(graph, width) {
         return `
             <line x1="${left}" y1="${y}"
                 x2="${right}" y2="${y}"
-                stroke="#dce3eb"/>
+                style="stroke:var(--border-color)"/>
             <text x="${left - 7}" y="${y + 3}"
                 text-anchor="end" font-size="12"
-                fill="#475569">${annualMax * i / 4}</text>
+                style="fill:var(--text-color)">${annualMax * i / 4}</text>
             <text x="${right + 7}" y="${y + 3}"
                 text-anchor="start" font-size="12"
-                fill="#475569">${cumulativeMax * i / 4}</text>
+                style="fill:var(--text-color)">${cumulativeMax * i / 4}</text>
         `;
     }).join("");
 
@@ -2709,13 +2709,13 @@ function hodSheKpiGraphSvg(graph, width) {
             return `
                 <rect x="${center - barWidth / 2}"
                     y="${y}" width="${barWidth}"
-                    height="${bottom - y}" fill="${s.bar}">
+                    height="${bottom - y}" style="fill:${s.bar}">
                     <title>${row.year} ${s.label}: ${count}</title>
                 </rect>
                 <text x="${center}"
                     y="${Math.max(top + 8, y - 3)}"
                     text-anchor="middle" font-size="12"
-                    fill="#334155">${count}</text>
+                    style="fill:var(--text-color)">${count}</text>
             `;
         }).join("")
     ).join("");
@@ -2727,7 +2727,7 @@ function hodSheKpiGraphSvg(graph, width) {
 
         const line = points.length > 1
             ? `<polyline points="${coordinates}"
-                fill="none" stroke="${s.line}"
+                fill="none" style="stroke:${s.line}"
                 stroke-width="3"
                 stroke-linejoin="round"/>`
             : "";
@@ -2735,8 +2735,7 @@ function hodSheKpiGraphSvg(graph, width) {
         const markers = points.map((row, i) => `
             <circle cx="${x(i)}"
                 cy="${cumulativeY(row.cumulative[s.key])}"
-                r="3" fill="${s.line}"
-                stroke="#ffffff" stroke-width="0.6">
+                r="3" style="fill:${s.line};stroke:var(--fg-color)" stroke-width="0.6">
                 <title>${row.year} ${s.cumulativeLabel}: ${row.cumulative[s.key]}</title>
             </circle>
         `).join("");
@@ -2751,7 +2750,7 @@ function hodSheKpiGraphSvg(graph, width) {
 
         return `<text x="${x(i)}" y="130"
             text-anchor="middle" font-size="12"
-            fill="#475569">${hodEscape(label)}</text>`;
+            style="fill:var(--text-color)">${hodEscape(label)}</text>`;
     }).join("");
 
     const last = points[points.length - 1];
@@ -2760,15 +2759,15 @@ function hodSheKpiGraphSvg(graph, width) {
 
         return `
             <rect x="${lx}" y="138" width="15"
-                height="9" fill="${s.bar}"/>
+                height="9" style="fill:${s.bar}"/>
             <text x="${lx + 20}" y="147"
-                font-size="12" fill="#334155">${s.label}</text>
+                font-size="12" style="fill:var(--text-color)">${s.label}</text>
 
             <line x1="${lx}" y1="156"
                 x2="${lx + 15}" y2="156"
-                stroke="${s.line}" stroke-width="3"/>
+                style="stroke:${s.line}" stroke-width="3"/>
             <text x="${lx + 20}" y="160"
-                font-size="11" fill="#334155">${s.cumulativeLabel}: ${last.cumulative[s.key]}</text>
+                font-size="11" style="fill:var(--text-color)">${s.cumulativeLabel}: ${last.cumulative[s.key]}</text>
         `;
     }).join("");
 
@@ -2797,7 +2796,7 @@ function hodSheKpiGraphSvg(graph, width) {
         ${points.some(row => row.record_count === 0)
             ? `<text x="${width / 2}" y="175"
                 text-anchor="middle" font-size="10"
-                fill="#64748b">* No reports recorded.</text>`
+                style="fill:var(--text-muted)">* No reports recorded.</text>`
             : ""}
 
 
@@ -3002,7 +3001,9 @@ function hodSafetyPlaceholder(view, safetyData) {
                 <!-- HOD_SHE_GRAPH_STICKER_ROW_V1 -->
                 <div class="hod-she-graph-sticker-row">
                     <div class="hod-she-focus-area">
-                        ${hodSheMonthlyLogs(safetyData)}
+                        ${safetyData?.aggregate_only
+                            ? '<p>' + hodEscape(__('Incident details and logs require Safety access.')) + '</p>'
+                            : hodSheMonthlyLogs(safetyData)}
                     </div>
 
                     <div class="hod-she-graphs-bottom">
@@ -3033,7 +3034,7 @@ function hodSafetyPlaceholder(view, safetyData) {
                 </div>
 
                 <div class="hod-she-incident-sticker-layout">
-                    ${hodSheIncidentCards(safetyData)}
+                    ${safetyData?.aggregate_only ? "" : hodSheIncidentCards(safetyData)}
                     <img
                         class="hod-she-shift-sticker"
                         src="/assets/is_production/images/not_on_my_shift.png"

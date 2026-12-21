@@ -1333,6 +1333,18 @@ def get_hod_breakdown_details(machine, site, from_date, to_date):
     return {"rows": details}
 
 
+def _hod_safety_sources_installed():
+    return all(frappe.db.exists("DocType", name) for name in (
+        "Incident Report", "Monthly SHE Data", "Site Start Dates"
+    ))
+
+
+def _has_hod_safety_role():
+    return frappe.session.user == "Administrator" or bool(
+        {"Safety Manager", "Safety User"} & set(frappe.get_roles())
+    )
+
+
 # HOD_SHE_LIVE_DATA_V1
 @frappe.whitelist()
 def get_hod_safety_data(
@@ -1344,13 +1356,6 @@ def get_hod_safety_data(
     incomplete current month may be displayed without an LTIFR rate.
     """
     from frappe.utils import getdate, nowdate
-
-    from safety.safety.report.monthly_she_performance import (
-        monthly_she_performance as she,
-    )
-    from safety.safety.report.site_safe_days.site_safe_days import (
-        resolve_safety_dashboard_sites,
-    )
 
     report.check_report_access()
 
@@ -1383,7 +1388,26 @@ def get_hod_safety_data(
     # HOD_SHE_INDEPENDENT_SAFETY_SCOPE_V1
     # Safety graphs and tables use the same authorized Safety scope.
     # The requested HOD sites remain validated above for Production.
-    safety_sites = resolve_safety_dashboard_sites()
+    if not _hod_safety_sources_installed():
+        return {"aggregate_only": True, "unavailable": True, "safe_days_sites": []}
+
+    from safety.safety.report.monthly_she_performance import (
+        monthly_she_performance as she,
+    )
+    from safety.safety.report.site_safe_days.site_safe_days import (
+        resolve_safety_dashboard_sites,
+    )
+
+    try:
+        safety_sites = resolve_safety_dashboard_sites()
+    except frappe.PermissionError:
+        # Keep the existing Safety branch restrictions for Safety users.
+        if _has_hod_safety_role():
+            raise
+        frappe.clear_last_message()
+        # Only the requested, already HOD-authorized sites contribute. The
+        # internal service returns totals and never includes incident details.
+        return she._get_hod_site_safety_totals(requested, selected_date)
 
     # Restrict standalone Safety presentations to requested sites.
     # Preserve existing callers and authorization checks.

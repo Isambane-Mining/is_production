@@ -43,13 +43,21 @@ class WeeklyHod(unittest.TestCase):
         self.f.log_error.side_effect = AssertionError("Unexpected dispatcher error")
 
     def test_monday_and_repeat(self):
-        self.f.local.site = "tenant.example"
-        self.doc["delivery_site"] = "tenant.example"
         self.claim.side_effect = ["delivery", None]
         hod.dispatch_weekly_hod()
         hod.dispatch_weekly_hod()
         self.claim.assert_called_with(self.doc, "2026-12-21T06:00", "Scheduled")
         self.f.enqueue.assert_called_once()
+        self.f.sendmail.assert_not_called()
+
+    def test_lab_cannot_queue_even_if_both_switches_are_on(self):
+        self.f.local.site = LAB
+        self.doc["delivery_site"] = LAB
+        hod.dispatch_weekly_hod()
+        self.f.get_all.assert_not_called()
+        self.f.enqueue.assert_not_called()
+        with self.assertRaisesRegex(ValueError, 'only on Isambane Live'):
+            hod._email_ready()
         self.f.sendmail.assert_not_called()
 
     def test_other_days_and_window(self):

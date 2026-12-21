@@ -282,3 +282,21 @@ test('pending hours stay white across desktop and mobile despite saved performan
   assert.ok(html.includes('Pending'));
   assert.equal(data.hours[0].target_bcm,110);
 });
+
+test('desktop rainfall is shown once by the pie legend and leaves hours as plain headers', () => {
+  const data=fixture();
+  data.date='2026-12-17';
+  data.rainfall_mm=0;
+  data.hours=[
+    {...data.hours[0],label:'23:00–00:00',start:'2026-12-17 23:00:00',rainfall_date:'2026-12-17',rainfall_mm:0},
+    {...data.hours[0],label:'00:00–01:00',start:'2026-12-18 00:00:00',rainfall_date:'2026-12-18',rainfall_mm:null}
+  ];
+  const html=renderSummary(data);
+  const legend=html.match(/<div class="hps-legend">[\s\S]*?<\/section>/)[0];
+  assert.match(legend,/Calendar-day rainfall/);
+  assert.match(legend,/2026-12-17: 0 mm/);
+  assert.match(legend,/2026-12-18: No rainfall data/);
+  assert.equal((html.match(/Calendar-day rainfall/g)||[]).length,1);
+  assert.match(html,/<th scope="row">00:00–01:00<small>/);
+  assert.doesNotMatch(html,/hps-hour-detail|data-hps-detail|open rainfall details/);
+});

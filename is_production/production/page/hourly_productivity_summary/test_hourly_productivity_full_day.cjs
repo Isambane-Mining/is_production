@@ -34,3 +34,24 @@ test('full-day cards preserve mixed fatigue, unknown target and missing status w
   assert.ok(html.includes('—'));
   assert.ok(!html.includes('null%'));
 });
+
+test('current mobile shows one daily rainfall context by the key, not in shift headings or tapped hours',()=>{
+  const date='2026-12-17',day=shift('Day'),night=shift('Night');
+  day.rainfall_mm=0.1; night.rainfall_mm=0.1;
+  day.hours[0].rainfall_date=date; day.hours[0].rainfall_mm=0.1;
+  night.hours[0].rainfall_date=date; night.hours[0].rainfall_mm=0.1;
+  night.hours[6].rainfall_date='2026-12-18'; night.hours[6].rainfall_mm=0;
+  const state={date,shifts:{Day:day,Night:night},selectedShift:'Night',selectedHour:6};
+  for (const selectedHour of [0,6]) {
+    const html=renderFullDayCards({...state,selectedHour});
+    const context=html.match(/class="hps-rain-context"><[\s\S]*?<\/div>/)?.[0] || '';
+    assert.equal((html.match(/class="hps-rain-context"/g)||[]).length,1);
+    assert.match(context,/Calendar-day rainfall/);
+    assert.match(context,/2026-12-17: 0[.,]1 mm/);
+    assert.match(context,/2026-12-18: 0 mm/);
+    assert.ok(html.indexOf('hps-day-key')<html.indexOf(context) && html.indexOf(context)<html.indexOf('Day shift'));
+    assert.doesNotMatch(html.split('Day shift')[1],/rainfall|rain-mark/i);
+  }
+  night.hours[6].rainfall_mm=null;
+  assert.match(renderFullDayCards(state),/2026-12-18: No rainfall data/);
+});
