@@ -47,7 +47,6 @@
       if (!s.schedule_enabled) notes.push(`Scheduled Bell hour-meter pulls are switched off in ${settings}.`);
       if (!s.site_schedule_rows) notes.push(`${esc(data.location)} has no Bell operating-hours schedule in ${settings}, so standard shift times are used and Bell pulls may not line up with them.`);
       if (!s.fuel_enabled) notes.push(`Bell fuel consumption pulls are off, so diesel can't be compared. Turn them on in ${settings}.`);
-      if (s.last_sync_status && !['Success', 'Never Run', 'Queued'].includes(s.last_sync_status)) notes.push(`Last Bell pull: ${esc(s.last_sync_status)}${s.last_sync_message ? ` (${esc(s.last_sync_message)})` : ''}.`);
       if ((s.unmapped_machines || []).length) notes.push(`${s.unmapped_machines.length} Bell machine(s) are not linked to an Asset (${esc(s.unmapped_machines.slice(0, 6).join(', '))}${s.unmapped_machines.length > 6 ? '…' : ''}). Map them in ${settings}.`);
     }
     if (data.empty && s.bell_installed) notes.push(`No mapped Bell machines found at ${esc(data.location)} for these dates.`);

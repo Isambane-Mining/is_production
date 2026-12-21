@@ -7132,6 +7132,8 @@ td.hod-spare-highlight {
     background: #e9d5ff !important;
     color: #42306d !important;
     box-shadow: none;
+}
+
 /* HOD_INCIDENT_BORDER_V1 */
 .hod-performance-dashboard .hod-new-problem-table tr.hod-incident-row {
     outline: 2px solid #e00000;

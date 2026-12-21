@@ -3,7 +3,9 @@
 Run with: python -m unittest tests.test_workspace_links
 """
 
+import html
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -56,6 +58,21 @@ def load(name):
 
 def content(doc):
 	return json.loads(doc["content"])
+
+
+def sections(doc, size="h2"):
+	"""Return {title: [blocks under it]} in page order: h2 for the sections, h3 for the topics in them."""
+	out = {}
+	for b in content(doc):
+		text = b["data"].get("text", "")
+		if b["type"] == "header" and f'class="{size}"' in text:
+			out[html.unescape(re.sub(r"<[^>]+>", "", text))] = []
+		elif b["type"] == "header" and 'class="h2"' in text:
+			out[None] = []
+		elif out:
+			out[list(out)[-1]].append(b)
+	out.pop(None, None)
+	return out
 
 
 def cards(doc):
@@ -113,12 +130,18 @@ class TestWorkspaceLinks(unittest.TestCase):
 
 	def test_production_sections(self):
 		doc = load("production")
-		heads = [
-			b["data"]["text"].split(">", 1)[1].split("<", 1)[0]
-			for b in content(doc)
-			if b["type"] == "header" and 'class="h3"' in b["data"]["text"]
-		]
-		self.assertEqual(heads, ["Dashboards", "Capture", "Reports", "Settings", "Unfinished"])
+		self.assertEqual(list(sections(doc)), ["Capture", "Reports & Dashboards", "Settings & Retired"])
+		# Frappe's own Custom Documents/Reports cards would add a fourth section at the bottom
+		self.assertEqual(doc["hide_custom"], 1)
+		self.assertEqual(
+			list(sections(doc, "h3")),
+			[
+				"Production and Productivity",
+				"Excavators and Volumes",
+				"Availability and Breakdowns",
+				"Diesel",
+			],
+		)
 
 	def test_production_blocks_three_to_a_row(self):
 		# col 4 everywhere; a full-width spacer after every third card, none at the end of a section
@@ -145,20 +168,15 @@ class TestWorkspaceLinks(unittest.TestCase):
 		targets += [(s["type"], s["link_to"]) for s in doc["shortcuts"]]
 		self.assertEqual(len(targets), len(set(targets)))
 
-	def test_production_tiles_are_dashboards_and_capture_is_doctypes(self):
+	def test_production_tiles_come_before_the_cards_of_their_topic(self):
+		for name, blocks in sections(load("production"), "h3").items():
+			kinds = [b["type"] for b in blocks if b["type"] in ("shortcut", "card")]
+			with self.subTest(topic=name):
+				self.assertEqual(kinds, sorted(kinds, key=lambda k: k == "card"))
+
+	def test_capture_cards_hold_only_doctypes(self):
 		doc = load("production")
-		blocks = content(doc)
-		sections = {}
-		current = None
-		for b in blocks:
-			if b["type"] == "header" and 'class="h3"' in b["data"]["text"]:
-				current = b["data"]["text"].split(">", 1)[1].split("<", 1)[0]
-				sections[current] = []
-			elif current:
-				sections[current].append(b)
-		self.assertTrue(all(b["type"] in ("shortcut", "spacer") for b in sections["Dashboards"]))
-		self.assertTrue(all(b["type"] in ("card", "spacer") for b in sections["Capture"]))
-		capture_cards = {b["data"]["card_name"] for b in sections["Capture"] if b["type"] == "card"}
+		capture_cards = {b["data"]["card_name"] for b in sections(doc)["Capture"] if b["type"] == "card"}
 		current = None
 		for e in doc["links"]:
 			if e["type"] == "Card Break":
@@ -167,9 +185,22 @@ class TestWorkspaceLinks(unittest.TestCase):
 				with self.subTest(link=e["label"]):
 					self.assertEqual(e["link_type"], "DocType")
 
-	def test_production_efficiency_tile_last(self):
-		tiles = [b["data"]["shortcut_name"] for b in content(load("production")) if b["type"] == "shortcut"]
-		self.assertEqual(tiles[-1], "Production Efficiency (Weekly)")
+	def test_production_efficiency_tile_last_in_its_topic(self):
+		blocks = sections(load("production"), "h3")["Production and Productivity"]
+		tiles = [b["data"]["shortcut_name"] for b in blocks if b["type"] == "shortcut"]
+		self.assertEqual(tiles[-1], "Production Efficiency")
+
+	def test_no_report_link_next_to_a_dashboard_showing_that_report(self):
+		doc = load("production")
+		shown = set()
+		for s in doc["shortcuts"]:
+			if s["type"] == "Page":
+				js = MODULE_DIR / "page" / s["link_to"].replace("-", "_")
+				for f in js.glob("*.js"):
+					shown |= set(re.findall(r'(?:REPORT_NAME = |report_name: )"([^"]+)"', f.read_text()))
+		reports = {e["link_to"] for e in doc["links"] if e["type"] == "Link" and e["link_type"] == "Report"}
+		self.assertTrue(shown)
+		self.assertEqual(reports & shown, set())
 
 	def test_production_links_are_not_pages(self):
 		# pages are dashboard tiles; the cards hold forms and reports

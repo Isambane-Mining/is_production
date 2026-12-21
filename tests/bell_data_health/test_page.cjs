@@ -66,3 +66,10 @@ test('empty site shows only the setup banner', () => {
   assert.ok(html.includes('switched off') && html.includes('BELL-9'));
   assert.ok(!html.includes('bdh-tile'));
 });
+
+test('no banner note for the last Bell pull status', () => {
+  const setup = { ...report.setup, last_sync_status: 'Partial', last_sync_message: '[{"attempt_type":"backup"}]' };
+  const html = load().render({ ...report, setup }, { asset: null, severity: null, limit: 100 });
+  assert.ok(!html.includes('Last Bell pull') && !html.includes('attempt_type'));
+  assert.ok(!html.includes('bdh-banner'));
+});

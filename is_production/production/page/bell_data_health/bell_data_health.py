@@ -179,9 +179,6 @@ def _bell_config(location):
 			"schedule_enabled": bool(bell.get("operating_hours_schedule_enabled")),
 			"site_schedule_rows": len(schedule),
 			"fuel_enabled": bool(bell.get("fuel_consumption_enabled")),
-			"last_sync": bell.get("last_operating_hours_sync") or bell.get("last_sync_timestamp"),
-			"last_sync_status": bell.get("last_operating_hours_status") or bell.get("last_sync_status"),
-			"last_sync_message": bell.get("last_operating_hours_message") or bell.get("last_sync_message"),
 			"bell_machines": len(mappings),
 		},
 	}
