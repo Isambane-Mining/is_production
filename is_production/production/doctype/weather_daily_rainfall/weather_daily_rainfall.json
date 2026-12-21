@@ -1,9 +1,9 @@
 {
- "doctype": "DocType",
- "name": "Weather Daily Rainfall",
- "module": "Production",
+ "actions": [],
  "autoname": "field:archive_key",
- "allow_rename": 0,
+ "creation": "2026-12-17 19:44:04.038338",
+ "doctype": "DocType",
+ "engine": "InnoDB",
  "field_order": [
   "weather_date",
   "site",
@@ -17,68 +17,75 @@
  "fields": [
   {
    "fieldname": "weather_date",
-   "label": "Weather Date",
    "fieldtype": "Date",
-   "reqd": 1,
+   "in_list_view": 1,
+   "label": "Weather Date",
    "read_only": 1,
-   "in_list_view": 1
+   "reqd": 1
   },
   {
    "fieldname": "site",
+   "fieldtype": "Link",
+   "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Site",
-   "fieldtype": "Link",
    "options": "Location",
-   "reqd": 1,
    "read_only": 1,
-   "in_list_view": 1
+   "reqd": 1
   },
   {
    "fieldname": "rainfall_mm",
-   "label": "Rainfall (mm)",
    "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Rainfall (mm)",
    "precision": "3",
-   "read_only": 1,
-   "in_list_view": 1
+   "read_only": 1
   },
   {
    "fieldname": "source",
-   "label": "Provider",
    "fieldtype": "Data",
-   "reqd": 1,
-   "read_only": 1
+   "label": "Provider",
+   "read_only": 1,
+   "reqd": 1
   },
   {
    "fieldname": "saved_at",
-   "label": "Saved At",
    "fieldtype": "Datetime",
-   "reqd": 1,
-   "read_only": 1
+   "label": "Saved At",
+   "read_only": 1,
+   "reqd": 1
   },
   {
    "fieldname": "latitude",
-   "label": "Latitude",
    "fieldtype": "Float",
+   "label": "Latitude",
    "precision": "4",
    "read_only": 1
   },
   {
    "fieldname": "longitude",
-   "label": "Longitude",
    "fieldtype": "Float",
+   "label": "Longitude",
    "precision": "4",
    "read_only": 1
   },
   {
    "fieldname": "archive_key",
-   "label": "Record key",
    "fieldtype": "Data",
-   "unique": 1,
+   "label": "Record key",
+   "read_only": 1,
    "reqd": 1,
-   "hidden": 1,
-   "read_only": 1
+   "unique": 1
   }
  ],
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-21 09:46:19.821394",
+ "modified_by": "Administrator",
+ "module": "Production",
+ "name": "Weather Daily Rainfall",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
  "permissions": [
   {
    "create": 1,
@@ -144,8 +151,10 @@
    "write": 1
   }
  ],
- "title_field": "weather_date",
+ "row_format": "Dynamic",
  "show_title_field_in_link": 1,
  "sort_field": "weather_date",
- "sort_order": "DESC"
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "weather_date"
 }
