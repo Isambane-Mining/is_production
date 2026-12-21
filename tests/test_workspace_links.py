@@ -61,7 +61,7 @@ def content(doc):
 
 
 def sections(doc, size="h2"):
-	"""Return {title: [blocks under it]} in page order: h2 for the sections, h4 for the topics in them."""
+	"""Return {title: [blocks under it]} in page order: h2 for the sections, h3 for the topics in them."""
 	out = {}
 	for b in content(doc):
 		text = b["data"].get("text", "")
@@ -131,8 +131,10 @@ class TestWorkspaceLinks(unittest.TestCase):
 	def test_production_sections(self):
 		doc = load("production")
 		self.assertEqual(list(sections(doc)), ["Capture", "Reports & Dashboards", "Settings & Retired"])
+		# Frappe's own Custom Documents/Reports cards would add a fourth section at the bottom
+		self.assertEqual(doc["hide_custom"], 1)
 		self.assertEqual(
-			list(sections(doc, "h4")),
+			list(sections(doc, "h3")),
 			[
 				"Production and Productivity",
 				"Excavators and Volumes",
@@ -167,7 +169,7 @@ class TestWorkspaceLinks(unittest.TestCase):
 		self.assertEqual(len(targets), len(set(targets)))
 
 	def test_production_tiles_come_before_the_cards_of_their_topic(self):
-		for name, blocks in sections(load("production"), "h4").items():
+		for name, blocks in sections(load("production"), "h3").items():
 			kinds = [b["type"] for b in blocks if b["type"] in ("shortcut", "card")]
 			with self.subTest(topic=name):
 				self.assertEqual(kinds, sorted(kinds, key=lambda k: k == "card"))
@@ -184,9 +186,9 @@ class TestWorkspaceLinks(unittest.TestCase):
 					self.assertEqual(e["link_type"], "DocType")
 
 	def test_production_efficiency_tile_last_in_its_topic(self):
-		blocks = sections(load("production"), "h4")["Production and Productivity"]
+		blocks = sections(load("production"), "h3")["Production and Productivity"]
 		tiles = [b["data"]["shortcut_name"] for b in blocks if b["type"] == "shortcut"]
-		self.assertEqual(tiles[-1], "Production Efficiency (Weekly)")
+		self.assertEqual(tiles[-1], "Production Efficiency")
 
 	def test_no_report_link_next_to_a_dashboard_showing_that_report(self):
 		doc = load("production")
