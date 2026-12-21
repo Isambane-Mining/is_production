@@ -14,6 +14,8 @@ DEFAULTS = {
     'presentation_type': 'All',
 }
 
+RECIPIENT_FIELDS = ('user', 'user_full_name', 'user_email', 'enabled', 'hod_sites', 'notes')
+
 
 TYPES = ('All', 'Production', 'Engineering', 'Production and Engineering', 'Safety')
 
@@ -112,6 +114,20 @@ def selected_sites(row, available=None):
 def recipient_locations(rows):
     """Build the schedule index from explicit recipient selections only."""
     return list(dict.fromkeys(site for row in rows for site in selected_sites(row)))
+
+
+def recipient_values(doc):
+    return [{key: row.get(key) for key in RECIPIENT_FIELDS} for row in doc.get('recipients') or []]
+
+
+def assignments_complete(doc):
+    rows = doc.get('recipients') or []
+    if not doc.get('run_as') or not rows or any(not row.get('user') for row in rows):
+        return False
+    try:
+        return bool(recipient_locations(rows))
+    except ValueError:
+        return False
 
 
 def delivery_groups(doc, user_lookup, *, sending=False):
