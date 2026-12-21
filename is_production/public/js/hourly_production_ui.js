@@ -21,6 +21,7 @@ is_production.ui.HourlyProductionUI = class {
         console.log('Setting up UI');
         this.cleanup(); // Clean up any existing UI first
         this.setupEvents();
+        this.setupEquipmentDowntimeCards();
         this.loadUI();
         this.isInitialized = true;
 
@@ -30,6 +31,10 @@ is_production.ui.HourlyProductionUI = class {
 
     cleanup() {
         console.log('Cleaning up existing UI');
+
+        this.hideEquipmentDowntimeCards();
+        this.$equipmentDowntime?.off('.' + this.eventNamespace).popover('dispose');
+        this.$equipmentDowntime = null;
 
         // Remove existing DOM elements
         const container = this.frm.fields_dict.dnd_html_excavator_ui.$wrapper[0];
@@ -198,6 +203,7 @@ is_production.ui.HourlyProductionUI = class {
 
         this.isLoading = true;
 
+        this.hideEquipmentDowntimeCards();
         // Clear existing UI
         this.frm.fields_dict.dnd_html_excavator_ui.$wrapper.empty();
 
@@ -350,7 +356,9 @@ is_production.ui.HourlyProductionUI = class {
                     <div class="excavator-header">
                         <img src="/assets/is_production/images/excavator (1).png" class="excavator-icon">
                         <h4>${excavator}</h4>
-                        <span class="excavator-pbm-icon" role="img" aria-label="${frappe.utils.escape_html(__('Breakdown or maintenance'))}" hidden>🔧</span>
+                        <button type="button" class="btn btn-default btn-xs excavator-pbm-icon equipment-downtime-trigger"
+                                data-downtime-asset="${frappe.utils.escape_html(excavator)}"
+                                aria-label="${frappe.utils.escape_html(__('Show downtime summary'))}" hidden>🔧</button>
                         <div class="excavator-area-selector">
                             <label>Primary Area:</label>
                             <select class="form-control excavator-area"
@@ -832,6 +840,7 @@ is_production.ui.HourlyProductionUI = class {
         const key = this.truckDowntimeKey();
         const request = (this.truckDowntimeRequest || 0) + 1;
         this.truckDowntimeRequest = request;
+        this.hideEquipmentDowntimeCards();
         this.truckDowntimeStatus = {key, equipment: {}, phase: 'pending'};
         this.applyTruckDowntime();
         if (!location || !prod_date || !hour_slot || !month_prod_planning) return;
@@ -874,6 +883,50 @@ is_production.ui.HourlyProductionUI = class {
             .find(asset => asset && this.getEquipmentDowntime(asset)?.blocked);
     }
 
+    setupEquipmentDowntimeCards() {
+        const ui = this;
+        this.$equipmentDowntime = this.frm.fields_dict.dnd_html_excavator_ui.$wrapper;
+        this.$equipmentDowntime.popover({
+            selector: '.equipment-downtime-trigger',
+            container: 'body',
+            placement: 'top',
+            boundary: 'viewport',
+            trigger: 'hover focus',
+            html: true,
+            title: __('Equipment Downtime'),
+            content() {
+                return ui.equipmentDowntimeCard(ui.getEquipmentDowntime(this.dataset.downtimeAsset));
+            },
+        });
+        this.$equipmentDowntime.on('keydown.' + this.eventNamespace, '.equipment-downtime-trigger', function (event) {
+            if (event.key === 'Escape') $(this).popover('hide');
+        });
+    }
+
+    hideEquipmentDowntimeCards() {
+        this.$equipmentDowntime?.find('.equipment-downtime-trigger').each(function () {
+            const $trigger = $(this);
+            if ($trigger.data('bs.popover')) $trigger.popover('dispose');
+        });
+    }
+
+    equipmentDowntimeCard(status) {
+        if (!status) return '';
+        const escape = frappe.utils.escape_html;
+        const duration = __('{0} min down in this hour', [Math.round(status.seconds / 6) / 10]);
+        const when = value => value ? frappe.datetime.str_to_user(value) : __('Not recorded');
+        const details = (status.details || []).map(row => {
+            const classification = row.type === 'Planned Maintenance'
+                ? __('Planned Maintenance') : (row.classification || __('Not classified'));
+            return '<div class="border-top mt-2 pt-2">' +
+                '<div class="font-weight-bold">' + escape(classification) + '</div>' +
+                '<div><span class="text-muted">' + escape(__('Start')) + ':</span> ' + escape(when(row.start)) + '</div>' +
+                '<div><span class="text-muted">' + escape(__('End')) + ':</span> ' +
+                    escape(row.end ? when(row.end) : __('Still open')) + '</div></div>';
+        });
+        return '<div class="small"><div class="text-muted">' + escape(duration) + '</div>' + details.join('') + '</div>';
+    }
+
     applyTruckDowntime() {
         const wrapper = this.frm.fields_dict.dnd_html_excavator_ui?.$wrapper[0];
         if (!wrapper) return;
@@ -894,11 +947,7 @@ is_production.ui.HourlyProductionUI = class {
             const status = this.getEquipmentDowntime(asset);
             card.style.filter = status?.blocked ? 'grayscale(1)' : '';
             const icon = card.querySelector('.excavator-pbm-icon');
-            if (icon) {
-                icon.hidden = !status;
-                icon.title = status?.blocked ? __('{0} was down during this hour.', [asset])
-                    : status ? __('Downtime: {0} min', [Math.round(status.seconds / 6) / 10]) : '';
-            }
+            if (icon) icon.hidden = !status;
         });
         const trucks = new Map((this.frm.doc.truck_loads || []).map(row => [row.name, row]));
         wrapper.querySelectorAll('.truck-block').forEach(card => {
@@ -908,8 +957,6 @@ is_production.ui.HourlyProductionUI = class {
             const icon = card.querySelector('.truck-pbm-icon');
             if (!icon) return;
             icon.hidden = !status;
-            icon.title = status
-                ? __('PBM downtime: {0} min', [Math.round(status.seconds / 6) / 10]) : '';
             card.style.filter = status?.blocked ? 'grayscale(1)' : '';
             card.style.opacity = status?.blocked ? '0.75' : '';
             const preserveLoads = status?.blocked && Number(truck.loads || 0) > 0;
@@ -943,8 +990,6 @@ is_production.ui.HourlyProductionUI = class {
     const disableLoads = this.currentDowntimeCheck()?.phase !== 'ready' || Boolean(blocker);
     const loadsTitle = blocker ? __('{0} was down during this hour.', [blocker]) : '';
     const preserveLoads = downtime?.blocked && Number(truck.loads || 0) > 0;
-    const downtimeTitle = downtime
-        ? __('PBM downtime: {0} min', [Math.round(downtime.seconds / 6) / 10]) : '';
 
     return `
         <div class="truck-block"
@@ -956,8 +1001,9 @@ is_production.ui.HourlyProductionUI = class {
             <div class="truck-header">
                 <img src="/assets/is_production/images/mining-truck.png" class="truck-icon">
                 <div class="truck-name">${truck.asset_name_truck}</div>
-                <span class="truck-pbm-icon" role="img" aria-label="${frappe.utils.escape_html(__('Breakdown or maintenance'))}"
-                      title="${frappe.utils.escape_html(downtimeTitle)}" ${downtime ? '' : 'hidden'}>🔧</span>
+                <button type="button" class="btn btn-default btn-xs truck-pbm-icon equipment-downtime-trigger"
+                        data-downtime-asset="${frappe.utils.escape_html(truck.asset_name_truck)}"
+                        aria-label="${frappe.utils.escape_html(__('Show downtime summary'))}" ${downtime ? '' : 'hidden'}>🔧</button>
                 ${isAssigned ? `
                     <button type="button" class="btn-remove-truck"
                             title="Move to Unassigned" data-row-name="${truck.name}" ${preserveLoads ? 'disabled' : ''}>
