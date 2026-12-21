@@ -1,9 +1,9 @@
 {
- "doctype": "DocType",
- "name": "Weather Forecast Snapshot",
- "module": "Production",
+ "actions": [],
  "autoname": "field:archive_key",
- "allow_rename": 0,
+ "creation": "2026-12-17 19:44:05.246453",
+ "doctype": "DocType",
+ "engine": "InnoDB",
  "field_order": [
   "site",
   "saved_at",
@@ -22,109 +22,173 @@
  "fields": [
   {
    "fieldname": "site",
+   "fieldtype": "Link",
    "in_standard_filter": 1,
    "label": "Site",
-   "fieldtype": "Link",
    "options": "Location",
-   "reqd": 1,
-   "read_only": 1
+   "read_only": 1,
+   "reqd": 1
   },
   {
    "fieldname": "saved_at",
-   "label": "Saved At",
    "fieldtype": "Datetime",
-   "reqd": 1,
+   "in_list_view": 1,
+   "label": "Saved At",
    "read_only": 1,
-   "in_list_view": 1
+   "reqd": 1
   },
   {
    "fieldname": "forecast_date_range",
-   "label": "Forecast Date Range",
    "fieldtype": "Data",
-   "read_only": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "label": "Forecast Date Range",
+   "read_only": 1
   },
   {
    "fieldname": "total_forecast_rainfall",
-   "label": "Total Forecast Rainfall (mm)",
    "fieldtype": "Data",
-   "read_only": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "label": "Total Forecast Rainfall (mm)",
+   "read_only": 1
   },
   {
    "fieldname": "daily_preview",
-   "label": "Saved daily forecast",
-   "fieldtype": "HTML"
+   "fieldtype": "HTML",
+   "label": "Saved daily forecast"
   },
   {
    "fieldname": "first_forecast_date",
-   "label": "First forecast date",
    "fieldtype": "Date",
-   "reqd": 1,
-   "read_only": 1
+   "label": "First forecast date",
+   "read_only": 1,
+   "reqd": 1
   },
   {
    "fieldname": "last_forecast_date",
-   "label": "Last forecast date",
    "fieldtype": "Date",
-   "reqd": 1,
-   "read_only": 1
+   "label": "Last forecast date",
+   "read_only": 1,
+   "reqd": 1
   },
   {
    "fieldname": "source",
-   "label": "Provider",
    "fieldtype": "Data",
-   "reqd": 1,
-   "read_only": 1
+   "label": "Provider",
+   "read_only": 1,
+   "reqd": 1
   },
   {
    "fieldname": "latitude",
-   "label": "Latitude",
    "fieldtype": "Float",
+   "label": "Latitude",
    "precision": "4",
    "read_only": 1
   },
   {
    "fieldname": "longitude",
-   "label": "Longitude",
    "fieldtype": "Float",
+   "label": "Longitude",
    "precision": "4",
    "read_only": 1
   },
   {
    "fieldname": "forecast_data",
-   "label": "Forecast data",
    "fieldtype": "Long Text",
-   "reqd": 1,
+   "label": "Forecast data",
    "read_only": 1,
-   "hidden": 1
+   "reqd": 1
   },
   {
    "fieldname": "display_title",
-   "label": "Display title",
    "fieldtype": "Data",
-   "read_only": 1,
-   "hidden": 1
+   "hidden": 1,
+   "label": "Display title",
+   "read_only": 1
   },
   {
    "fieldname": "archive_key",
-   "label": "Record key",
    "fieldtype": "Data",
-   "unique": 1,
+   "label": "Record key",
+   "read_only": 1,
    "reqd": 1,
-   "hidden": 1,
-   "read_only": 1
+   "unique": 1
   }
  ],
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-21 09:51:54.158923",
+ "modified_by": "Administrator",
+ "module": "Production",
+ "name": "Weather Forecast Snapshot",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
  "permissions": [
   {
-   "role": "System Manager",
+   "create": 1,
    "read": 1,
-   "create": 1
+   "role": "System Manager"
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Engineering Area Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Engineering Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Production Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Production Area Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Information Officer",
+   "share": 1,
+   "write": 1
   }
  ],
- "title_field": "site",
+ "row_format": "Dynamic",
  "show_title_field_in_link": 1,
  "sort_field": "saved_at",
- "sort_order": "DESC"
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "site"
 }
