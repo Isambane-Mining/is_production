@@ -1395,8 +1395,9 @@ def _industry_snapshot(user, site, start, end, scope, ownership):
         "formula": INDUSTRY, "sites": [site], "from_date": start, "to_date": end,
         "asset_ownership": ownership, "machine_scope": scope,
     })
-    assets, days, preuse, pbm = engine.read_sources(filters)
-    tree, _warnings = engine.build_rows(filters, assets, days, preuse, pbm)
+    engine_sources = engine.read_sources(filters)
+    assets = engine_sources[0]
+    tree, _warnings = engine.build_rows(filters, *engine_sources)
     spare_ids = engine.sources.get_spare_swing_assets(filters.from_date, filters.to_date, [site])
     spares = {a.asset_name for a in engine.filter_assets_by_scope(assets, spare_ids, "Spare Machines")}
     excluded = _hod_gauge_excluded_machine_keys(site, start, end)

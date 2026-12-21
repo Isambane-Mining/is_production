@@ -572,6 +572,7 @@ if (frm.doc.prod_adjust_factor == null) {
       'geo_description', 'options', opts
     );
   renderMonthProdDaysHTML(frm);
+  void refreshSavedMPPWeather(frm);
   } catch (e) {
     logError('refresh', e);
   }
@@ -2701,6 +2702,106 @@ function getMPPDaysMetaColumns(frm) {
   });
 }
 
+
+function savedMPPWeatherKey(frm) {
+  if (window.location.hostname !== 'juan.isambane.co.za' || frm.is_new() || !frm.doc.location || frm.doc.docstatus === 2) {
+    return null;
+  }
+  return JSON.stringify([frm.doc.name, frm.doc.location, frm.doc.shift_system]);
+}
+
+// Frappe can concatenate this file with the same doctype_js hook.
+var savedMPPWeatherRequests = savedMPPWeatherRequests || new WeakMap();
+
+async function refreshSavedMPPWeather(frm) {
+  const key = savedMPPWeatherKey(frm);
+  if (!key || !(frm.doc.month_prod_days || []).length) return;
+  const request = { key, data: null };
+  savedMPPWeatherRequests.set(frm, request);
+  try {
+    const { message } = await frappe.call({
+      method: 'is_production.production.doctype.monthly_production_planning.saved_mpp_weather.get_saved_mpp_weather',
+      type: 'GET',
+      args: { plan_name: frm.doc.name },
+    });
+    if (savedMPPWeatherRequests.get(frm) !== request || savedMPPWeatherKey(frm) !== key) return;
+    if (message?.enabled && message.site === frm.doc.location && message.shift_system === frm.doc.shift_system) {
+      request.data = message;
+    }
+  } catch (_) {
+    // The weather overlay is optional; a failed read never blocks plan editing.
+    if (savedMPPWeatherRequests.get(frm) !== request || savedMPPWeatherKey(frm) !== key) return;
+  }
+  // Do not rebuild the grid: a user may already be typing in a planning cell.
+  const rows = new Map((frm.doc.month_prod_days || []).map(row => [String(row.name), row]));
+  const wrapper = frm.get_field('month_prod_days_field').$wrapper;
+  wrapper.find('.mpp-weather-slot').each((_, slot) => {
+    const row = rows.get(slot.dataset.row);
+    slot.innerHTML = row ? savedMPPWeatherHTML(frm, row) : '';
+  });
+  adjustMPPDaysStickyWidth(wrapper);
+}
+
+function savedMPPWetShifts(frm, row) {
+  const request = savedMPPWeatherRequests.get(frm);
+  if (!request?.data || request.key !== savedMPPWeatherKey(frm)) return [];
+  const weather = request.data.rows?.[row.shift_start_date];
+  if (!weather) return [];
+  const labels = {
+    shift_day_hours: __('Day'),
+    shift_morning_hours: __('Morning'),
+    shift_afternoon_hours: __('Afternoon'),
+    shift_night_hours: __('Night'),
+  };
+  return Object.entries(labels).flatMap(([field, label]) => {
+    const item = weather[field];
+    if (!item || Number(row[field]) !== item.planned_hours) return [];
+    const wet = (item.state === 'hourly' && Number.isFinite(item.rain) && item.rain > 0)
+      || (item.state === 'daily' && item.calendar?.some(day => Number.isFinite(day.rain) && day.rain > 0));
+    return wet ? [{ label, item }] : [];
+  });
+}
+
+function savedMPPWeatherHTML(frm, row) {
+  if (!savedMPPWetShifts(frm, row).length) return '';
+  const label = frappe.utils.escape_html(__('Open rain forecast')).replaceAll('"', '&quot;');
+  return `<button type="button" class="mpp-weather-trigger" aria-haspopup="dialog" aria-label="${label}" title="${label}">
+    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true">
+      <path d="M8 1C6.7 3.8 3.6 6.1 3.6 10a4.4 4.4 0 0 0 8.8 0C12.4 6.1 9.3 3.8 8 1Z"/>
+    </svg></button>`;
+}
+
+function showSavedMPPWeather(frm, rowName) {
+  const row = (frm.doc.month_prod_days || []).find(row => String(row.name) === rowName);
+  if (!row) return;
+  const shifts = savedMPPWetShifts(frm, row);
+  if (!shifts.length) return;
+  const data = savedMPPWeatherRequests.get(frm).data;
+  const esc = value => frappe.utils.escape_html(String(value ?? ''));
+  const cards = shifts.map(({ label, item }) => {
+    const hourly = item.state === 'hourly';
+    const main = hourly ? item.rain + ' mm' : __('Calendar-day forecast');
+    const detail = hourly
+      ? __('{0} to {1} SAST (whole shift)', [item.start, item.end])
+      : __('No shift total. Rainfall is shown by calendar date.');
+    const calendar = (item.calendar || []).map(day => {
+      const facts = [];
+      if (!hourly && Number.isFinite(day.rain)) facts.push(day.rain + ' mm');
+      if (Number.isFinite(day.chance)) facts.push(__('Peak hourly rain chance: {0}%', [day.chance]));
+      return facts.length ? '<li>' + esc(day.date) + ' · ' + esc(facts.join(' · ')) + '</li>' : '';
+    }).join('');
+    return '<div class="border rounded p-3 mb-2"><div class="d-flex justify-content-between gap-2">'
+      + '<strong>' + esc(label) + '</strong><strong>' + esc(main) + '</strong></div>'
+      + '<div class="small text-muted mt-1">' + esc(detail) + '</div>'
+      + (calendar ? '<ul class="small mb-0 mt-2 pl-3">' + calendar + '</ul>' : '') + '</div>';
+  }).join('');
+  const title = esc(__('Rain forecast: {0}', [row.shift_start_date]));
+  const source = data.saved_at ? '<p class="small text-muted mb-0">'
+    + esc(__('Forecast saved: {0} SAST', [data.saved_at])) + '</p>' : '';
+  frappe.msgprint({ title, message: '<p class="text-muted">' + esc(data.site) + '</p>' + cards + source });
+}
+
+
 function renderMonthProdDaysHTML(frm) {
   const rows = frm.doc.month_prod_days || [];
   const wrapper = frm.get_field('month_prod_days_field').$wrapper;
@@ -2743,6 +2844,12 @@ function renderMonthProdDaysHTML(frm) {
 
       .mpp-edit { width:100px; padding:2px 4px; font-size:11px; }
       .mpp-readonly { color:#555; }
+      .mpp-weather-slot { display: inline; }
+      .mpp-weather-trigger { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px;
+        margin-left:2px; padding:0; vertical-align:middle; color:var(--blue-600,#247ac0);
+        background:transparent; border:0; border-radius:4px; cursor:pointer; }
+      .mpp-weather-trigger:hover { background:var(--control-bg); }
+
     </style>
   `;
 
@@ -2755,6 +2862,9 @@ function renderMonthProdDaysHTML(frm) {
 
     columns.forEach(col => {
       const val = row[col.fieldname] ?? '';
+      const forecast = col.fieldname === 'shift_start_date'
+        ? `<span class="mpp-weather-slot" data-row="${frappe.utils.escape_html(String(row.name)).replaceAll('"', '&quot;')}">${savedMPPWeatherHTML(frm, row)}</span>`
+        : '';
 
       if (col.editable) {
         const stepAttr = col.step ? `step="${col.step}"` : '';
@@ -2766,11 +2876,11 @@ function renderMonthProdDaysHTML(frm) {
               type="${col.inputType}"
               ${stepAttr}
               value="${val}"
-            />
+            />${forecast}
           </td>
         `;
       } else {
-        html += `<td class="mpp-readonly">${frappe.utils.escape_html(String(val))}</td>`;
+        html += `<td class="mpp-readonly">${frappe.utils.escape_html(String(val))}${forecast}</td>`;
       }
     });
 
@@ -2780,22 +2890,13 @@ function renderMonthProdDaysHTML(frm) {
   html += `</tbody></table></div>`;
   wrapper.html(html);
 
-  // Dynamically set sticky left offsets so the 2nd frozen column never overlaps
-  try {
-    const $wrap = wrapper.find('.mpp-days-wrap').get(0);
-    const th1 = wrapper.find('table.mpp-days thead th:nth-child(1)').get(0);
-    const th2 = wrapper.find('table.mpp-days thead th:nth-child(2)').get(0);
-    if ($wrap && th1 && th2) {
-      const w1 = Math.ceil(th1.getBoundingClientRect().width);
-      const w2 = Math.ceil(th2.getBoundingClientRect().width);
-      $wrap.style.setProperty('--mpp-col1w', `${w1}px`);
-      $wrap.style.setProperty('--mpp-col2w', `${w2}px`);
-    }
-  } catch (e) {
-    console.warn('MPP Days sticky width calc failed', e);
-  }
+  adjustMPPDaysStickyWidth(wrapper);
 
   // Single delegated handler (prevents duplicate bindings on rerender)
+  wrapper.off('click.mppweather').on('click.mppweather', '.mpp-weather-trigger', event => {
+    const rowName = event.currentTarget.closest('.mpp-weather-slot')?.dataset.row;
+    if (rowName) showSavedMPPWeather(frm, rowName);
+  });
   wrapper.off('change.mppdays');
   wrapper.on('change.mppdays', 'input.mpp-edit', function () {
     const $input = $(this);
@@ -2834,3 +2935,20 @@ function renderMonthProdDaysHTML(frm) {
 }
 
 
+
+function adjustMPPDaysStickyWidth(wrapper) {
+  // Dynamically set sticky left offsets so the 2nd frozen column never overlaps
+  try {
+    const $wrap = wrapper.find('.mpp-days-wrap').get(0);
+    const th1 = wrapper.find('table.mpp-days thead th:nth-child(1)').get(0);
+    const th2 = wrapper.find('table.mpp-days thead th:nth-child(2)').get(0);
+    if ($wrap && th1 && th2) {
+      const w1 = Math.ceil(th1.getBoundingClientRect().width);
+      const w2 = Math.ceil(th2.getBoundingClientRect().width);
+      $wrap.style.setProperty('--mpp-col1w', `${w1}px`);
+      $wrap.style.setProperty('--mpp-col2w', `${w2}px`);
+    }
+  } catch (e) {
+    console.warn('MPP Days sticky width calc failed', e);
+  }
+}

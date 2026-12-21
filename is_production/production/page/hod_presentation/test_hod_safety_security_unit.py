@@ -47,6 +47,9 @@ class TestHODSafetySecurity(unittest.TestCase):
             )
         )
 
+        self.enterContext(patch.object(hod, "_hod_safety_sources_installed", return_value=True))
+        self.enterContext(patch.object(frappe, "clear_last_message"))
+
         self.report_access = self.enterContext(
             patch.object(
                 hod.report,
@@ -106,13 +109,23 @@ class TestHODSafetySecurity(unittest.TestCase):
         self.resolve.assert_not_called()
         self.service.assert_not_called()
 
+    def test_hod_without_safety_role_gets_only_requested_site_totals(self):
+        self.resolve.side_effect = frappe.PermissionError("No Safety role")
+        with patch.object(hod, "_has_hod_safety_role", return_value=False), \
+             patch.object(she, "_get_hod_site_safety_totals", create=True) as totals:
+            totals.return_value = {"aggregate_only": True, "safe_days_sites": ["Gwab"]}
+            self.assertEqual(self.call_hod(), totals.return_value)
+            totals.assert_called_once_with(["Gwab"], date(2026, 6, 30))
+        self.service.assert_not_called()
+
     def test_safety_permission_denied(self):
         self.resolve.side_effect = (
             frappe.PermissionError("Denied")
         )
 
-        with self.assertRaises(frappe.PermissionError):
-            self.call_hod()
+        with patch.object(hod, "_has_hod_safety_role", return_value=True):
+            with self.assertRaises(frappe.PermissionError):
+                self.call_hod()
 
         self.service.assert_not_called()
 
