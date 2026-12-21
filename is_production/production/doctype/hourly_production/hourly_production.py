@@ -24,7 +24,7 @@ MPP_MTD_FIELDS = [
 
 
 
-def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None):
+def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None, include_details=False):
     if not location or not prod_date or not hour_slot or not truck_aliases:
         return {}
 
@@ -59,12 +59,12 @@ def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None):
             ["resolved_datetime", ">", start],
             ["open_closed", "=", "Open"],
         ],
-        fields=["asset_name", "breakdown_start_datetime", "resolved_datetime", "open_closed", "downtime_type"],
+        fields=["name", "asset_name", "breakdown_start_datetime", "resolved_datetime", "open_closed"],
         limit_page_length=0,
     )
 
     intervals = defaultdict(list)
-    breakdown_blocks = set()
+    record_assets = {}
     for record in records:
         status = (record.open_closed or "").strip().lower()
         if status == "open":
@@ -77,10 +77,8 @@ def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None):
         if began < observed_end and resolved > start and began < resolved:
             asset = aliases[record.asset_name]
             intervals[asset].append((began, resolved))
-            # Breakdown must be cleared before the end of the capture hour.
-            # An open breakdown blocks any hour it overlaps, even if it started mid-hour.
-            if record.downtime_type == "Breakdown" and (status == "open" or resolved >= end):
-                breakdown_blocks.add(asset)
+            if include_details:
+                record_assets[record.name] = asset
 
     observed_seconds = (observed_end - start).total_seconds()
     result = {}
@@ -89,14 +87,46 @@ def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None):
         if seconds:
             result[truck] = {
                 "seconds": seconds,
-                "blocked": truck in breakdown_blocks or seconds >= observed_seconds,
+                # Keep capture open if any elapsed portion of the slot was available.
+                "blocked": seconds >= observed_seconds,
             }
+    if record_assets:
+        _append_permitted_downtime_details(result, record_assets)
     return result
+
+
+def _append_permitted_downtime_details(status, record_assets):
+    """Expose a compact summary only for source records the user can read."""
+    doctype = "Plant Breakdown or Maintenance"
+    if not frappe.has_permission(doctype, "read"):
+        return
+    try:
+        records = frappe.get_list(
+            doctype,
+            filters={"name": ["in", sorted(record_assets)]},
+            fields=["name", "downtime_type", "failure_classification",
+                    "breakdown_start_datetime", "resolved_datetime", "open_closed"],
+            order_by="breakdown_start_datetime asc, name asc",
+            limit_page_length=0,
+        )
+    except frappe.PermissionError:
+        return
+
+    for record in records:
+        asset = record_assets[record.name]
+        if asset not in status:
+            continue
+        status[asset].setdefault("details", []).append({
+            "type": record.downtime_type,
+            "classification": record.failure_classification,
+            "start": record.breakdown_start_datetime,
+            "end": None if (record.open_closed or "").strip().lower() == "open" else record.resolved_datetime,
+        })
 
 
 @frappe.whitelist()
 def get_hourly_truck_downtime(location, prod_date, hour_slot, plan_name, production_name=None):
-    """Return only the capture status for trucks and excavators for a permitted site and hour."""
+    """Return capture status and readable downtime details for the permitted site and hour."""
     plan = frappe.get_doc("Monthly Production Planning", plan_name)
     plan.check_permission("read")
     day = getdate(prod_date)
@@ -130,7 +160,7 @@ def get_hourly_truck_downtime(location, prod_date, hour_slot, plan_name, product
     )
     truck_aliases = [(asset.name, asset.asset_name) for asset in assets] + saved_assets
     try:
-        return _truck_downtime(location, day, hour_slot, truck_aliases)
+        return _truck_downtime(location, day, hour_slot, truck_aliases, include_details=True)
     except ValueError:
         frappe.throw(_("Select a valid one-hour production slot."))
 

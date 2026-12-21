@@ -13,14 +13,20 @@ const translate = (value, args) => args ? value.replace('{0}', args[0]) : value;
 
 function fixture(call, online = true) {
     const alerts = [];
-    const UI = buildUI({call, show_alert: alert => alerts.push(alert)}, {onLine: online}, translate, {error() {}});
+    const UI = buildUI({
+        call,
+        show_alert: alert => alerts.push(alert),
+        utils: {escape_html: value => String(value).replaceAll('<', '&lt;').replaceAll('>', '&gt;')},
+        datetime: {str_to_user: value => value},
+    }, {onLine: online}, translate, {error() {}});
     const ui = new UI();
     const input = {disabled: false};
     const badge = {};
     const truck = {name: 'row', asset_name_truck: 'ADT1', asset_name_shoval: 'EX1', loads: 0};
     const card = {dataset: {rowName: 'row'}, style: {},
         querySelector: sel => ({'.truck-loads': input, '.truck-pbm-icon': {}})[sel]};
-    const excavator = {dataset: {excavatorName: 'EX1'}, style: {}, querySelector: () => ({})};
+    const excavatorIcon = {};
+    const excavator = {dataset: {excavatorName: 'EX1'}, style: {}, querySelector: () => excavatorIcon};
     const wrap = {
         querySelector: () => badge,
         querySelectorAll: sel => ({'.truck-block': [card], '.excavator-block[data-excavator-name]': [excavator]})[sel] || [],
@@ -28,11 +34,11 @@ function fixture(call, online = true) {
     ui.frm = {is_new: () => true, fields_dict: {dnd_html_excavator_ui: {$wrapper: [wrap]}},
         doc: {name: 'local', location: 'Kriel Rehabilitation', prod_date: '2026-12-18', hour_slot: '09:00-10:00',
             month_prod_planning: 'MPP', truck_loads: [truck]}};
-    return {ui, input, badge, excavator, alerts};
+    return {ui, input, badge, excavator, excavatorIcon, alerts};
 }
 
-test('assigned excavator breakdown locks card Loads', async () => {
-    const f = fixture(async () => ({message: {EX1: {seconds: 900, blocked: true}}}));
+test('full-hour downtime on the assigned excavator locks card Loads', async () => {
+    const f = fixture(async () => ({message: {EX1: {seconds: 3600, blocked: true}}}));
     await f.ui.refreshTruckDowntime();
     assert.equal(f.input.disabled, true);
     assert.equal(f.excavator.style.filter, 'grayscale(1)');
@@ -97,6 +103,7 @@ test('new hour rechecks late allocations and the refresh button preserves edits'
     const Loader = new Function('$', '__', 'console', 'return class {' + load + '}')(
         container, translate, {log() {}, error(error) { throw error; }}
     );
+    Loader.prototype.hideEquipmentDowntimeCards = () => {};
     f.ui.loadUI = Loader.prototype.loadUI;
     f.ui.getAssetsByCategory = async () => [];
     f.ui.getHourlyExcludedAssets = async () => new Set();
@@ -118,4 +125,49 @@ test('new hour rechecks late allocations and the refresh button preserves edits'
     assert.equal(f.input.disabled, false);
     assert.deepEqual(f.ui.frm.doc, before);
     assert.equal(f.alerts.length, 1);
+});
+
+test('manual refresh shows partial downtime without greying the excavator or losing loads', async () => {
+    const f = fixture(async () => ({message: {
+        EX1: {seconds: 2400, blocked: false},
+        ADT1: {seconds: 3540, blocked: false},
+    }}));
+    Object.assign(f.ui.frm.doc.truck_loads[0], {loads: 4, geo_mat_layer_truck: 'Midburden'});
+    const before = structuredClone(f.ui.frm.doc);
+    await f.ui.refreshTruckDowntime({manual: true});
+    assert.equal(f.input.disabled, false);
+    assert.equal(f.excavator.style.filter, '');
+    assert.equal(f.excavatorIcon.hidden, false);
+    assert.match(f.ui.equipmentDowntimeCard(f.ui.getEquipmentDowntime('EX1')), /40 min down/);
+    assert.deepEqual(f.ui.frm.doc, before);
+});
+
+test('downtime icon hover and focus show only the readable summary for that machine', async () => {
+    const f = fixture(async () => ({message: {
+        EX1: {seconds: 2400, blocked: false, details: [{
+            type: 'Breakdown', classification: '<Cooling>', start: '2026-12-21 10:20:00',
+            end: '2026-12-21 11:03:00', resolution_summary: 'Internal note',
+        }]},
+        ADT1: {seconds: 3600, blocked: true, details: [{
+            type: 'Breakdown', classification: 'Hydraulic', start: '2026-12-21 09:30:00', end: null,
+        }]},
+    }}));
+    await f.ui.refreshTruckDowntime();
+    const wrapper = f.ui.frm.fields_dict.dnd_html_excavator_ui.$wrapper;
+    let options;
+    wrapper.popover = settings => { options = settings; };
+    wrapper.on = () => {};
+    f.ui.setupEquipmentDowntimeCards();
+    assert.equal(options.trigger, 'hover focus');
+    assert.equal(options.container, 'body');
+    const popup = asset => options.content.call({dataset: {downtimeAsset: asset}});
+    const summary = popup('EX1');
+    assert.match(summary, /40 min down/);
+    assert.match(summary, /&lt;Cooling&gt;/);
+    assert.match(summary, /10:20:00/);
+    assert.match(summary, /11:03:00/);
+    assert.doesNotMatch(summary, /<Cooling>|Internal note|Hydraulic/);
+    assert.match(popup('ADT1'), /Hydraulic/);
+    assert.match(popup('ADT1'), /Still open/);
+    assert.equal(popup('unavailable'), '');
 });

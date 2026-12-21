@@ -27,15 +27,89 @@ class TestHourlyEquipmentDowntime(unittest.TestCase):
         with patch.object(hourly.frappe, "get_all", return_value=rows) as read:
             result = hourly._truck_downtime("Kriel Rehabilitation", "2026-12-18", "09:00-10:00", keys,
                 now=datetime(2026,12,18,12))
-        self.assertTrue(result["ADT1"]["blocked"])
-        self.assertTrue(result["EX1"]["blocked"])
-        self.assertTrue(result["EX2"]["blocked"])
+        self.assertEqual(result["ADT1"], {"seconds": 2700, "blocked": False})
+        self.assertEqual(result["EX1"], {"seconds": 2400, "blocked": False})
+        self.assertEqual(result["EX2"], {"seconds": 2400, "blocked": False})
         self.assertFalse(result["EX3"]["blocked"])
         self.assertNotIn("ADT2", result)
         self.assertFalse(result["ADT3"]["blocked"])
         self.assertNotIn("ADT4", result)
         self.assertTrue(result["ADT5"]["blocked"])
         self.assertEqual(read.call_args.kwargs["filters"]["location"], "Kriel Rehabilitation")
+
+    def test_cross_hour_breakdown_and_one_available_minute(self):
+        rows = [
+            event("EX016", "2026-12-21 10:20:00", "2026-12-21 11:03:00"),
+            event("ADT1", "2026-12-21 10:01:00"),
+            event("FULL", "2026-12-21 10:00:00"),
+            event("UNION", "2026-12-21 09:50:00", "2026-12-21 10:40:00"),
+            event("UNION", "2026-12-21 10:30:00", "2026-12-21 11:05:00", "Planned Maintenance"),
+        ]
+        keys = [(r.asset_name, None) for r in rows]
+        with patch.object(hourly.frappe, "get_all", return_value=rows):
+            def check(slot, now=datetime(2026, 12, 21, 12)):
+                return hourly._truck_downtime("Uitgevallen", "2026-12-21", slot, keys, now=now)
+
+            first = check("10:00-11:00")
+            self.assertEqual(first["EX016"], {"seconds": 2400, "blocked": False})
+            self.assertEqual(first["ADT1"], {"seconds": 3540, "blocked": False})
+            self.assertEqual(first["FULL"], {"seconds": 3600, "blocked": True})
+            self.assertEqual(first["UNION"], {"seconds": 3600, "blocked": True})
+            second = check("11:00-12:00")
+            self.assertEqual(second["EX016"], {"seconds": 180, "blocked": False})
+            self.assertTrue(second["ADT1"]["blocked"])
+            live = check("10:00-11:00", now=datetime(2026, 12, 21, 10, 15))
+            self.assertEqual(live["ADT1"], {"seconds": 840, "blocked": False})
+            self.assertEqual(live["FULL"], {"seconds": 900, "blocked": True})
+
+    def test_save_validation_accepts_partial_downtime_for_either_machine(self):
+        load = SimpleNamespace(name="row", idx=1, asset_name_truck="ADT1", truck_plant_no="ADT1",
+            asset_name_shoval="EX016", excavator_plant_no="EX016", loads=4)
+        doc = Mock(location="Uitgevallen", prod_date="2026-12-21", hour_slot="10:00-11:00", truck_loads=[load])
+        doc.get_doc_before_save.return_value = None
+        rows = [
+            event("EX016", "2026-12-21 10:20:00", "2026-12-21 11:03:00"),
+            event("ADT1", "2026-12-21 10:01:00"),
+        ]
+        with (patch.object(hourly.frappe, "get_all", return_value=rows),
+              patch.object(hourly, "now_datetime", return_value=datetime(2026, 12, 21, 12)),
+              patch.object(hourly.frappe, "throw") as reject):
+            hourly.HourlyProduction.validate_truck_downtime_loads(doc)
+            doc.get_doc_before_save.return_value = SimpleNamespace(
+                location=doc.location, prod_date=doc.prod_date, hour_slot=doc.hour_slot,
+                truck_loads=[SimpleNamespace(**{**vars(load), "loads": 3})],
+            )
+            hourly.HourlyProduction.validate_truck_downtime_loads(doc)
+        reject.assert_not_called()
+
+    def test_summary_is_permission_filtered_without_changing_downtime(self):
+        opened = event("EX016", "2026-12-21 10:20:00")
+        hidden = event("EX016", "2026-12-21 09:55:00", "2026-12-21 10:10:00")
+        opened.name, hidden.name = "permitted", "restricted"
+        fields = dict(
+            name=opened.name, downtime_type="Breakdown", failure_classification="Cooling System",
+            breakdown_start_datetime=opened.breakdown_start_datetime, resolved_datetime=None, open_closed="Open",
+        )
+        with (patch.object(hourly.frappe, "get_all", return_value=[opened, hidden]),
+              patch.object(hourly.frappe, "has_permission", return_value=True),
+              patch.object(hourly.frappe, "get_list", return_value=[hourly.frappe._dict(fields)]) as allowed):
+            result = hourly._truck_downtime("Uitgevallen", "2026-12-21", "10:00-11:00",
+                [("EX016", None)], now=datetime(2026, 12, 21, 12), include_details=True)
+        self.assertEqual(set(allowed.call_args.kwargs["filters"]["name"][1]), {"permitted", "restricted"})
+        self.assertEqual(result["EX016"], {"seconds": 3000, "blocked": False, "details": [{
+            "type": "Breakdown", "classification": "Cooling System",
+            "start": "2026-12-21 10:20:00", "end": None,
+        }]})
+
+    def test_card_permission_denial_does_not_disable_capture(self):
+        row = event("EX016", "2026-12-21 10:20:00", "2026-12-21 11:03:00")
+        row.name = "private-record"
+        with (patch.object(hourly.frappe, "get_all", return_value=[row]),
+              patch.object(hourly.frappe, "has_permission", return_value=True),
+              patch.object(hourly.frappe, "get_list", side_effect=hourly.frappe.PermissionError)):
+            result = hourly._truck_downtime("Uitgevallen", "2026-12-21", "10:00-11:00",
+                [("EX016", None)], now=datetime(2026, 12, 21, 12), include_details=True)
+        self.assertEqual(result["EX016"], {"seconds": 2400, "blocked": False})
 
     def validate(self, old=None, *, blocked="EX1"):
         self.doc = Mock(location="Kriel Rehabilitation", prod_date="2026-12-18", hour_slot="09:00-10:00")
@@ -52,6 +126,7 @@ class TestHourlyEquipmentDowntime(unittest.TestCase):
 
     def setUp(self):
         self.errors = []
+        self.enterContext(patch.object(hourly, "_", side_effect=lambda message: message))
 
     def test_breakdown_excavator_rejects_new_loads(self):
         status = self.validate()
