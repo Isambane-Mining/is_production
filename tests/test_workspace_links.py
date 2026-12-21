@@ -3,6 +3,7 @@
 Run with: python -m unittest tests.test_workspace_links
 """
 
+import html
 import json
 import re
 import unittest
@@ -59,14 +60,18 @@ def content(doc):
 	return json.loads(doc["content"])
 
 
-def sections(doc):
-	"""Return {h2 section title: [blocks under it]} in page order."""
+def sections(doc, size="h2"):
+	"""Return {title: [blocks under it]} in page order: h2 for the sections, h4 for the topics in them."""
 	out = {}
 	for b in content(doc):
-		if b["type"] == "header" and 'class="h2"' in b["data"]["text"]:
-			out[re.sub(r"<[^>]+>", "", b["data"]["text"])] = []
+		text = b["data"].get("text", "")
+		if b["type"] == "header" and f'class="{size}"' in text:
+			out[html.unescape(re.sub(r"<[^>]+>", "", text))] = []
+		elif b["type"] == "header" and 'class="h2"' in text:
+			out[None] = []
 		elif out:
 			out[list(out)[-1]].append(b)
+	out.pop(None, None)
 	return out
 
 
@@ -124,16 +129,15 @@ class TestWorkspaceLinks(unittest.TestCase):
 						self.assertNotIn("(Capture)", entry["label"])
 
 	def test_production_sections(self):
+		doc = load("production")
+		self.assertEqual(list(sections(doc)), ["Capture", "Reports & Dashboards", "Settings & Retired"])
 		self.assertEqual(
-			list(sections(load("production"))),
+			list(sections(doc, "h4")),
 			[
-				"Capture",
 				"Production and Productivity",
 				"Excavators and Volumes",
 				"Availability and Breakdowns",
 				"Diesel",
-				"Settings",
-				"Unfinished",
 			],
 		)
 
@@ -162,10 +166,10 @@ class TestWorkspaceLinks(unittest.TestCase):
 		targets += [(s["type"], s["link_to"]) for s in doc["shortcuts"]]
 		self.assertEqual(len(targets), len(set(targets)))
 
-	def test_production_tiles_come_before_the_cards_of_their_section(self):
-		for name, blocks in sections(load("production")).items():
+	def test_production_tiles_come_before_the_cards_of_their_topic(self):
+		for name, blocks in sections(load("production"), "h4").items():
 			kinds = [b["type"] for b in blocks if b["type"] in ("shortcut", "card")]
-			with self.subTest(section=name):
+			with self.subTest(topic=name):
 				self.assertEqual(kinds, sorted(kinds, key=lambda k: k == "card"))
 
 	def test_capture_cards_hold_only_doctypes(self):
@@ -179,8 +183,8 @@ class TestWorkspaceLinks(unittest.TestCase):
 				with self.subTest(link=e["label"]):
 					self.assertEqual(e["link_type"], "DocType")
 
-	def test_production_efficiency_tile_last_in_its_section(self):
-		blocks = sections(load("production"))["Production and Productivity"]
+	def test_production_efficiency_tile_last_in_its_topic(self):
+		blocks = sections(load("production"), "h4")["Production and Productivity"]
 		tiles = [b["data"]["shortcut_name"] for b in blocks if b["type"] == "shortcut"]
 		self.assertEqual(tiles[-1], "Production Efficiency (Weekly)")
 
