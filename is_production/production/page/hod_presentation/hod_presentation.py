@@ -1,5 +1,8 @@
 """Desk Page entry point; the report remains the calculation and permission owner."""
+from datetime import date
+
 import frappe
+from frappe import _
 
 from is_production.production.report.hod_presentation import hod_presentation as report
 from is_production.production.report.hod_presentation.hod_presentation import build_grid_data, render_grids
@@ -172,10 +175,30 @@ def get_hod_month_end_gauge_averages(
     return averages
 
 
+def resolve_hod_date_override(filters):
+    """Keep the standard reporting dates unless both manual dates are supplied."""
+    result = frappe._dict(filters or {})
+    start = result.get("override_start_date")
+    end = result.get("override_end_date")
+    if not start and not end:
+        return result
+    if not start or not end:
+        frappe.throw(_("Enter both override dates, or clear both to use the standard dates."))
+    try:
+        start_date, end_date = date.fromisoformat(str(start)), date.fromisoformat(str(end))
+    except ValueError:
+        frappe.throw(_("Enter valid override dates."))
+    if start_date > end_date:
+        frappe.throw(_("Override Start Date must be on or before Override End Date."))
+    result.update(start_date=start_date.isoformat(), end_date=end_date.isoformat())
+    return result
+
+
 @frappe.whitelist()
 def get_data(filters=None):
     report.check_report_access()
-    filters = frappe.parse_json(filters) if isinstance(filters, str) else filters
+    filters = resolve_hod_date_override(frappe.parse_json(filters) if isinstance(filters, str) else filters)
+    has_override = bool(filters.get('override_start_date'))
     # Frappe Script Reports return columns/result plus optional metadata. The
     # empty HOD result has two fields; a populated result has five. Keep both.
     fields = ('columns', 'result', 'message', 'chart', 'report_summary', 'skip_total_row')
@@ -267,7 +290,7 @@ def get_data(filters=None):
                 row['engineering']['downtime_contributors'] = (
                     get_hod_breakdown_summary(
                         site=row['site'],
-                        start_date=monthly_plan.prod_month_start_date,
+                        start_date=row['start_date'] if has_override else monthly_plan.prod_month_start_date,
                         end_date=row['end_date'],
                         machines=eligible_downtime_machines,
                         all_classifications=True,

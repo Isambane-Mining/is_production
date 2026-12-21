@@ -127,6 +127,24 @@ const HOD_PRESENTATION_FILTERS = [
         }
     ];
 
+const HOD_PRESENTATION_OVERRIDE_FILTERS = [
+    {fieldname: "override_start_date", label: __("Start Date"), fieldtype: "Date"},
+    {fieldname: "override_end_date", label: __("End Date"), fieldtype: "Date"},
+];
+
+function hodResolvePresentationDates(filters) {
+    const start = filters.override_start_date || "";
+    const end = filters.override_end_date || "";
+    if (!start && !end) return {start_date: "", end_date: filters.end_date};
+    if (!start || !end) {
+        return {error: __("Enter both override dates, or clear both to use the standard dates.")};
+    }
+    if (start > end) {
+        return {error: __("Override Start Date must be on or before Override End Date.")};
+    }
+    return {start_date: start, end_date: end};
+}
+
 frappe.pages["hod-presentation"].on_page_load = function (wrapper) {
     wrapper.hod_presentation = new HodPresentationPage(wrapper);
 };
@@ -162,14 +180,27 @@ class HodPresentationPage {
         this.sequence = 0;
         this.applying_filters = true;
         const $filters = $('<div class="hod-page-filters row"></div>').appendTo(this.page.main);
-        for (const definition of HOD_PRESENTATION_FILTERS) {
+        const $override = $('<fieldset class="hod-date-override"></fieldset>')
+            .css({border: "1px solid var(--border-color, #dce3ed)", borderRadius: "8px", padding: "8px 14px", margin: "12px 0"})
+            .appendTo(this.page.main);
+        $('<legend></legend>')
+            .css({width: "auto", padding: "0 6px", margin: 0, fontSize: "14px", fontWeight: 700, border: 0})
+            .text(__("Override dates for all sites"))
+            .appendTo($override);
+        $('<div class="text-muted small"></div>').text(
+            __("Leave both blank to use the standard dates. For Production and Engineering, choose dates within every selected site's planning period.")
+        ).appendTo($override);
+        const $overrideFields = $('<div class="row"></div>').appendTo($override);
+        const addFilter = (definition, parent) => {
             const control = frappe.ui.form.make_control({
-                parent: $('<div class="col-sm-6 col-lg-3"></div>').appendTo($filters),
+                parent: $('<div class="col-sm-6 col-lg-3"></div>').appendTo(parent),
                 df: {...definition, onchange: () => this.filter_changed(definition.fieldname)},
                 render_input: true
             });
             this.filters[definition.fieldname] = control;
-        }
+        };
+        HOD_PRESENTATION_FILTERS.forEach(definition => addFilter(definition, $filters));
+        HOD_PRESENTATION_OVERRIDE_FILTERS.forEach(definition => addFilter(definition, $overrideFields));
         this.$status = $('<div class="hod-page-status text-muted" role="status"></div>').appendTo(this.page.main);
         this.$content = $('<div class="hod-page-content"></div>').appendTo(this.page.main);
         this.view = {
@@ -237,6 +268,7 @@ class HodPresentationPage {
         this.$download.prop("disabled", true);
         this.$content.empty();
         this.view.data = [];
+        this.view.dateRange = null;
         this.$status.text(__("Loading HOD Presentation…"));
         try {
             const presentationType =
@@ -250,7 +282,12 @@ class HodPresentationPage {
                 return;
             }
 
-            if (!filters.end_date ||
+            const period = hodResolvePresentationDates(filters);
+            if (period.error) {
+                this.$status.text(period.error);
+                return;
+            }
+            if (!period.end_date ||
                 !normaliseHodSites(filters.site).length) {
                 this.$status.text(__(
                     "Select at least one site and an End Date."
@@ -258,6 +295,7 @@ class HodPresentationPage {
                 return;
             }
 
+            this.view.dateRange = period;
             let safetyData = null;
 
             const all = presentationType === "All";
@@ -269,7 +307,7 @@ class HodPresentationPage {
                         sites: JSON.stringify(
                             normaliseHodSites(filters.site)
                         ),
-                        end_date: filters.end_date,
+                        end_date: period.end_date,
                         selected_sites_only: 1
                     },
                     freeze: false
@@ -2946,7 +2984,7 @@ function hodSheMonthlyLogs(safetyData) {
 
 function hodSafetyPlaceholder(view, safetyData) {
     const endDateRaw =
-        view.get_filter_value('end_date') || '';
+        view.dateRange?.end_date || view.get_filter_value('end_date') || '';
 
     const sitesRaw = normaliseHodSites(
         view.get_filter_value('site')
@@ -3178,6 +3216,7 @@ async function downloadHodPresentation(view) {
         frappe.msgprint(__("Refresh the presentation to load all selected sites."));
         return;
     }
+    const exportDates = view.dateRange || {end_date: view.get_filter_value("end_date")};
     frappe.dom.freeze(__('Generating presentation…'));
     try {
         await frappe.require('/assets/is_production/js/html-to-image.js');
@@ -3395,7 +3434,7 @@ async function downloadHodPresentation(view) {
                         )
                         : boards.map(b => b.dataset.site)
                 ).join(' / '),
-                start_date:view.get_filter_value('start_date'),end_date:view.get_filter_value('end_date')},freeze:false
+                start_date:exportDates.start_date, end_date:exportDates.end_date},freeze:false
         });
         downloadHodBase64File(response.message.content,response.message.filename);
     } catch (error) {
