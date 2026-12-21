@@ -18,12 +18,13 @@
    "default": "0"
   },
   {
-   "fieldname": "send_time",
-   "label": "Send time (SAST)",
-   "fieldtype": "Time",
    "default": "06:20:00",
-   "reqd": 1,
-   "description": "Reports cover the previous production day from 06:00 to 06:00."
+   "description": "Reports cover the previous production day from 06:00 to 06:00.",
+   "fieldname": "send_time",
+   "fieldtype": "Time",
+   "in_list_view": 1,
+   "label": "Send time (SAST)",
+   "reqd": 1
   },
   {
    "fieldname": "delivery_site",
@@ -43,10 +44,38 @@
  "issingle": 1,
  "permissions": [
   {
-   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
    "read": 1,
-   "write": 1,
-   "create": 1
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Information Officer",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Production Area Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Production Manager",
+   "share": 1,
+   "write": 1
   }
  ]
 }
