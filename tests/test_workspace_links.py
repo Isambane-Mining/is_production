@@ -128,6 +128,23 @@ class TestWorkspaceLinks(unittest.TestCase):
 					elif entry["link_to"] in NOT_CAPTURE:
 						self.assertNotIn("(Capture)", entry["label"])
 
+	def test_availability_and_utilisation_set(self):
+		# the Production and Engineering workspaces both carry this set; change it in both apps
+		doc = load("production")
+		targets = {e.get("link_to") for e in doc["links"]} | {s["link_to"] for s in doc["shortcuts"]}
+		wanted = {
+			"daily-availability-and-utilization-dashboard",
+			"weekly-availability-",
+			"Availability and Utilisation Month End Report",
+			"Availability and Utilisation Engine",
+			"Availability and Utilisation Engine (24)",
+			"Availability and utilization Asset timeline",
+			"Availability & Utilisation- Monthly",
+			"Total Worked Hours vs Production Hours",
+			"Avail and Util summary",
+		}
+		self.assertEqual(wanted - targets, set())
+
 	def test_production_sections(self):
 		doc = load("production")
 		self.assertEqual(list(sections(doc)), ["Capture", "Reports & Dashboards", "Settings & Retired"])
@@ -201,23 +218,6 @@ class TestWorkspaceLinks(unittest.TestCase):
 		reports = {e["link_to"] for e in doc["links"] if e["type"] == "Link" and e["link_type"] == "Report"}
 		self.assertTrue(shown)
 		self.assertEqual(reports & shown, set())
-
-	def test_availability_and_utilisation_set(self):
-		# the Production and Engineering workspaces both carry this set; change it in both apps
-		doc = load("production")
-		targets = {e.get("link_to") for e in doc["links"]} | {s["link_to"] for s in doc["shortcuts"]}
-		wanted = {
-			"daily-availability-and-utilization-dashboard",
-			"weekly-availability-",
-			"Availability and Utilisation Month End Report",
-			"Availability and Utilisation Engine",
-			"Availability and Utilisation Engine (24)",
-			"Availability and utilization Asset timeline",
-			"Availability & Utilisation- Monthly",
-			"Total Worked Hours vs Production Hours",
-			"Avail and Util summary",
-		}
-		self.assertEqual(wanted - targets, set())
 
 	def test_production_links_are_not_pages(self):
 		# pages are dashboard tiles; the cards hold forms and reports
