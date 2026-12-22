@@ -1,12 +1,12 @@
 {
  "charts": [],
- "content": "[{\"id\": \"hdr01\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h2\\\"><b>Capture</b></span>\", \"col\": 12}}, {\"id\": \"par02\", \"type\": \"paragraph\", \"data\": {\"text\": \"<span class=\\\"text-muted\\\">Forms filled in every shift by the control room and clerks.</span>\", \"col\": 12}}, {\"id\": \"cd03\", \"type\": \"card\", \"data\": {\"card_name\": \"Hourly Capture\", \"col\": 4}}, {\"id\": \"cd04\", \"type\": \"card\", \"data\": {\"card_name\": \"Breakdowns and Equipment Capture\", \"col\": 4}}, {\"id\": \"cd05\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel Capture\", \"col\": 4}}, {\"id\": \"sp06\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"cd07\", \"type\": \"card\", \"data\": {\"card_name\": \"Planning Capture\", \"col\": 4}}, {\"id\": \"sp08\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"hdr09\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h2\\\"><b>Reports &amp; Dashboards</b></span>\", \"col\": 12}}, {\"id\": \"par10\", \"type\": \"paragraph\", \"data\": {\"text\": \"<span class=\\\"text-muted\\\">Dashboards first, then the reports, by topic.</span>\", \"col\": 12}}, {\"id\": \"hdr11\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h3\\\"><b>Production and Productivity</b></span>\", \"col\": 12}}, {\"id\": \"sc12\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Dashboard\", \"col\": 4}}, {\"id\": \"sc13\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Hourly Dashboard\", \"col\": 4}}, {\"id\": \"sc14\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Weekly Production Dashboard\", \"col\": 4}}, {\"id\": \"sc15\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"HOD Hourly Productivity Analysis\", \"col\": 4}}, {\"id\": \"sc16\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Hourly Productivity Summary\", \"col\": 4}}, {\"id\": \"sc17\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"ADT Hourly Productivity\", \"col\": 4}}, {\"id\": \"sc18\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"HOD Presentation\", \"col\": 4}}, {\"id\": \"sc19\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Efficiency\", \"col\": 4}}, {\"id\": \"sp20\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"cd21\", \"type\": \"card\", \"data\": {\"card_name\": \"Productivity Reports\", \"col\": 4}}, {\"id\": \"hdr22\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h3\\\"><b>Excavators and Volumes</b></span>\", \"col\": 12}}, {\"id\": \"sc23\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Excavator Production\", \"col\": 4}}, {\"id\": \"sc24\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Site Volume Tracking\", \"col\": 4}}, {\"id\": \"sc25\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Site Volume Graphs\", \"col\": 4}}, {\"id\": \"sc26\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Hauling Distance\", \"col\": 4}}, {\"id\": \"sp27\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"cd28\", \"type\": \"card\", \"data\": {\"card_name\": \"Excavator Reports\", \"col\": 4}}, {\"id\": \"hdr29\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h3\\\"><b>Availability and Breakdowns</b></span>\", \"col\": 12}}, {\"id\": \"sc30\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Daily A&U Engine Dashboard\", \"col\": 4}}, {\"id\": \"sc31\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Control Room Corrections\", \"col\": 4}}, {\"id\": \"sc32\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Bell Data Health\", \"col\": 4}}, {\"id\": \"sp33\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"cd34\", \"type\": \"card\", \"data\": {\"card_name\": \"Availability and Utilisation\", \"col\": 4}}, {\"id\": \"cd35\", \"type\": \"card\", \"data\": {\"card_name\": \"Breakdowns and Lost Hours\", \"col\": 4}}, {\"id\": \"cd36\", \"type\": \"card\", \"data\": {\"card_name\": \"Equipment Hours\", \"col\": 4}}, {\"id\": \"hdr37\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h3\\\"><b>Diesel</b></span>\", \"col\": 12}}, {\"id\": \"sc38\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Diesel Cap\", \"col\": 4}}, {\"id\": \"sp39\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"cd40\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel Reports\", \"col\": 4}}, {\"id\": \"sp41\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"hdr42\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h2\\\"><b>Settings &amp; Retired</b></span>\", \"col\": 12}}, {\"id\": \"par43\", \"type\": \"paragraph\", \"data\": {\"text\": \"<span class=\\\"text-muted\\\">Setup lists, and forms that are not in use.</span>\", \"col\": 12}}, {\"id\": \"cd44\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Settings\", \"col\": 4}}, {\"id\": \"cd45\", \"type\": \"card\", \"data\": {\"card_name\": \"Drilling\", \"col\": 4}}, {\"id\": \"cd46\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel Reconciliation\", \"col\": 4}}]",
+ "content": "[{\"id\": \"hdr01\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h1\\\"\\u003eProduction\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"hdr02\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h3\\\"\\u003eDashboards\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"sc04\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Dashboard\", \"col\": 4}}, {\"id\": \"sc05\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Daily A&U Engine Dashboard\", \"col\": 4}}, {\"id\": \"sc06\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Hourly Dashboard\", \"col\": 4}}, {\"id\": \"sc07\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"HOD Hourly Productivity Analysis\", \"col\": 4}}, {\"id\": \"sc08\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Hourly Productivity Summary\", \"col\": 4}}, {\"id\": \"sc09\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"ADT Hourly Productivity\", \"col\": 4}}, {\"id\": \"sc10\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Excavator Production\", \"col\": 4}}, {\"id\": \"sc11\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Weekly Production Dashboard\", \"col\": 4}}, {\"id\": \"sc12\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"HOD Presentation\", \"col\": 4}}, {\"id\": \"sc13\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Site Volume Tracking\", \"col\": 4}}, {\"id\": \"sc14\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Site Volume Graphs\", \"col\": 4}}, {\"id\": \"sc15\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Hauling Distance\", \"col\": 4}}, {\"id\": \"sc16\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Bell Data Health\", \"col\": 4}}, {\"id\": \"sc17\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Diesel Cap\", \"col\": 4}}, {\"id\": \"sc18\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Control Room Correction Dashboard\", \"col\": 4}}, {\"id\": \"sc03\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Production Efficiency (Weekly)\", \"col\": 4}}, {\"id\": \"sp19\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"hdr20\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h3\\\"\\u003eCapture\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"cd21\", \"type\": \"card\", \"data\": {\"card_name\": \"Hourly Capture\", \"col\": 4}}, {\"id\": \"cd22\", \"type\": \"card\", \"data\": {\"card_name\": \"Breakdowns and Equipment Capture\", \"col\": 4}}, {\"id\": \"cd23\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel Capture\", \"col\": 4}}, {\"id\": \"sp24\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"cd25\", \"type\": \"card\", \"data\": {\"card_name\": \"Planning Capture\", \"col\": 4}}, {\"id\": \"sp26\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"hdr27\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h3\\\"\\u003eReports\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"cd28\", \"type\": \"card\", \"data\": {\"card_name\": \"Breakdowns and Lost Hours\", \"col\": 4}}, {\"id\": \"cd29\", \"type\": \"card\", \"data\": {\"card_name\": \"Equipment Hours\", \"col\": 4}}, {\"id\": \"cd30\", \"type\": \"card\", \"data\": {\"card_name\": \"Availability and Utilisation\", \"col\": 4}}, {\"id\": \"sp31\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"cd32\", \"type\": \"card\", \"data\": {\"card_name\": \"Productivity\", \"col\": 4}}, {\"id\": \"cd33\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel\", \"col\": 4}}, {\"id\": \"cd34\", \"type\": \"card\", \"data\": {\"card_name\": \"Excavators and Volumes\", \"col\": 4}}, {\"id\": \"sp35\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"hdr36\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h3\\\"\\u003eSettings\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"cd37\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Settings\", \"col\": 4}}, {\"id\": \"sp38\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"hdr39\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h3\\\"\\u003eUnfinished\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"cd40\", \"type\": \"card\", \"data\": {\"card_name\": \"Drilling\", \"col\": 4}}, {\"id\": \"cd41\", \"type\": \"card\", \"data\": {\"card_name\": \"Diesel Reconciliation\", \"col\": 4}}]",
  "creation": "2024-07-29 15:25:05.760313",
  "custom_blocks": [],
  "docstatus": 0,
  "doctype": "Workspace",
  "for_user": "",
- "hide_custom": 1,
+ "hide_custom": 0,
  "icon": "arrow-up-right",
  "idx": 11,
  "indicator_color": "green",
@@ -153,182 +153,6 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Planning Capture",
-   "link_count": 2,
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Card Break"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Monthly Production Planning (Capture)",
-   "link_count": 0,
-   "link_to": "Monthly Production Planning",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Dashboard Inputs (Capture)",
-   "link_count": 0,
-   "link_to": "Define Monthly Production",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Productivity Reports",
-   "link_count": 6,
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Card Break"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Daily Reporting",
-   "link_count": 0,
-   "link_to": "Daily Reporting",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Rates per Hour",
-   "link_count": 0,
-   "link_to": "Productivity",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "HOD Presentation Report",
-   "link_count": 0,
-   "link_to": "HOD Presentation",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Weekly Report",
-   "link_count": 0,
-   "link_to": "Weekly Report",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Truck and Shovel Productivity",
-   "link_count": 0,
-   "link_to": "Truck and Shovel Productivity",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Number of ADTs",
-   "link_count": 0,
-   "link_to": "Number of ADT's",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Excavator Reports",
-   "link_count": 2,
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Card Break"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Excavator Loads Per Hour",
-   "link_count": 0,
-   "link_to": "Excavator Loads Per Hour",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Team Production",
-   "link_count": 0,
-   "link_to": "Production Shift Teams",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Availability and Utilisation",
-   "link_count": 4,
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Card Break"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "A&U Summary",
-   "link_count": 0,
-   "link_to": "Availability and Utilisation Month End Report",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Availability and Utilisation Full Version",
-   "link_count": 0,
-   "link_to": "Availability and Utilisation Engine",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Worked Hours vs Production Hours",
-   "link_count": 0,
-   "link_to": "Total Worked Hours vs Production Hours",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Availability and Utilisation Summary",
-   "link_count": 0,
-   "link_to": "Avail and Util summary",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
    "label": "Breakdowns and Lost Hours",
    "link_count": 2,
    "link_type": "DocType",
@@ -397,8 +221,126 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Diesel Reports",
-   "link_count": 5,
+   "label": "Availability and Utilisation",
+   "link_count": 4,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "A&U Summary",
+   "link_count": 0,
+   "link_to": "Availability and Utilisation Month End Report",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Availability and Utilisation Full Version",
+   "link_count": 0,
+   "link_to": "Availability and Utilisation Engine",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Worked Hours vs Production Hours",
+   "link_count": 0,
+   "link_to": "Total Worked Hours vs Production Hours",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Availability and Utilisation Summary",
+   "link_count": 0,
+   "link_to": "Avail and Util summary",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Productivity",
+   "link_count": 6,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Daily Reporting",
+   "link_count": 0,
+   "link_to": "Daily Reporting",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Rates per Hour",
+   "link_count": 0,
+   "link_to": "Productivity",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "HOD Presentation Report",
+   "link_count": 0,
+   "link_to": "HOD Presentation",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Weekly Report",
+   "link_count": 0,
+   "link_to": "Weekly Report",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Truck and Shovel Productivity",
+   "link_count": 0,
+   "link_to": "Truck and Shovel Productivity",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Number of ADTs",
+   "link_count": 0,
+   "link_to": "Number of ADT's",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Diesel",
+   "link_count": 6,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -409,6 +351,16 @@
    "label": "Diesel Usage Site Analysis",
    "link_count": 0,
    "link_to": "Diesel Usage Site Analyses",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Diesel Cap Report",
+   "link_count": 0,
+   "link_to": "Diesel Cap Report",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
@@ -449,6 +401,65 @@
    "label": "Monthly Diesel Reconciliation",
    "link_count": 0,
    "link_to": "Monthly Diesel Reconciliation",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Excavators and Volumes",
+   "link_count": 5,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Excavator Loads Per Hour",
+   "link_count": 0,
+   "link_to": "Excavator Loads Per Hour",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Hourly Excavator Production",
+   "link_count": 0,
+   "link_to": "Hourly Dashboard",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Team Production",
+   "link_count": 0,
+   "link_to": "Production Shift Teams",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Site Volume Tracking Report",
+   "link_count": 0,
+   "link_to": "CEO Dashboard 1",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Monthly Volume Graphs",
+   "link_count": 0,
+   "link_to": "CEO Dashboard One Graphs",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
@@ -569,9 +580,48 @@
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Planning Capture",
+   "link_count": 3,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Employee Absence (Capture)",
+   "link_count": 0,
+   "link_to": "Employee Absence",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Monthly Production Planning (Capture)",
+   "link_count": 0,
+   "link_to": "Monthly Production Planning",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Dashboard Inputs (Capture)",
+   "link_count": 0,
+   "link_to": "Define Monthly Production",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
   }
  ],
- "modified": "2026-12-21 12:00:00.000000",
+ "modified": "2026-12-22 08:44:18.875267",
  "modified_by": "Administrator",
  "module": "Production",
  "name": "Production",
@@ -697,14 +747,14 @@
   {
    "color": "Grey",
    "doc_view": "List",
-   "label": "Control Room Corrections",
+   "label": "Control Room Correction Dashboard",
    "link_to": "downtime-correction-dashboard",
    "type": "Page"
   },
   {
    "color": "Grey",
    "doc_view": "List",
-   "label": "Production Efficiency",
+   "label": "Production Efficiency (Weekly)",
    "link_to": "Production Efficiency",
    "stats_filter": "[]",
    "type": "DocType"
