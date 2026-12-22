@@ -21,12 +21,16 @@ function fixture(call, online = true) {
     }, {onLine: online}, translate, {error() {}});
     const ui = new UI();
     const input = {disabled: false};
+    const truckWarning = {}, excavatorWarning = {}, header = {style: {}};
     const badge = {};
     const truck = {name: 'row', asset_name_truck: 'ADT1', asset_name_shoval: 'EX1', loads: 0};
     const card = {dataset: {rowName: 'row'}, style: {},
-        querySelector: sel => ({'.truck-loads': input, '.truck-pbm-icon': {}})[sel]};
+        querySelector: sel => ({'.truck-loads': input, '.truck-pbm-icon': {}, '.truck-breakdown-warning': truckWarning})[sel]};
     const excavatorIcon = {};
-    const excavator = {dataset: {excavatorName: 'EX1'}, style: {}, querySelector: () => excavatorIcon};
+    const excavator = {dataset: {excavatorName: 'EX1'}, style: {}, querySelector: sel => ({
+        '.excavator-pbm-icon': excavatorIcon, '.excavator-header': header,
+        '.excavator-breakdown-warning': excavatorWarning,
+    })[sel]};
     const wrap = {
         querySelector: () => badge,
         querySelectorAll: sel => ({'.truck-block': [card], '.excavator-block[data-excavator-name]': [excavator]})[sel] || [],
@@ -34,14 +38,16 @@ function fixture(call, online = true) {
     ui.frm = {is_new: () => true, fields_dict: {dnd_html_excavator_ui: {$wrapper: [wrap]}},
         doc: {name: 'local', location: 'Kriel Rehabilitation', prod_date: '2026-12-18', hour_slot: '09:00-10:00',
             month_prod_planning: 'MPP', truck_loads: [truck]}};
-    return {ui, input, badge, excavator, excavatorIcon, alerts};
+    return {ui, input, badge, excavator, excavatorIcon, alerts, card, header, truckWarning, excavatorWarning};
 }
 
 test('full-hour downtime on the assigned excavator locks card Loads', async () => {
     const f = fixture(async () => ({message: {EX1: {seconds: 3600, blocked: true}}}));
     await f.ui.refreshTruckDowntime();
     assert.equal(f.input.disabled, true);
-    assert.equal(f.excavator.style.filter, 'grayscale(1)');
+    assert.equal(f.header.style.filter, 'grayscale(1)');
+    assert.match(f.excavatorWarning.textContent, /Move allocated ADTs/);
+    assert.equal(f.card.draggable, true);
 });
 test('wait for status and keep Loads locked after lookup failure', async () => {
     let reject;
@@ -136,7 +142,7 @@ test('manual refresh shows partial downtime without greying the excavator or los
     const before = structuredClone(f.ui.frm.doc);
     await f.ui.refreshTruckDowntime({manual: true});
     assert.equal(f.input.disabled, false);
-    assert.equal(f.excavator.style.filter, '');
+    assert.equal(f.header.style.filter, '');
     assert.equal(f.excavatorIcon.hidden, false);
     assert.match(f.ui.equipmentDowntimeCard(f.ui.getEquipmentDowntime('EX1')), /40 min down/);
     assert.deepEqual(f.ui.frm.doc, before);
@@ -170,4 +176,25 @@ test('downtime icon hover and focus show only the readable summary for that mach
     assert.match(popup('ADT1'), /Hydraulic/);
     assert.match(popup('ADT1'), /Still open/);
     assert.equal(popup('unavailable'), '');
+});
+
+test('partial open breakdown warns both machines but leaves Loads editable', async () => {
+    let open = true, had = true;
+    const f = fixture(async () => ({message: {
+        ADT1: {seconds: 3300, blocked: false, current_breakdown: open, had_breakdown: had},
+        EX1: {seconds: 3300, blocked: false, current_breakdown: open, had_breakdown: had},
+    }}));
+    await f.ui.refreshTruckDowntime();
+    assert.equal(f.input.disabled, false);
+    assert.equal(f.card.style.filter, '');
+    assert.match(f.truckWarning.textContent, /Currently on breakdown/);
+    assert.match(f.excavatorWarning.textContent, /Currently on breakdown/);
+    open = false;
+    await f.ui.refreshTruckDowntime();
+    assert.match(f.excavatorWarning.textContent, /Breakdown during this hour/);
+    assert.equal(f.input.disabled, false);
+    had = false;
+    await f.ui.refreshTruckDowntime();
+    assert.equal(f.truckWarning.hidden, true);
+    assert.equal(f.excavatorWarning.hidden, true);
 });

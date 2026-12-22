@@ -59,12 +59,14 @@ def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None, 
             ["resolved_datetime", ">", start],
             ["open_closed", "=", "Open"],
         ],
-        fields=["name", "asset_name", "breakdown_start_datetime", "resolved_datetime", "open_closed"],
+        fields=["name", "asset_name", "breakdown_start_datetime", "resolved_datetime", "open_closed", "downtime_type"],
         limit_page_length=0,
     )
 
     intervals = defaultdict(list)
     record_assets = {}
+    breakdowns = set()
+    open_breakdowns = set()
     for record in records:
         status = (record.open_closed or "").strip().lower()
         if status == "open":
@@ -77,6 +79,10 @@ def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None, 
         if began < observed_end and resolved > start and began < resolved:
             asset = aliases[record.asset_name]
             intervals[asset].append((began, resolved))
+            if include_details and record.downtime_type == "Breakdown":
+                breakdowns.add(asset)
+                if status == "open":
+                    open_breakdowns.add(asset)
             if include_details:
                 record_assets[record.name] = asset
 
@@ -90,6 +96,9 @@ def _truck_downtime(location, prod_date, hour_slot, truck_aliases, *, now=None, 
                 # Keep capture open if any elapsed portion of the slot was available.
                 "blocked": seconds >= observed_seconds,
             }
+            if truck in breakdowns:
+                result[truck]["had_breakdown"] = True
+                result[truck]["current_breakdown"] = truck in open_breakdowns
     if record_assets:
         _append_permitted_downtime_details(result, record_assets)
     return result

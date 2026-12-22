@@ -62,6 +62,29 @@ class TestHourlyEquipmentDowntime(unittest.TestCase):
             self.assertEqual(live["ADT1"], {"seconds": 840, "blocked": False})
             self.assertEqual(live["FULL"], {"seconds": 900, "blocked": True})
 
+    def test_partial_open_breakdown_warns_but_leaves_loads_editable(self):
+        rows = [
+            event("ADT1", "2026-12-21 10:05:00"),
+            event("ADT2", "2026-12-21 09:00:00", "2026-12-21 10:55:00"),
+            event("EX1", "2026-12-21 10:05:00"),
+            event("PM", "2026-12-21 10:05:00", kind="Planned Maintenance"),
+        ]
+        for row in rows:
+            row.name = row.asset_name
+        with (patch.object(hourly.frappe, "get_all", return_value=rows),
+              patch.object(hourly.frappe, "has_permission", return_value=False)):
+            status = hourly._truck_downtime(
+                "Uitgevallen", "2026-12-21", "10:00-11:00",
+                [(row.asset_name, None) for row in rows], now=datetime(2026, 12, 21, 11), include_details=True,
+            )
+        for asset in ("ADT1", "EX1"):
+            self.assertFalse(status[asset]["blocked"])
+            self.assertTrue(status[asset].get("current_breakdown", False))
+        self.assertFalse(status["ADT2"]["blocked"])
+        self.assertFalse(status["ADT2"].get("current_breakdown", False))
+        self.assertTrue(status["ADT2"]["had_breakdown"])
+        self.assertFalse(status["PM"].get("current_breakdown", False))
+
     def test_save_validation_accepts_partial_downtime_for_either_machine(self):
         load = SimpleNamespace(name="row", idx=1, asset_name_truck="ADT1", truck_plant_no="ADT1",
             asset_name_shoval="EX016", excavator_plant_no="EX016", loads=4)
@@ -96,7 +119,7 @@ class TestHourlyEquipmentDowntime(unittest.TestCase):
             result = hourly._truck_downtime("Uitgevallen", "2026-12-21", "10:00-11:00",
                 [("EX016", None)], now=datetime(2026, 12, 21, 12), include_details=True)
         self.assertEqual(set(allowed.call_args.kwargs["filters"]["name"][1]), {"permitted", "restricted"})
-        self.assertEqual(result["EX016"], {"seconds": 3000, "blocked": False, "details": [{
+        self.assertEqual(result["EX016"], {"seconds": 3000, "blocked": False, "had_breakdown": True, "current_breakdown": True, "details": [{
             "type": "Breakdown", "classification": "Cooling System",
             "start": "2026-12-21 10:20:00", "end": None,
         }]})
@@ -109,7 +132,7 @@ class TestHourlyEquipmentDowntime(unittest.TestCase):
               patch.object(hourly.frappe, "get_list", side_effect=hourly.frappe.PermissionError)):
             result = hourly._truck_downtime("Uitgevallen", "2026-12-21", "10:00-11:00",
                 [("EX016", None)], now=datetime(2026, 12, 21, 12), include_details=True)
-        self.assertEqual(result["EX016"], {"seconds": 2400, "blocked": False})
+        self.assertEqual(result["EX016"], {"seconds": 2400, "blocked": False, "had_breakdown": True, "current_breakdown": False})
 
     def validate(self, old=None, *, blocked="EX1"):
         self.doc = Mock(location="Kriel Rehabilitation", prod_date="2026-12-18", hour_slot="09:00-10:00")
