@@ -464,7 +464,9 @@ class SheetReaderTests(unittest.TestCase):
 				self.assertTrue({"opening", "closing", "date", "time", "receipt_number", "total_litres"} <= set(out["crops"]))
 
 	def test_not_a_diesel_sheet(self):
-		for content, name in ((self.make.as_png(self.make.draw_sheet()[:300]), "scrap.png"), (b"", "empty.png"), (b"not an image", "notes.txt")):
+		scrap = self.sr.read_sheet(self.make.as_png(self.make.draw_sheet()[:300]), "scrap.png")
+		self.assertEqual((scrap["poor"], scrap["rows"]), (True, []))  # poor, but no error
+		for content, name in ((b"", "empty.png"), (b"not an image", "notes.txt")):
 			with self.assertRaises(self.sr.SheetError):
 				self.sr.read_sheet(content, name)
 

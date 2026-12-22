@@ -7384,6 +7384,11 @@ td.hod-spare-highlight {
   overflow: hidden;
 }
 
+/* As wide as its (hidden) checkbox, like the table's own; clipped, it would shrink */
+.dds-scan-grid .grid-row .row-check {
+  overflow: visible;
+}
+
 .dds-scan-cell {
   display: block;
   width: 100%;

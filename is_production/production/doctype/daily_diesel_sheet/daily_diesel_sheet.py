@@ -107,16 +107,7 @@ def scan_daily_sheet(file_url: str, docname: str | None = None) -> dict:
 	except SheetError as exc:
 		frappe.throw(str(exc), title=_("Could not read the scan"))
 
-	ours = [s for s in sheets if not s.get("other_layout")]
-	if not ours:
-		frappe.throw(
-			_(
-				"This is another company's diesel sheet layout (DATE, TIME, OPENING... DRIVER NAME), "
-				"which can't be read yet. Please type the form from the scan."
-			),
-			title=_("Sheet layout not supported yet"),
-		)
-	return build_suggestions(ours, docname)
+	return build_suggestions(sheets, docname)
 
 
 def sheet_history(docname: str | None = None) -> list:
@@ -157,6 +148,13 @@ def build_suggestions(sheets: list[dict], docname: str | None = None) -> dict:
 		result.row_images.extend(sheet.get("row_images") or [])
 	fields = result.fields
 	history = sheet_history(docname)
+	poor = any(sheet.get("poor") for sheet in sheets)
+	if poor:
+		result.warnings.append(
+			_(
+				"Poor quality scan: what could be read is filled in and shown. Please type the rest from the scan."
+			)
+		)
 
 	# 1. Serial number(s): printed, so read reliably. One record can cover several sheets.
 	numbers, raws = [], []
@@ -206,7 +204,7 @@ def build_suggestions(sheets: list[dict], docname: str | None = None) -> dict:
 	fields["daily_diesel_sheet_ref"] = FieldValue(
 		format_ref(numbers, site, history) if numbers else None,
 		" / ".join(str(r) for r in raws) or None,
-		"ok" if numbers else "missing",
+		("check" if poor else "ok") if numbers else "missing",
 	)
 
 	if site:

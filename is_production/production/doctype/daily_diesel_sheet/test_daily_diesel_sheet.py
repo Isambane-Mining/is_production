@@ -60,12 +60,12 @@ class TestDailyDieselSheet(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			_scan(b"not an image", "notes.txt")
 
-	def test_another_companys_layout_gives_a_clear_message(self):
+	def test_another_companys_layout_is_read_too(self):
 		sys.path.insert(0, str(TESTS))
 		import make_daily_sheet
 
-		with self.assertRaises(frappe.ValidationError):
-			_scan(make_daily_sheet.as_png(make_daily_sheet.draw_other_layout()), "other.png")
+		out = _scan(make_daily_sheet.as_png(make_daily_sheet.draw_other_layout()), "other.png")
+		self.assertEqual(len(out["rows"]), 6)
 
 	def test_real_scan(self):
 		path = os.environ.get("DAILY_SHEET")

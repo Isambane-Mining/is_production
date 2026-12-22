@@ -4,8 +4,10 @@ The real scans contain employee numbers and signatures, so they stay out of this
 (public) repository. This draws an Isambane-style sheet: SITE above the table, a
 SHIFT/DATE box, the bowser written beside the red serial, and up to 25 rows, turned
 90 degrees like the scanner produces. Options reproduce what real scans did:
-tilt (photocopies 0.4-1.3 degrees off), faint_line (a row line too faint to find,
-sheet 04668) and joined_closing (a closing reading written as one joined-up stroke).
+tilt (photocopies 0.4-1.3 degrees off), faint_line (row lines too faint to find,
+sheet 04668), joined_closing (a closing reading written as one joined-up stroke),
+bend (paper that isn't flat: the right half lies lower), blank (rows skipped by the clerk)
+and crossed_out (a pen stroke through the unused rows).
 """
 
 import io
@@ -32,9 +34,13 @@ OTHER_HEADINGS = [
 	"LITER",
 	"FLEET NO",
 	"VEHICLE",
-	"ENGINE HOURS",
-	"DRIVER NAME",
+	"ENGINE",
+	"ACTIVITY",
+	"PLACE",
+	"DRIVER",
+	"SIGNED",
 ]
+WIDTHS = (390, 246, 303, 303, 321, 321, 321, 330, 436)  # as printed, in proportion
 PRINTED_ROWS = 25
 BLACK, PINK = (0, 0, 0), (110, 110, 235)  # BGR
 PLAIN, SCRIPT = cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_SCRIPT_SIMPLEX
@@ -57,20 +63,36 @@ def row_values(i: int) -> list[str]:
 
 
 def _table(
-	page, headings, rows, line, faint_line=None, joined_closing=None, top=520, row_h=75, values=row_values
+	page,
+	headings,
+	rows,
+	line,
+	faint_line=(),
+	joined_closing=None,
+	top=520,
+	row_h=75,
+	values=row_values,
+	widths=None,
+	blank=(),
+	crossed_out=False,
 ):
 	left, right = 90, 3200
-	xs = np.linspace(left, right, len(headings) + 1).astype(int)
+	shares = np.cumsum([0, *widths]) if widths else np.arange(len(headings) + 1)
+	xs = (left + (right - left) * shares / shares[-1]).astype(int)
 	ys = [top, top + 80] + [top + 80 + row_h * (i + 1) for i in range(PRINTED_ROWS)]
 	for k, y in enumerate(ys):
-		if faint_line is not None and k == faint_line + 2:  # the line under row `faint_line`
+		if k - 2 in faint_line:  # the line under that row
 			continue
 		cv2.line(page, (left, y), (right, y), BLACK, line)
 	for x in xs:
 		cv2.line(page, (int(x), ys[0]), (int(x), ys[-1]), BLACK, line)
 	for i, heading in enumerate(headings):
 		cv2.putText(page, heading, (int(xs[i]) + 15, ys[0] + 55), PLAIN, 1.05, BLACK, 3)
+	if crossed_out:
+		cv2.line(page, (right - 100, ys[1 + rows] + 20), (left + 100, ys[-1] - 20), BLACK, 4)
 	for r in range(rows):
+		if r in blank:
+			continue
 		base = ys[1 + r] + 58
 		for c, text in enumerate(values(r)):
 			if joined_closing == r and headings[c] == "CLOSING":
@@ -87,9 +109,12 @@ def draw(
 	serial="I 04206",
 	tilt=0.0,
 	line=4,
-	faint_line=None,
+	faint_line=(),
 	joined_closing=None,
 	rotate=cv2.ROTATE_90_COUNTERCLOCKWISE,
+	bend=0,
+	blank=(),
+	crossed_out=False,
 ) -> np.ndarray:
 	"""An Isambane-style Daily Diesel Sheet with `rows` filled-in rows."""
 	w, h = 3300, 2550
@@ -108,7 +133,24 @@ def draw(
 	cv2.putText(page, "DATE:", (2150, 445), PLAIN, 1.4, BLACK, 3)
 	cv2.putText(page, "08/12/2026", (2320, 450), SCRIPT, 2.0, BLACK, 4)
 
-	_table(page, HEADINGS, rows, line, faint_line, joined_closing)
+	_table(
+		page,
+		HEADINGS,
+		rows,
+		line,
+		faint_line,
+		joined_closing,
+		blank=blank,
+		crossed_out=crossed_out,
+		widths=WIDTHS,
+	)
+
+	if bend:  # px the right half lies lower, going down over the middle fifth
+		x, y = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+		drop = bend * np.clip((x / w - 0.4) / 0.2, 0, 1)
+		page = cv2.remap(
+			page, x, (y - drop).astype(np.float32), cv2.INTER_LINEAR, borderValue=(255, 255, 255)
+		)
 
 	if tilt:
 		m = cv2.getRotationMatrix2D((w / 2, h / 2), tilt, 1.0)
@@ -133,7 +175,10 @@ def draw_other_layout(rows=6) -> np.ndarray:
 			f"IS {181 + r}",
 			"ADT",
 			f"{18393 + r}",
-			"Driver A",
+			"Hards",
+			"Pit 4",
+			"Driver",
+			"DA",
 		]
 
 	_table(page, OTHER_HEADINGS, rows, 4, values=values)

@@ -59,7 +59,7 @@ frappe.ui.form.on('Daily Diesel Entries', {
     close_reading: function(frm, cdt, cdn) {
         let row = locals[cdt][cdn];
         // Validate that close_reading is not less than open_reading
-        if (row.close_reading < row.open_reading) {
+        if (dds_has_value(row.close_reading) && row.close_reading < row.open_reading) {
             frappe.msgprint(__('Close Reading cannot be less than Open Reading.'));
             frappe.validated = false;
         } else {
@@ -80,7 +80,7 @@ frappe.ui.form.on('Daily Diesel Entries', {
     open_reading: function(frm, cdt, cdn) {
         let row = locals[cdt][cdn];
         // Validate that close_reading is not less than open_reading
-        if (row.close_reading < row.open_reading) {
+        if (dds_has_value(row.close_reading) && row.close_reading < row.open_reading) {
             frappe.msgprint(__('Close Reading cannot be less than Open Reading.'));
             frappe.validated = false;
         } else {
@@ -176,9 +176,7 @@ const DDS_VALUE_FIELDS = ['asset_name', 'hours_km', 'close_reading', 'time_issue
 frappe.ui.form.on('Daily Diesel Sheet', {
     refresh: function(frm) {
         dds_show_attach_hint(frm);
-        if (frm.doc.docstatus === 0 && frm.doc.daily_diesel_sheet_attachment) {
-            frm.add_custom_button(__('Read Scan'), () => dds_read_scan(frm));
-        }
+        dds_show_read_button(frm);
         // The form is reused for every sheet opened: show only this sheet's scan.
         if (!dds_scan_of(frm)) dds_show_header_crops(frm, {crops: {}, rows: []});
         // A new sheet starts with its one empty row. A saved one gets it back when a row is
@@ -189,6 +187,7 @@ frappe.ui.form.on('Daily Diesel Sheet', {
     daily_diesel_sheet_attachment: function(frm) {
         // A scan was attached: read it straight away. Removed: clear what it showed.
         dds_show_attach_hint(frm);
+        dds_show_read_button(frm);
         if (frm.doc.daily_diesel_sheet_attachment && frm.doc.docstatus === 0) {
             dds_read_scan(frm);
         } else if (!frm.doc.daily_diesel_sheet_attachment) {
@@ -317,8 +316,11 @@ function dds_scan_row_html(header, scan, i) {
         const key = DDS_ROW_CROPS[col.getAttribute('data-fieldname')];
         if (col.classList.contains('row-index')) {
             col.innerHTML = `<span>${i + 1}</span>`;
+        } else if (col.classList.contains('row-check')) {
+            // Hidden, not removed: the checkbox gives its column, and so the others, their width.
+            col.innerHTML = col.innerHTML.replace('grid-row-check', 'grid-row-check invisible');
         } else if (key && dds_is_scan_image(cells[key])) {
-            col.innerHTML = `<img class="dds-scan-cell" src="${cells[key]}" alt="">`;
+            col.innerHTML = `<img class="dds-scan-cell img-fluid mh-100" src="${cells[key]}" alt="">`;
         } else {
             col.innerHTML = '';
         }
@@ -332,6 +334,15 @@ function dds_show_attach_hint(frm) {
         frm.set_intro(__('Attach the scanned sheet first, please: most of the form is filled in from it.'), 'blue');
     } else {
         frm.set_intro('');
+    }
+}
+
+function dds_show_read_button(frm) {
+    // Reads the scan again, e.g. after its window was closed.
+    if (frm.doc.docstatus === 0 && frm.doc.daily_diesel_sheet_attachment) {
+        frm.add_custom_button(__('Read Scan'), () => dds_read_scan(frm));
+    } else {
+        frm.remove_custom_button(__('Read Scan'));
     }
 }
 
@@ -355,7 +366,9 @@ function dds_is_scan_image(src) {
 }
 
 function dds_images(sources) {
-    const images = sources.filter(dds_is_scan_image).map(src => `<img class="diesel-scan-crop" src="${src}" alt="">`);
+    // img-fluid (Frappe's own) keeps a crop inside its field even where the browser still has
+    // an old dashboards.css: that file is cached for a year.
+    const images = sources.filter(dds_is_scan_image).map(src => `<img class="diesel-scan-crop img-fluid" src="${src}" alt="">`);
     return images.length ? `<span class="text-muted small">${__('From the scan')}</span>${images.join('')}` : '';
 }
 
@@ -477,6 +490,8 @@ function dds_show_review(frm, scan) {
             }, 7);
         },
     });
+    // Messages sit above dialogs: one left open would cover this window and block every click.
+    frappe.hide_msgprint(true);
     dialog.show();
 }
 

@@ -29,6 +29,7 @@ const SCAN = {
 
 function fixture(doc = {}, scan = SCAN) {
     const events = {}, calls = [], dialogs = [], set = [], alerts = [], queries = {}, descriptions = {}, intro = {text: null};
+    const shown = [];  // what was put up or closed, in order
     const frm = {
         doctype: 'Diesel Receipt',
         doc: {name: 'new-diesel-receipt-1', docstatus: 0, diesel_: '/private/files/06567.pdf', ...doc},
@@ -55,7 +56,7 @@ function fixture(doc = {}, scan = SCAN) {
                     this.values = Object.fromEntries(opts.fields.filter(f => f.default !== undefined).map(f => [f.fieldname, f.default]));
                     opts.fields.forEach(f => f.onchange && f.onchange());
                     this.get_value = name => this.values[name];
-                    this.show = () => dialogs.push(this);
+                    this.show = () => { dialogs.push(this); shown.push('dialog'); };
                     this.hide = () => {};
                 },
             },
@@ -66,12 +67,13 @@ function fixture(doc = {}, scan = SCAN) {
             utils: {escape_html: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')},
             show_alert: msg => alerts.push(msg),
             msgprint: () => {},
+            hide_msgprint: () => shown.push('messages closed'),
         },
     };
     const source = fs.readFileSync(path.join(__dirname,
         '../../is_production/production/doctype/diesel_receipt/diesel_receipt.js'), 'utf8');
     vm.runInNewContext(source, context);
-    return {events: events['Diesel Receipt'], frm, calls, dialogs, set, alerts, queries, descriptions, intro};
+    return {events: events['Diesel Receipt'], frm, calls, dialogs, set, alerts, queries, descriptions, intro, shown};
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -88,10 +90,11 @@ test('attaching a scan reads it, shows crops under fields and opens the dialog',
     assert.match(f.calls[0].method, /diesel_receipt\.scan_receipt$/);
     assert.deepEqual({...f.calls[0].args}, {file_url: '/private/files/06567.pdf', docname: 'new-diesel-receipt-1'});
     for (const field of ['open_reading_ltrs', 'close_reading_ltrs', 'bowser_plant_hours_km', 'litres_dispensed', 'asset_name']) {
-        assert.match(f.descriptions[field], /<img class="diesel-scan-crop" src="data:image\/jpeg;base64,/, field);
+        assert.match(f.descriptions[field], /<img class="diesel-scan-crop img-fluid" src="data:image\/jpeg;base64,/, field);
     }
     assert.equal((f.descriptions.date_time_diesel_receipt.match(/<img/g) || []).length, 2); // date and time
     assert.equal(f.dialogs.length, 1);
+    assert.deepEqual(f.shown, ['messages closed', 'dialog']);  // an open message would cover it
 });
 
 test('the dialog lists only suggestions, not the fields to type', async () => {
