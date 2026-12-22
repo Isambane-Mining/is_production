@@ -262,7 +262,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Excavator Reports",
-   "link_count": 5,
+   "link_count": 6,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -320,6 +320,16 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Excavator Production Report",
+   "link_count": 0,
+   "link_to": "excavator-production",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Availability and Utilisation",
    "link_count": 4,
    "link_type": "DocType",
@@ -370,7 +380,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Breakdowns and Lost Hours",
-   "link_count": 2,
+   "link_count": 3,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -392,6 +402,16 @@
    "link_count": 0,
    "link_to": "Breakdown History",
    "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Employee Absence report",
+   "link_count": 0,
+   "link_to": "employee-absenteeism-console",
+   "link_type": "Page",
    "onboard": 0,
    "type": "Link"
   },
@@ -507,7 +527,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Production Settings",
-   "link_count": 6,
+   "link_count": 7,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -568,6 +588,16 @@
    "label": "HOD Presentation Settings",
    "link_count": 0,
    "link_to": "HOD Presentation Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Excavator Report Settings",
+   "link_count": 0,
+   "link_to": "Excavator Report Settings",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
