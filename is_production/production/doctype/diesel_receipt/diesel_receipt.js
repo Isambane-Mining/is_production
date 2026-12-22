@@ -136,9 +136,10 @@ function is_scan_image(src) {
 
 function show_scan_crops(frm, crops) {
     // Put each handwritten part of the scan under its field, so the clerk types from it.
+    // img-fluid (Frappe's own) keeps it inside the field with an old cached dashboards.css too.
     for (const [fieldname, keys] of Object.entries(SCAN_CROPS)) {
         const images = keys.filter(k => is_scan_image(crops[k])).map(k =>
-            `<img class="diesel-scan-crop" src="${crops[k]}" alt="${frappe.utils.escape_html(k)}">`);
+            `<img class="diesel-scan-crop img-fluid" src="${crops[k]}" alt="${frappe.utils.escape_html(k)}">`);
         frm.set_df_property(fieldname, 'description',
             images.length ? `<span class="text-muted small">${__('From the scan')}</span>${images.join('')}` : '');
     }
@@ -223,6 +224,8 @@ function show_scan_review(frm, scan) {
             }, 7);
         },
     });
+    // Messages sit above dialogs: one left open would cover this window and block every click.
+    frappe.hide_msgprint(true);
     dialog.show();
 }
 
