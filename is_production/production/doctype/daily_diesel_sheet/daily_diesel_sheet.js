@@ -316,8 +316,11 @@ function dds_scan_row_html(header, scan, i) {
         const key = DDS_ROW_CROPS[col.getAttribute('data-fieldname')];
         if (col.classList.contains('row-index')) {
             col.innerHTML = `<span>${i + 1}</span>`;
+        } else if (col.classList.contains('row-check')) {
+            // Hidden, not removed: the checkbox gives its column, and so the others, their width.
+            col.innerHTML = col.innerHTML.replace('grid-row-check', 'grid-row-check invisible');
         } else if (key && dds_is_scan_image(cells[key])) {
-            col.innerHTML = `<img class="dds-scan-cell" src="${cells[key]}" alt="">`;
+            col.innerHTML = `<img class="dds-scan-cell img-fluid mh-100" src="${cells[key]}" alt="">`;
         } else {
             col.innerHTML = '';
         }
@@ -363,7 +366,9 @@ function dds_is_scan_image(src) {
 }
 
 function dds_images(sources) {
-    const images = sources.filter(dds_is_scan_image).map(src => `<img class="diesel-scan-crop" src="${src}" alt="">`);
+    // img-fluid (Frappe's own) keeps a crop inside its field even where the browser still has
+    // an old dashboards.css: that file is cached for a year.
+    const images = sources.filter(dds_is_scan_image).map(src => `<img class="diesel-scan-crop img-fluid" src="${src}" alt="">`);
     return images.length ? `<span class="text-muted small">${__('From the scan')}</span>${images.join('')}` : '';
 }
 

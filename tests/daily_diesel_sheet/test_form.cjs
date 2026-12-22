@@ -196,7 +196,7 @@ test('attaching a scan reads it, shows the header crops and opens the dialog', a
     assert.match(f.calls[0].method, /daily_diesel_sheet\.scan_daily_sheet$/);
     assert.deepEqual({...f.calls[0].args}, {file_url: '/private/files/04668.pdf', docname: 'new-daily-diesel-sheet-1'});
     for (const name of ['location', 'asset_name', 'daily_diesel_sheet_ref', 'daily_sheet_date', 'shift', 'employee_name']) {
-        assert.match(f.descriptions[name], /<img class="diesel-scan-crop" src="data:image\/jpeg;base64,/, name);
+        assert.match(f.descriptions[name], /<img class="diesel-scan-crop img-fluid" src="data:image\/jpeg;base64,/, name);
     }
     assert.equal(f.dialogs.length, 1);
 });
@@ -270,9 +270,10 @@ test('each scan cell sits under its table column, at the table\'s own width', as
     const cols = [...first.matchAll(/<div class="([^"]*)"([^>]*)>(.*?)<\/div>/g)].map(m => ({cls: m[1], attrs: m[2], inner: m[3]}));
     const by_field = Object.fromEntries(cols.filter(c => /data-fieldname/.test(c.attrs)).map(c => [c.attrs.match(/data-fieldname="([^"]+)"/)[1], c]));
     assert.deepEqual(Object.keys(by_field), ['asset_name', 'hours_km', 'open_reading', 'close_reading']);
-    for (const c of Object.values(by_field)) assert.match(c.inner, /^<img class="dds-scan-cell" src="data:image\/jpeg;base64,/);
+    for (const c of Object.values(by_field)) assert.match(c.inner, /^<img class="dds-scan-cell img-fluid mh-100" src="data:image\/jpeg;base64,/);
     assert.match(by_field.open_reading.attrs, /width: 171px/);  // copied from the heading row, not set by the script
-    assert.equal(cols.find(c => c.cls.includes('row-check')).inner, '');  // no checkbox
+    // The checkbox stays, hidden: without it its column shrinks and every cell slides left.
+    assert.equal(cols.find(c => c.cls.includes('row-check')).inner, '<input type="checkbox" class="grid-row-check invisible">');
     assert.equal(cols.find(c => c.cls.includes('row-index')).inner, '<span>1</span>');
     assert.equal(cols.find(c => c.cls.includes('pointer')).inner, '');  // no settings icon
     assert.match(html, /^<div><div class="form-grid-container dds-scan-grid">/);
