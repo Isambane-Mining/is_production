@@ -184,6 +184,80 @@ class PermissionBoundary(unittest.TestCase):
         self.assertIsNone(self.schedule.collect_forecast())
         self.assertIsNone(self.schedule.collect_history())
 
+    def test_weather_job_registration_keeps_live_rainfall_only(self):
+        job_module = ModuleType('frappe.core.doctype.scheduled_job_type.scheduled_job_type')
+        job_module.insert_single_event = Mock()
+        job = job_module.insert_single_event
+        self.frappe.db = Mock()
+        for site, expected in [
+            ('isambane.co.za', [(self.schedule.HISTORY_METHOD, '40 6 * * *')]),
+            ('www.isambane.co.za', [(self.schedule.HISTORY_METHOD, '40 6 * * *')]),
+            ('unrelated.example', []),
+            ('juan.isambane.co.za', [(self.schedule.FORECAST_METHOD, '10 0,6,12,18 * * *'),
+                                    (self.schedule.HISTORY_METHOD, '40 6 * * *')]),
+        ]:
+            with self.subTest(site=site), patch.dict(sys.modules, {job_module.__name__: job_module}):
+                job.reset_mock()
+                self.frappe.local = SimpleNamespace(site=site)
+                self.frappe.db.get_value.side_effect = lambda *a, **k: SimpleNamespace(
+                    name=a[1]['method'], cron_format=dict(expected)[a[1]['method']])
+                self.schedule.register_weather_jobs()
+                self.assertEqual([c.args for c in job.call_args_list],
+                                 [('Cron', method, cron) for method, cron in expected])
+
+    def test_official_live_only_collects_opted_in_rainfall(self):
+        self.frappe.local = SimpleNamespace(site='isambane.co.za')
+        self.frappe.db = Mock()
+        settings = SimpleNamespace(enable_automatic_collection=1, enable_forecasts=0,
+            provider='Visual Crossing (free)', sites=[
+                SimpleNamespace(location='Klipfontein', enabled=1),
+                SimpleNamespace(location='Disabled', enabled=0)])
+        self.frappe.get_single = Mock(return_value=settings)
+        with patch.object(self.schedule, '_collect_history') as rain, \
+             patch.object(self.schedule, '_save_forecast_snapshot') as forecast:
+            self.assertIsNone(self.schedule.collect_forecast())
+            self.assertEqual(self.schedule.collect_history(), {'sites': 1})
+            rain.assert_called_once()
+            self.assertEqual(rain.call_args.args[0], 'Klipfontein')
+            forecast.assert_not_called()
+            settings.enable_automatic_collection = 0
+            self.assertIsNone(self.schedule.collect_history())
+
+    def test_live_rainfall_archive_keeps_opt_in_and_location_permissions(self):
+        self.frappe.local = SimpleNamespace(site='www.isambane.co.za')
+        self.frappe.get_list.return_value = [{'name': 'Klipfontein'}]
+        settings = SimpleNamespace(enable_automatic_collection=1, enable_forecasts=0,
+            visual_crossing_key=None, provider='Visual Crossing (free)', sites=[
+                SimpleNamespace(location='Klipfontein', enabled=1, latitude=-25.1, longitude=29.1)])
+        self.frappe.get_single = Mock(return_value=settings)
+        with patch.object(self.archive, 'fetch_history', return_value=[{'date': '2026-12-15', 'rain': 0}]) as pull, \
+             patch.object(self.archive, '_insert_once') as insert:
+            self.archive.import_rainfall_history('Klipfontein', '2026-12-15', '2026-12-15')
+            self.assertEqual(insert.call_args.args[0], 'Weather Daily Rainfall')
+            self.assertEqual(insert.call_args.args[2]['rainfall_mm'], 0)
+            self.frappe.only_for.assert_called_with('System Manager')
+            with self.assertRaises(PermissionError):
+                self.archive.save_forecast_snapshot('Klipfontein')
+            settings.enable_automatic_collection = 0
+            with self.assertRaises(ValueError):
+                self.archive.import_rainfall_history('Klipfontein', '2026-12-15', '2026-12-15')
+            self.frappe.get_list.return_value = []
+            with self.assertRaises(PermissionError):
+                self.archive.import_rainfall_history('Klipfontein', '2026-12-15', '2026-12-15')
+            pull.assert_called_once()
+
+    def test_live_initial_collection_enqueues_history_not_forecast(self):
+        self.frappe.local = SimpleNamespace(site='isambane.co.za')
+        self.frappe.db = Mock()
+        self.frappe.enqueue = Mock()
+        self.frappe.get_single = Mock(return_value=SimpleNamespace(
+            enable_automatic_collection=1, enable_forecasts=0, provider='Visual Crossing (free)',
+            sites=[SimpleNamespace(location='Klipfontein', enabled=1)]))
+        self.assertEqual(self.schedule.queue_initial_collection(), {'queued': True})
+        self.frappe.enqueue.assert_called_once()
+        self.assertEqual(self.frappe.enqueue.call_args.args, (self.schedule.HISTORY_METHOD,))
+        self.assertTrue(self.frappe.enqueue.call_args.kwargs['enqueue_after_commit'])
+
     def test_scheduled_forecast_has_a_six_hour_capture_slot(self):
         self.frappe.db=Mock()
         with patch.object(self.schedule,'configured_schedule_sites',return_value=['Klipfontein']), \

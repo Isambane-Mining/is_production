@@ -1,10 +1,11 @@
-"""LAB-only operators for permanent, internal Weather Planning records."""
+"""Permanent Weather Planning records: forecasts on LAB, opted-in rainfall on Live."""
 import json
 import frappe
 from frappe import _
 from frappe.utils import getdate, nowdate, now_datetime
 from is_production.production.controllers.weather_archive_data import archive_key, history_window, snapshot_display
 from is_production.production.controllers.weather_open_meteo import coordinates
+from is_production.production.controllers.weather_schedule_policy import WEATHER_LAB_SITE, can_collect_rainfall
 from is_production.production.controllers.weather_visual_crossing import fetch_visual_crossing, fetch_history
 
 SOURCE = 'Visual Crossing'
@@ -12,15 +13,17 @@ SNAPSHOT = 'Weather Forecast Snapshot'
 HISTORY = 'Weather Daily Rainfall'
 
 
-def _configured_site(site):
+def _configured_site(site, *, rainfall=False):
     frappe.only_for('System Manager')
-    if frappe.local.site != 'juan.isambane.co.za':
-        frappe.throw(_('The weather archive pilot is restricted to LAB.'), frappe.PermissionError)
+    host = frappe.local.site
+    if host != WEATHER_LAB_SITE and not (rainfall and can_collect_rainfall(host)):
+        frappe.throw(_('Weather collection is not allowed on this ERP site.'), frappe.PermissionError)
     if not site or not frappe.get_list('Location', filters={'name':site}, fields=['name'], limit_page_length=1):
         frappe.throw(_('You do not have access to this site.'), frappe.PermissionError)
     settings = frappe.get_single('Weather Planning Settings')
-    if not settings.enable_forecasts or settings.provider != 'Visual Crossing (free)':
-        frappe.throw(_('Enable Visual Crossing in Weather Planning Settings first.'))
+    enabled = settings.enable_forecasts if host == WEATHER_LAB_SITE else settings.enable_automatic_collection
+    if not enabled or settings.provider != 'Visual Crossing (free)':
+        frappe.throw(_('Enable Visual Crossing collection in Weather Planning Settings first.'))
     row = next((row for row in (settings.sites or []) if row.location==site and row.enabled),None)
     if not row:
         frappe.throw(_('Enable valid coordinates for this site in Weather Planning Settings.'))
@@ -59,7 +62,7 @@ def _save_forecast_snapshot(site, start=None, capture_bucket=None):
 
 @frappe.whitelist(methods=['POST'])
 def import_rainfall_history(site, start, end):
-    lat,lon,key = _configured_site(site)
+    lat,lon,key = _configured_site(site, rainfall=True)
     today = getdate(nowdate())
     try:
         a,b = history_window(start,end,today)

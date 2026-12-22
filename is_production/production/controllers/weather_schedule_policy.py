@@ -15,3 +15,11 @@ def lookback(today, has_history, latest=None):
     if latest:
         days = min(30,max(days,(today-latest).days-1))
     return today-timedelta(days=days), today-timedelta(days=1)
+
+
+WEATHER_LAB_SITE = "juan.isambane.co.za"
+LIVE_RAINFALL_SITES = frozenset({"isambane.co.za", "www.isambane.co.za"})
+
+
+def can_collect_rainfall(site):
+    return site == WEATHER_LAB_SITE or site in LIVE_RAINFALL_SITES
