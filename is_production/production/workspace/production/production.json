@@ -154,7 +154,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Planning Capture",
-   "link_count": 2,
+   "link_count": 3,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -175,6 +175,16 @@
    "label": "Dashboard Inputs (Capture)",
    "link_count": 0,
    "link_to": "Define Monthly Production",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Employee Absence (Capture)",
+   "link_count": 0,
+   "link_to": "Employee Absence",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
@@ -252,7 +262,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Excavator Reports",
-   "link_count": 2,
+   "link_count": 5,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -273,6 +283,36 @@
    "label": "Team Production",
    "link_count": 0,
    "link_to": "Production Shift Teams",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Hourly Excavator Production",
+   "link_count": 0,
+   "link_to": "Hourly Dashboard",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Site Volume Tracking Report",
+   "link_count": 0,
+   "link_to": "CEO Dashboard 1",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Monthly Volume Graphs",
+   "link_count": 0,
+   "link_to": "CEO Dashboard One Graphs",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
@@ -398,7 +438,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Diesel Reports",
-   "link_count": 5,
+   "link_count": 6,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -449,6 +489,16 @@
    "label": "Monthly Diesel Reconciliation",
    "link_count": 0,
    "link_to": "Monthly Diesel Reconciliation",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Diesel Cap Report",
+   "link_count": 0,
+   "link_to": "Diesel Cap Report",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
