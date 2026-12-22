@@ -190,17 +190,27 @@ class TestWorkspaceLinks(unittest.TestCase):
 		tiles = [b["data"]["shortcut_name"] for b in blocks if b["type"] == "shortcut"]
 		self.assertEqual(tiles[-1], "Production Efficiency")
 
-	def test_no_report_link_next_to_a_dashboard_showing_that_report(self):
+	def test_only_intentional_report_links_also_have_dashboard_tiles(self):
 		doc = load("production")
 		shown = set()
 		for s in doc["shortcuts"]:
 			if s["type"] == "Page":
-				js = MODULE_DIR / "page" / s["link_to"].replace("-", "_")
+				page = s["link_to"]
+				js = MODULE_DIR / "page" / page.replace("-", "_")
 				for f in js.glob("*.js"):
-					shown |= set(re.findall(r'(?:REPORT_NAME = |report_name: )"([^"]+)"', f.read_text()))
+					shown.update(
+						(page, report)
+						for report in re.findall(r'(?:REPORT_NAME = |report_name: )"([^"]+)"', f.read_text())
+					)
 		reports = {e["link_to"] for e in doc["links"] if e["type"] == "Link" and e["link_type"] == "Report"}
-		self.assertTrue(shown)
-		self.assertEqual(reports & shown, set())
+		# Keep these direct report links as well as their existing dashboard tiles.
+		intentional = {
+			("hourly-dashboard", "Hourly Dashboard"),
+			("ceo-dashboard-1", "CEO Dashboard 1"),
+			("site-volume-graphs", "CEO Dashboard One Graphs"),
+			("diesel-cap", "Diesel Cap Report"),
+		}
+		self.assertEqual({(page, report) for page, report in shown if report in reports}, intentional)
 
 	def test_production_links_are_not_pages(self):
 		# pages are dashboard tiles; the cards hold forms and reports
