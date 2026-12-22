@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import io
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 cv2 = None  # OpenCV and numpy, set by load_scan_packages()
@@ -31,6 +32,8 @@ TICKET_LINE_HEIGHT = 60  # px; a printed line of a delivery ticket
 MAX_ROWS = 60  # rows looked at on one sheet (a full sheet has about 25)
 MAX_PAGES = 6  # pages of a PDF read for a Daily Diesel Sheet (one record can cover several sheets)
 LINE_THICKEN = 5  # px; lets slightly tilted or bowed grid lines count as lines
+LINE_DRIFT = 8  # px; how far a grid line may wander to either side and still be one line
+CELL_EDGE = 6  # px; the part of a cell next to its lines, where the lines themselves show
 STRAIGHTEN_MAX = 4  # degrees; how far straighten() looks either way
 HEADER_CROP_HEIGHT = 150  # px; the corner of the sheet where the bowser is written
 HEADER_FIELD_WIDTH = 0.32  # of the page width; how much of SITE:/SHIFT: and the writing after them is shown
@@ -51,6 +54,21 @@ COLUMNS = {
 	"received_by": ("RECEIVED",),
 	"issued_by": ("ISSUED",),
 }
+# The other company's columns in their printed order, by the name of ours they stand for.
+OTHER_COLUMNS = (
+	"date",
+	"time",
+	"opening",
+	"closing",
+	"total_litres",
+	"fleet_no",
+	"vehicle",
+	"hours_km",
+	"activity",
+	"place",
+	"received_by",
+	"signature",
+)
 HANDWRITTEN_COLUMNS = (
 	"fleet_no",
 	"hours_km",
@@ -149,11 +167,11 @@ def deskew(page: np.ndarray) -> np.ndarray:
 		return page
 	h, w = gray.shape
 	m = cv2.getRotationMatrix2D((w / 2, h / 2), tilt, 1.0)
-	return cv2.warpAffine(page, m, (w, h), flags=cv2.INTER_LINEAR, borderValue=(255, 255, 255))
+	return cv2.warpAffine(page, m, (w, h), flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
 
 
-def straighten(page: np.ndarray) -> np.ndarray:
-	"""Turn an upright page by the fraction of a degree that lines its rows of ink up best.
+def _straightening(page: np.ndarray) -> np.ndarray:
+	"""The turn, of a fraction of a degree, that lines an upright page's rows of ink up best.
 
 	Photocopied sheets (04206, 101725, 24785) are 0.4-1.3 degrees off, with grid
 	lines too broken for deskew() to measure. Rows of ink are sharpest (the
@@ -171,11 +189,13 @@ def straighten(page: np.ndarray) -> np.ndarray:
 
 	best = max(np.arange(-STRAIGHTEN_MAX, STRAIGHTEN_MAX + 0.01, 0.5), key=sharpness)
 	best = float(max(np.arange(best - 0.4, best + 0.41, 0.1), key=sharpness))
-	if abs(best) < 0.1:
-		return page
 	h, w = page.shape[:2]
-	m = cv2.getRotationMatrix2D((w / 2, h / 2), best, 1.0)
-	return cv2.warpAffine(page, m, (w, h), flags=cv2.INTER_LINEAR, borderValue=(255, 255, 255))
+	return np.vstack([cv2.getRotationMatrix2D((w / 2, h / 2), best, 1.0), [0, 0, 1]])
+
+
+def _warp(page: np.ndarray, matrix: np.ndarray) -> np.ndarray:
+	h, w = page.shape[:2]
+	return cv2.warpPerspective(page, matrix, (w, h), flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
 
 
 # ---------------------------------------------------------------------------
@@ -188,6 +208,8 @@ class Table:
 	page: np.ndarray  # BGR, upright
 	gray: np.ndarray
 	ink: np.ndarray  # handwriting/print only, grid lines removed (white on black)
+	lines: np.ndarray  # the grid lines that were removed (white on black)
+	dark: np.ndarray  # everything dark, lines and all (white on black)
 	ys: list[int]  # horizontal line positions, top to bottom
 	xs: list[int]  # vertical line positions of the main table, left to right
 	header: int  # index into ys of the heading row's top line
@@ -196,14 +218,20 @@ class Table:
 
 
 def _line_positions(mask: np.ndarray, axis: int, min_fraction: float) -> list[int]:
-	profile = mask.sum(axis=axis) / 255
-	idx = np.where(profile > min_fraction * mask.shape[axis])[0]
+	"""Where the lines in `mask` are. A bowed line's pieces lie a few pixels apart: they count
+	together, as one line (they were read as two, a few pixels apart, or missed altogether)."""
+	size = 2 * LINE_DRIFT + 1
+	near = cv2.dilate(mask, np.ones((size, 1) if axis == 1 else (1, size), np.uint8))
+	idx = np.where(near.sum(axis=axis) / 255 > min_fraction * mask.shape[axis])[0]
 	if not len(idx):
 		return []
-	return [int(g.mean()) for g in np.split(idx, np.where(np.diff(idx) > 5)[0] + 1) if len(g)]
+	ink = mask.sum(axis=axis, dtype=np.float64)
+	groups = np.split(idx, np.where(np.diff(idx) > 5)[0] + 1)
+	return [int(np.average(g, weights=ink[g])) for g in groups if ink[g].any()]
 
 
-def _grid(gray: np.ndarray):
+def _line_masks(gray: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+	"""Everything dark on the page, and the long horizontal and vertical lines in it."""
 	bw = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 35, 15)
 	h, w = bw.shape
 	# Thicken lines across their length first: a line tilted or bowed by a fraction
@@ -213,10 +241,97 @@ def _grid(gray: np.ndarray):
 	down = cv2.dilate(bw, cv2.getStructuringElement(cv2.MORPH_RECT, (thick, 1)))
 	horiz = cv2.morphologyEx(along, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (w // 8, 1)))
 	vert = cv2.morphologyEx(down, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, h // 12)))
+	return bw, horiz, vert
+
+
+def _slopes(mask: np.ndarray) -> tuple[float, float]:
+	"""How far the lines in `mask` (horizontal ones) climb per pixel: at the middle of the page,
+	and how much that changes per pixel further down (a photo taken at an angle)."""
+	n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+	at, slopes = [], []
+	for i in range(1, n):
+		x, y, w, h, _area = stats[i]
+		if w < mask.shape[1] // 6 or h > w // 10:
+			continue
+		rows, cols = np.nonzero(labels[y : y + h, x : x + w] == i)
+		at.append(y + h / 2 - mask.shape[0] / 2)
+		slopes.append(np.polyfit(cols, rows, 1)[0])
+	if len(at) < 6:
+		return (float(np.median(slopes)) if slopes else 0.0), 0.0
+	at, slopes = np.array(at), np.array(slopes)
+	for _ in range(2):  # the second time without the odd ones out
+		change, middle = np.polyfit(at, slopes, 1)
+		miss = np.abs(slopes - middle - change * at)
+		keep = miss <= 2 * np.median(miss) + 1e-4
+		at, slopes = at[keep], slopes[keep]
+	return float(middle), float(change)
+
+
+def straighten(page: np.ndarray) -> np.ndarray:
+	"""Turn an upright page so that the table's own lines run straight across and straight down.
+
+	A scan a quarter of a degree off is too little for deskew(), but moves a row line 13 px
+	over the width of the sheet. Across and down are corrected apart, and so are the two ends
+	of the page: a photo is taken at an angle, and a sheet can go through the scanner skew.
+	"""
+	matrix, straight = _straightening(page), page
+	for _ in range(4):  # at a steep angle only some of the lines are long enough at first
+		# From the scan itself each time: every resampling blurs the writing a little.
+		straight = _warp(page, matrix)
+		squaring = _squaring(straight)
+		if squaring is None:
+			break
+		matrix = squaring @ matrix
+	return straight
+
+
+def _squaring(page: np.ndarray) -> np.ndarray | None:
+	"""What makes the lines of the page run square, or None when they (nearly) do."""
+	_, horiz, vert = _line_masks(cv2.cvtColor(page, cv2.COLOR_BGR2GRAY))
+	(across, across_change), (down, down_change) = _slopes(horiz), _slopes(vert.T)
+	h, w = page.shape[:2]
+	# Two lines across and two down, near the edges of the page: as they run, and as they should.
+	square = [(x, y) for y in (h * 0.1, h * 0.9) for x in (w * 0.1, w * 0.9)]
+	corners = []
+	for x, y in square:
+		climb = across + across_change * (y - h / 2)
+		lean = down + down_change * (x - w / 2)
+		cross_y = (y + climb * (x - w / 2 - lean * h / 2)) / (1 - climb * lean)
+		corners.append((x + lean * (cross_y - h / 2), cross_y))
+	if np.abs(np.subtract(corners, square)).max() < 2:
+		return None
+	return cv2.getPerspectiveTransform(np.float32(corners), np.float32(square))
+
+
+def _grid(gray: np.ndarray):
+	bw, horiz, vert = _line_masks(gray)
 	ys = _line_positions(horiz, 1, 0.3)
 	xs = _line_positions(vert, 0, 0.3)
 	ink = cv2.subtract(bw, cv2.dilate(cv2.bitwise_or(horiz, vert), np.ones((3, 3), np.uint8)))
-	return ys, xs, ink
+	return ys, xs, ink, bw
+
+
+def _without_line_pieces(ink: np.ndarray, ys: list[int], xs: list[int]) -> np.ndarray:
+	"""Rub out what is left of the grid lines: broken or faint stretches, too short to be found
+	as lines, lie along one. Left in, they are taken for writing."""
+	if len(ys) < 3:
+		return ink
+	row = int(np.median(np.diff(ys)))
+	near = np.zeros_like(ink)
+	for y in ys:
+		near[max(y - LINE_DRIFT, 0) : y + LINE_DRIFT + 1] = 255
+	# Longer than any pen stroke that runs along a line (the bar of a 7 or a T).
+	pieces = cv2.morphologyEx(
+		cv2.bitwise_and(ink, near), cv2.MORPH_OPEN, np.ones((1, max(row, 20)), np.uint8)
+	)
+	near[:] = 0
+	for x in xs:
+		near[:, max(x - LINE_DRIFT, 0) : x + LINE_DRIFT + 1] = 255
+	# Nearly a row high: a 1 written against the line is shorter.
+	pieces |= cv2.morphologyEx(
+		cv2.bitwise_and(ink, near), cv2.MORPH_OPEN, np.ones((max(int(row * 0.8), 20), 1), np.uint8)
+	)
+	return cv2.subtract(ink, cv2.dilate(pieces, np.ones((5, 5), np.uint8)))
 
 
 def _ocr(image, config="--psm 7") -> str:
@@ -261,27 +376,62 @@ def _fill_columns(found: dict[str, int], n_cells: int) -> dict[str, int]:
 	return columns
 
 
+def _other_columns(found: dict[str, int], n_cells: int) -> dict[str, int]:
+	"""The other company's columns. Its small two-line headings are often misread, but the order
+	is printed: the headings that were read say together where the first column is."""
+	starts = Counter(c - OTHER_COLUMNS.index(name) for name, c in found.items() if name in OTHER_COLUMNS)
+	start = starts.most_common(1)[0][0] if starts else 0
+	return {name: start + k for k, name in enumerate(OTHER_COLUMNS) if 0 <= start + k < n_cells}
+
+
 def _table_on(upright: np.ndarray) -> Table | None:
 	"""The table of an upright page: its grid, heading row and columns."""
 	gray = cv2.cvtColor(upright, cv2.COLOR_BGR2GRAY)
-	ys, xs, ink = _grid(gray)
+	ys, xs, ink, dark = _grid(gray)
 	if len(ys) < 3 or len(xs) < 4:
 		return None
 	for i in range(min(len(ys) - 1, 6)):  # the heading row is near the top
 		band = gray[ys[i] : ys[i + 1], xs[0] : xs[-1]]
 		if band.shape[0] < 10:
 			continue
-		text = _ocr(band, "--psm 6").upper()
-		found = [name for name, keys in COLUMNS.items() if any(k in text for k in keys)]
+		# Again without the grid lines if need be: they put Tesseract off on some scans.
+		clean = 255 - ink[ys[i] : ys[i + 1], xs[0] : xs[-1]]
+		tries = [(band, "--psm 6"), (clean, "--psm 6")]
+		if band.shape[0] > 1.5 * np.median(np.diff(ys)):  # headings of two or three small lines
+			tries.append((clean, "--psm 11"))
+		for part, mode in tries:
+			text = _ocr(part, mode).upper()
+			found = [name for name, keys in COLUMNS.items() if any(k in text for k in keys)]
+			if len(found) >= 3:
+				break
 		if len(found) >= 3:
 			columns = {}
 			for c in range(len(xs) - 1):
-				name = _heading_of(_ocr(gray[ys[i] : ys[i + 1], xs[c] : xs[c + 1]]))
+				cell = np.s_[ys[i] : ys[i + 1], xs[c] : xs[c + 1]]
+				name = _heading_of(_ocr(gray[cell])) or _heading_of(_ocr(255 - ink[cell]))
 				if name and name not in columns:
 					columns[name] = c
 			other = any(k in text for k in OTHER_LAYOUT_HEADINGS)
 			ys = _even_rows(ys, i)
-			return Table(upright, gray, ink, ys, xs, i, _fill_columns(columns, len(xs) - 1), other)
+			ink = _without_line_pieces(ink, ys, xs)
+			lines = cv2.dilate(cv2.subtract(dark, ink), np.ones((3, 3), np.uint8))
+			# Above the headings only the SHIFT/DATE box belongs to the table, not the page's edge.
+			row = ys[i + 1] - ys[i]
+			box = [] if other else [y for y in ys[:i] if y > ys[i] - 3 * row]
+			if len(box) == 1 and ys[i] - box[0] < 0.8 * row:
+				box.insert(0, max(box[0] - row, 0))  # only its bottom line was found
+			return Table(
+				page=upright,
+				gray=gray,
+				ink=ink,
+				lines=lines,
+				dark=dark,
+				ys=box + ys[i:],
+				xs=xs,
+				header=len(box),
+				columns=(_other_columns if other else _fill_columns)(columns, len(xs) - 1),
+				other_layout=other,
+			)
 	return None
 
 
@@ -297,8 +447,12 @@ def _even_rows(ys: list[int], header: int) -> list[int]:
 	for y in body[1:]:
 		gap = y - out[-1]
 		n = round(gap / height)
+		if n == 0:  # not a row: a line drawn through the writing
+			continue
+		if n > 3:  # below the table: the boxes at the foot of the sheet
+			break
 		if 2 <= n <= 3 and abs(gap - n * height) < 0.25 * height:
-			out.extend(int(out[-1] + gap * k / n) for k in range(1, n))
+			out.extend([int(y - gap + gap * k / n) for k in range(1, n)])
 		out.append(y)
 	return out
 
@@ -312,8 +466,7 @@ def find_table(page: np.ndarray) -> Table:
 
 	for turn in turns:
 		upright = page if turn is None else cv2.rotate(page, turn)
-		# As scanned first; then straightened, for photocopies a little off straight.
-		table = _table_on(upright) or _table_on(straighten(upright))
+		table = _table_on(straighten(upright))
 		if table:
 			return table
 
@@ -368,10 +521,61 @@ def crop_image(
 	return "data:image/jpeg;base64," + base64.b64encode(jpeg.tobytes()).decode("ascii") if ok else None
 
 
+def _line_near(table: Table, y: int, left: int, right: int) -> int:
+	"""Where the line at `y` really runs between `left` and `right`: paper bends, most of all near
+	the edge of a photographed sheet."""
+	reach = 3 * LINE_DRIFT
+	start = max(y - reach, 0)
+	band = table.dark[start : y + reach + 1, left + CELL_EDGE : right - CELL_EDGE]
+	if not band.size:
+		return y
+	across = cv2.dilate(band, np.ones((3, 1), np.uint8)).mean(axis=1) / 255
+	rows = np.where(across >= max(0.6, across.max() * 0.9))[0]
+	if not len(rows):
+		return y
+	return start + int(rows[np.argmin(np.abs(rows + start - y))])
+
+
 def crop(table: Table, top: int, bottom: int, left: int, right: int, height: int = CROP_HEIGHT) -> str | None:
-	"""A cell of the sheet, for showing beside a field. Handwriting pokes over
-	the row lines, so a faded margin above and below is kept."""
-	return crop_image(table.page, top, bottom, left, right, pad=(bottom - top) // 4, height=height)
+	"""A cell of the sheet, for showing beside a field, without the grid lines round it or
+	what is written in the next cells. Handwriting pokes over the lines, so there is a margin,
+	with only the strokes in it that belong to this cell."""
+	h, w = table.gray.shape
+	if bottom - top < 5 or right - left < 5:
+		return None
+	top, bottom = _line_near(table, top, left, right), _line_near(table, bottom, left, right)
+	pad = (bottom - top) // 4
+	y0, y1, x0, x1 = max(top - pad, 0), min(bottom + pad, h), max(left - pad, 0), min(right + pad, w)
+	ink = table.ink[y0:y1, x0:x1].copy()
+	for y in (top - y0, bottom - y0):
+		ink[max(y - 3, 0) : y + 4] = 0
+	# Taking out the grid lines cut the strokes that cross them: join those up again.
+	ink = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((9, 5), np.uint8))
+	inside = np.zeros(ink.shape, bool)
+	inside[top + CELL_EDGE - y0 : bottom - CELL_EDGE - y0, left + CELL_EDGE - x0 : right - CELL_EDGE - x0] = (
+		True
+	)
+	n, labels, stats, centres = cv2.connectedComponentsWithStats(ink, 8)
+	own, stray = [], []
+	for i in range(1, n):
+		_x, y, _w, tall, _area = stats[i]
+		low = min(y + tall, bottom - y0) - max(y, top - y0)  # how much of its height is in this row
+		if inside[int(centres[i][1]), int(centres[i][0])]:
+			# A speck at the very top is the foot of a stroke in the row above; a decimal point is lower.
+			speck = tall < (bottom - top) * 0.15 and y + tall < top - y0 + (bottom - top) * 0.25
+			(stray if speck else own).append(i)
+		elif low < tall * 0.35:
+			stray.append(i)
+
+	def around(marks: list[int]) -> np.ndarray:
+		return cv2.dilate(np.isin(labels, marks).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+
+	strokes = around(own)
+	part = table.page[y0:y1, x0:x1].copy()
+	paper = np.median(part[inside], axis=0) if inside.any() else 255
+	lines = table.lines[y0:y1, x0:x1] > 0
+	part[~strokes & (~inside | lines | around(stray))] = paper
+	return crop_image(part, 0, part.shape[0], 0, part.shape[1], height=height)
 
 
 def find_receipt_number(table: Table) -> tuple[str | None, tuple[int, int, int, int] | None]:
@@ -397,24 +601,29 @@ def _red_number(region: np.ndarray, page_width: int) -> tuple[str | None, tuple[
 	big = sorted((i for i in range(1, n) if stats[i][4] > 30), key=lambda i: stats[i][0])
 	if not big:
 		return None, None
-	# Keep the right-most group of red marks (a wide gap separates it from anything else).
+	# Groups of red marks, a wide gap between them; the serial is the right-most one that reads
+	# as a number (a stamp or the edge of the page can be red too).
 	gap = max(60, page_width // 40)
-	for k in range(len(big) - 1, 0, -1):
-		prev_right = max(stats[i][0] + stats[i][2] for i in big[:k])
-		if stats[big[k]][0] - prev_right > gap:
-			big = big[k:]
-			break
-	x0 = min(stats[i][0] for i in big)
-	y0 = min(stats[i][1] for i in big)
-	x1 = max(stats[i][0] + stats[i][2] for i in big)
-	y1 = max(stats[i][1] + stats[i][3] for i in big)
-	text = np.where(red[y0:y1, x0:x1], 0, 255).astype(np.uint8)
-	text = cv2.erode(text, np.ones((2, 2), np.uint8))
-	text = cv2.copyMakeBorder(text, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255)
-	digits = re.findall(
-		r"\d{4,7}", _ocr(text, "--psm 7 -c tessedit_char_whitelist=I0123456789").replace("I", "1")
-	)
-	return (max(digits, key=len), (y0, y1, x0, x1)) if digits else (None, None)
+	groups = [[big[0]]]
+	for i in big[1:]:
+		right = max(stats[k][0] + stats[k][2] for k in groups[-1])
+		if stats[i][0] - right > gap:
+			groups.append([])
+		groups[-1].append(i)
+	for group in reversed(groups):
+		x0 = min(stats[i][0] for i in group)
+		y0 = min(stats[i][1] for i in group)
+		x1 = max(stats[i][0] + stats[i][2] for i in group)
+		y1 = max(stats[i][1] + stats[i][3] for i in group)
+		text = np.where(red[y0:y1, x0:x1], 0, 255).astype(np.uint8)
+		text = cv2.erode(text, np.ones((2, 2), np.uint8))
+		text = cv2.copyMakeBorder(text, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255)
+		digits = re.findall(
+			r"\d{4,7}", _ocr(text, "--psm 7 -c tessedit_char_whitelist=I0123456789").replace("I", "1")
+		)
+		if digits:
+			return max(digits, key=len), (y0, y1, x0, x1)
+	return None, None
 
 
 def _black_serial(table: Table, offset: int) -> tuple[str | None, tuple[int, int, int, int] | None]:
@@ -428,8 +637,15 @@ def _black_serial(table: Table, offset: int) -> tuple[str | None, tuple[int, int
 	above = table.gray[: table.ys[0], offset:]
 	if above.shape[0] < 20:
 		return None, None
-	for mode in ("--psm 11", "--psm 6"):
-		data = pytesseract.image_to_data(above, config=mode, output_type=pytesseract.Output.DICT)
+	# The other company's number is in a printed box, which can hide it from Tesseract.
+	dark = cv2.adaptiveThreshold(above, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 35, 15)
+	box = cv2.morphologyEx(
+		cv2.dilate(dark, np.ones((LINE_THICKEN, 1), np.uint8)), cv2.MORPH_OPEN, np.ones((1, 100), np.uint8)
+	)
+	unboxed = above.copy()
+	unboxed[cv2.dilate(box, np.ones((3, 3), np.uint8)) > 0] = 255
+	for image, mode in ((above, "--psm 11"), (above, "--psm 6"), (unboxed, "--psm 6"), (unboxed, "--psm 11")):
+		data = pytesseract.image_to_data(image, config=mode, output_type=pytesseract.Output.DICT)
 		for i, word in enumerate(data["text"]):
 			m = re.fullmatch(r"[I1l|](\d{5})|(0\d{4})", word.strip())
 			if m:
@@ -458,7 +674,11 @@ def find_date_box(table: Table) -> tuple[int, int, int, int] | None:
 				left = data["left"][i]
 				rows = [y for y in table.ys if top <= y <= bottom]
 				return rows[0], rows[1] if len(rows) > 1 else bottom, left, table.xs[-1]
-	return None
+	# The label couldn't be read (writing over it): it is printed above RECEIVED BY.
+	column = table.columns.get("received_by")
+	if column is None or table.other_layout or table.header < 1:
+		return None
+	return top, table.ys[1], table.xs[column], table.xs[-1]
 
 
 FILLED_COLUMNS = ("fleet_no", "hours_km", "opening", "closing", "total_litres", "time")
@@ -478,13 +698,18 @@ def _marks(table: Table, row: int, column: str) -> int:
 
 def _row_is_filled(table: Table, row: int) -> bool:
 	"""Several digit-sized marks in the CLOSING cell, or some in three of the number columns.
+	Not OPENING: Kriel's clerks carry the last closing over to the next, unused, row.
 
 	Joined-up writing ("3898681-5" on sheet 04668) can be one or two long marks,
 	so a row whose CLOSING looks empty still counts when the cells beside it are written in.
 	"""
+	if table.other_layout and not (_marks(table, row, "time") or _marks(table, row, "date")):
+		return False  # "Total issued", written across the empty rows
 	if _marks(table, row, "closing") >= 3:
 		return True
-	return sum(1 for column in FILLED_COLUMNS if _marks(table, row, column) >= 1) >= 3
+	marks = [n for column in FILLED_COLUMNS if (n := _marks(table, row, column))]
+	# One mark in each cell is a line drawn through the unused rows, not writing.
+	return len(marks) >= 3 and sum(marks) >= len(marks) + 2
 
 
 def _ink_width(table: Table, row: int, column: str) -> int:
@@ -563,6 +788,11 @@ def header_crops(table: Table, date_box: tuple[int, int, int, int] | None) -> di
 	"""
 	crops = {}
 	top, w = table.ys[0], table.page.shape[1]
+	if table.other_layout:  # has no SITE or SHIFT; the bowser is written at the top, in the middle
+		corner = (
+			crop_image(table.page, 0, top, w * 3 // 10, w, height=HEADER_CROP_HEIGHT) if top > 40 else None
+		)
+		return {"top_right": corner} if corner else {}
 	# Not table.xs[0]: scans often lose the table's left edge (and EQUIPMENT with it).
 	left = 0
 	width = int(w * HEADER_FIELD_WIDTH)
@@ -616,19 +846,13 @@ def read_daily_sheet(table: Table, header: bool = False, strip_to: str = "time")
 		else (table.xs[0], table.xs[-1])
 	)
 
-	# Rows down to the last filled one. Carry on past a row that looks empty (it may be
-	# joined-up writing); stop at two empty rows in a row.
-	last, empty = first, 0
-	for r in range(first + 1, min(len(table.ys) - 1, first + MAX_ROWS)):
-		if _row_is_filled(table, r):
-			last, empty = r, 0
-		else:
-			empty += 1
-			if empty == 2:
-				break
+	# Every written row, with the blank ones left out: clerks skip lines between days or after
+	# a "Start dip" note, and each row shown is matched to a row of the form's table.
+	body = range(first, min(len(table.ys) - 1, first + MAX_ROWS))
+	written = [r for r in body if _row_is_filled(table, r)] or [first]
 
 	rows, row_images, widths = [], [], []
-	for r in range(first, last + 1):
+	for r in written:
 		top, bottom = table.ys[r], table.ys[r + 1]
 		cells = {
 			col: crop(table, top, bottom, table.xs[c], table.xs[c + 1])
@@ -645,6 +869,9 @@ def read_daily_sheet(table: Table, header: bool = False, strip_to: str = "time")
 		y0, y1, x0, x1 = number_box
 		crops["receipt_number"] = crop_image(table.page, y0, y1, x0, x1, pad=40)
 	date_box = find_date_box(table)
+	if table.other_layout and "date" in table.columns:  # the date is written on every row
+		c, r = table.columns["date"], written[0]
+		date_box = table.ys[r], table.ys[r + 1], table.xs[c], table.xs[c + 1]
 	if date_box:
 		crops["date"] = crop(table, *date_box)
 	if header:

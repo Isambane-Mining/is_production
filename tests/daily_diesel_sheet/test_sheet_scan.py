@@ -18,6 +18,7 @@ To also run the reader on real scans (kept out of this public repo):
 
 import copy
 import importlib
+import itertools
 import os
 import sys
 import types
@@ -332,35 +333,6 @@ class SuggestionTests(FakeFrappeTestCase):
 		out, _ = self.suggest(scan("104662"))
 		self.assertEqual(out["opening"]["value"], 1_234_567.8)  # 04667, 5 Dec Night
 
-	def test_another_companys_layout_is_refused(self):
-		pages = scan("102548")
-		pages[0]["other_layout"] = True
-		self.module.read_daily_sheets = lambda content, name: pages
-		self.module.load_scan_packages = lambda: None
-		frappe = sys.modules["frappe"]
-		frappe.has_permission = lambda *a, **k: True
-
-		class File:
-			file_name = "02548.pdf"
-
-			def check_permission(self, _):
-				pass
-
-			def get_content(self):
-				return b"%PDF-"
-
-		frappe.get_doc = lambda *a: File()
-
-		class Thrown(Exception):
-			pass
-
-		def throw(msg, title=None):
-			raise Thrown(msg)
-
-		frappe.throw = throw
-		with self.assertRaisesRegex(Thrown, "another company"):
-			self.module.scan_daily_sheet("/private/files/02548.pdf")
-
 
 # ---------------------------------------------------------------------------
 # The image reader, on drawn sheets (and the real scans if available)
@@ -425,7 +397,7 @@ class DailySheetReaderTests(unittest.TestCase):
 
 	def test_a_row_line_too_faint_to_find(self):
 		"""Sheet 04668: one faint row line made two rows into one."""
-		pages = self.read(self.make.as_png(self.make.draw(rows=8, faint_line=2)))
+		pages = self.read(self.make.as_png(self.make.draw(rows=8, faint_line=(2,))))
 		self.assertEqual(len(pages[0]["rows"]), 8)
 
 	def test_joined_up_closing_reading(self):
@@ -449,9 +421,46 @@ class DailySheetReaderTests(unittest.TestCase):
 		pages = self.read(self.make.as_pdf([self.make.draw(rows=4), blank]), "sheets.pdf")
 		self.assertEqual(len(pages), 1)
 
-	def test_another_companys_layout_is_recognised(self):
-		pages = self.read(self.make.as_png(self.make.draw_other_layout()))
-		self.assertTrue(pages[0]["other_layout"])
+	def test_two_row_lines_in_a_row_too_faint_to_find(self):
+		pages = self.read(self.make.as_png(self.make.draw(rows=9, faint_line=(3, 4))))
+		self.assertEqual(len(pages[0]["rows"]), 9)
+
+	def test_bent_paper_does_not_double_the_row_lines(self):
+		"""Kriel's scans: half of each row line lay lower, so it was read as two lines."""
+		page = self.sr.load_page(self.make.as_png(self.make.draw(rows=10, bend=15)))
+		table = self.sr.find_table(page)
+		self.assertEqual(len(table.ys) - table.header - 2, self.make.PRINTED_ROWS)
+		self.assertEqual(len(self.sr.read_daily_sheet(table)["rows"]), 10)
+
+	def test_rows_below_a_gap_are_shown_and_blank_or_crossed_out_ones_are_not(self):
+		"""Plot 22's clerks skip lines; others draw a line through the rows they didn't use."""
+		pages = self.read(self.make.as_png(self.make.draw(rows=12, blank=(0, 1, 5, 6, 7), crossed_out=True)))
+		self.assertEqual(len(pages[0]["rows"]), 7)
+
+	def test_a_cell_is_cut_out_without_its_lines_or_the_next_rows(self):
+		import base64
+
+		import cv2
+		import numpy as np
+
+		content = self.make.as_png(self.make.draw(rows=6, blank=(2,), bend=10))
+		table = self.sr.find_table(self.sr.load_page(content))
+		column = table.columns["closing"]
+		row = table.header + 3  # the blank one, writing above and below it
+		cut = self.sr.crop(table, table.ys[row], table.ys[row + 1], table.xs[column], table.xs[column + 1])
+		raw = np.frombuffer(base64.b64decode(cut.split(",", 1)[1]), np.uint8)
+		self.assertGreater(cv2.imdecode(raw, cv2.IMREAD_GRAYSCALE).min(), 200)
+
+	def test_another_companys_layout(self):
+		page = self.read(self.make.as_png(self.make.draw_other_layout(rows=6)))[0]
+		self.assertTrue(page["other_layout"])
+		self.assertEqual(page["receipt_number"], "102548")
+		self.assertEqual(len(page["rows"]), 6)
+		self.assertEqual(
+			set(page["rows"][0]),
+			{"fleet_no", "hours_km", "opening", "closing", "total_litres", "time", "received_by"},
+		)
+		self.assertEqual(set(page["crops"]), {"receipt_number", "date", "top_right"})
 
 	def test_not_a_sheet(self):
 		with self.assertRaises(self.sr.SheetError):

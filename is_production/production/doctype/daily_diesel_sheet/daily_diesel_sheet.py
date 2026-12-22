@@ -107,16 +107,7 @@ def scan_daily_sheet(file_url: str, docname: str | None = None) -> dict:
 	except SheetError as exc:
 		frappe.throw(str(exc), title=_("Could not read the scan"))
 
-	ours = [s for s in sheets if not s.get("other_layout")]
-	if not ours:
-		frappe.throw(
-			_(
-				"This is another company's diesel sheet layout (DATE, TIME, OPENING... DRIVER NAME), "
-				"which can't be read yet. Please type the form from the scan."
-			),
-			title=_("Sheet layout not supported yet"),
-		)
-	return build_suggestions(ours, docname)
+	return build_suggestions(sheets, docname)
 
 
 def sheet_history(docname: str | None = None) -> list:
