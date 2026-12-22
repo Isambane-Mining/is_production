@@ -56,6 +56,7 @@ function heading_row() {
 function fixture(doc = {}, scan = SCAN, {drawn = true} = {}) {
     const handlers = {}, calls = [], dialogs = [], set = [], alerts = [], descriptions = {}, intro = {text: null};
     const row_descriptions = {}, buttons = [], options = {}, refreshed = [], model_set = [];
+    const messages = [], shown = [];  // messages on screen; what was put up or taken down, in order
     const locals = {'Daily Diesel Entries': {}};
     let next = 1;
     const trigger = (doctype, name, ...args) => (handlers[doctype] || []).forEach(h => h[name] && h[name](...args));
@@ -77,7 +78,8 @@ function fixture(doc = {}, scan = SCAN, {drawn = true} = {}) {
             if (prop === 'options') options[field] = value;
         },
         set_intro: (text) => { intro.text = text; },
-        add_custom_button: (label) => buttons.push(label),
+        add_custom_button: (label) => { if (!buttons.includes(label)) buttons.push(label); },
+        remove_custom_button: (label) => { if (buttons.includes(label)) buttons.splice(buttons.indexOf(label), 1); },
         refresh_field: (field) => refreshed.push(field === 'daily_diesel_entries' ? `${field}:${frm.doc[field].length}` : field),
         set_value: async (field, value) => {
             set.push(field);
@@ -114,7 +116,7 @@ function fixture(doc = {}, scan = SCAN, {drawn = true} = {}) {
                 form: {on: (doctype, h) => { (handlers[doctype] ||= []).push(h); }},
                 Dialog: function(opts) {
                     this.opts = opts;
-                    this.show = () => dialogs.push(this);
+                    this.show = () => { dialogs.push(this); shown.push('dialog'); };
                     this.hide = () => {};
                 },
             },
@@ -138,7 +140,8 @@ function fixture(doc = {}, scan = SCAN, {drawn = true} = {}) {
             utils: {escape_html: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')},
             user: {has_role: () => false},
             show_alert: msg => alerts.push(msg),
-            msgprint: () => {},
+            msgprint: (text) => { messages.push(text); shown.push('message'); },
+            hide_msgprint: () => { messages.length = 0; shown.push('message closed'); },
         },
     };
     // The existing calculate_and_lock_open_reading() locks each row's opening in the grid.
@@ -152,7 +155,7 @@ function fixture(doc = {}, scan = SCAN, {drawn = true} = {}) {
             trigger('Daily Diesel Entries', field, frm, row.doctype, row.name);
         }
     };
-    const f = {handlers, frm, calls, dialogs, set, alerts, descriptions, intro, buttons, open_row, run, row_descriptions, options, type_row, refreshed, model_set};
+    const f = {handlers, frm, calls, dialogs, set, alerts, descriptions, intro, buttons, open_row, run, row_descriptions, options, type_row, refreshed, model_set, messages, shown};
     // The form loads (refresh) before the clerk does anything.
     run('refresh');
     f.load_refreshed = refreshed.slice();
@@ -315,6 +318,27 @@ test('a closing reading below the opening (a typing slip) doesn\'t open the next
     assert.equal(rows_of(f).length, 2);
 });
 
+test('the closing-below-opening message waits for a closing to be typed', () => {
+    const f = fixture();
+    const [first] = rows_of(f);
+    f.type_row(first, {open_reading: 1000});  // closing still empty
+    assert.deepEqual(f.messages, []);
+    f.type_row(first, {close_reading: 900});
+    assert.equal(f.messages.length, 1);
+    f.type_row(first, {close_reading: 0});  // a typed 0 is a closing too
+    assert.equal(f.messages.length, 2);
+    f.type_row(first, {close_reading: null});  // cleared again
+    assert.equal(f.messages.length, 2);
+});
+
+test('a message left open is closed before the scan window opens, so it can\'t cover it', async () => {
+    const f = fixture();
+    f.type_row(rows_of(f)[0], {open_reading: 1000, close_reading: 900});
+    await attach(f);
+    assert.deepEqual(f.messages, []);
+    assert.deepEqual(f.shown, ['message', 'message closed', 'dialog']);
+});
+
 test('a row half typed is not dropped on save: the required-field check flags it', async () => {
     const f = fixture();
     f.type_row(rows_of(f)[0], {asset_name: 'IS0101'});
@@ -428,6 +452,14 @@ test('Read Scan button only on a draft with a scan attached', () => {
     const submitted = fixture({docstatus: 1});
     submitted.run('refresh');
     assert.deepEqual(submitted.buttons, []);
+
+    // Attached on an unsaved sheet: there at once, without saving first. Removed: gone again.
+    none.frm.doc.daily_diesel_sheet_attachment = '/private/files/04668.pdf';
+    none.run('daily_diesel_sheet_attachment');
+    assert.deepEqual(none.buttons, ['Read Scan']);
+    none.frm.doc.daily_diesel_sheet_attachment = '';
+    none.run('daily_diesel_sheet_attachment');
+    assert.deepEqual(none.buttons, []);
 });
 
 test('only genuine JPEG crops are put on the page', async () => {
