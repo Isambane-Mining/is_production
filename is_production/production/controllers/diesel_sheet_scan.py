@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import io
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass
 
@@ -34,6 +35,11 @@ MAX_PAGES = 6  # pages of a PDF read for a Daily Diesel Sheet (one record can co
 LINE_THICKEN = 5  # px; lets slightly tilted or bowed grid lines count as lines
 LINE_DRIFT = 8  # px; how far a grid line may wander to either side and still be one line
 CELL_EDGE = 6  # px; the part of a cell next to its lines, where the lines themselves show
+FAINT = 160  # grey; a scan whose darkest hundredth is lighter than this is too faint as it is
+SURE_FIT = 0.02  # how far off column widths may be, on average, to be sure which column is which
+# Reading several poor pages could take longer than the server lets a request run (120 s):
+HARDER_SECONDS = 30  # pages get the extra tries for a poor scan until this long after the start
+STOP_SECONDS = 65  # and after this the rest is left to the clerk
 STRAIGHTEN_MAX = 4  # degrees; how far straighten() looks either way
 HEADER_CROP_HEIGHT = 150  # px; the corner of the sheet where the bowser is written
 HEADER_FIELD_WIDTH = 0.32  # of the page width; how much of SITE:/SHIFT: and the writing after them is shown
@@ -69,6 +75,12 @@ OTHER_COLUMNS = (
 	"received_by",
 	"signature",
 )
+# How wide the columns are printed, for scans whose headings can't be read (only the
+# proportions count): on our sheets and Excavo's, and on the other company's.
+COLUMN_WIDTHS = dict(zip(COLUMNS, (390, 246, 303, 303, 321, 321, 321, 330, 436), strict=True))
+OTHER_COLUMN_WIDTHS = dict(
+	zip(OTHER_COLUMNS, (225, 148, 222, 230, 112, 222, 202, 264, 231, 195, 272, 325), strict=True)
+)
 HANDWRITTEN_COLUMNS = (
 	"fleet_no",
 	"hours_km",
@@ -93,6 +105,10 @@ def load_scan_packages() -> None:
 
 class SheetError(Exception):
 	"""Raised with a message that is safe to show to the user."""
+
+
+class NoTableError(SheetError):
+	"""The page has no table that can be found: a poor scan, or something else altogether."""
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +194,7 @@ def _straightening(page: np.ndarray) -> np.ndarray:
 	row sums vary most) when they run straight across.
 	"""
 	gray = cv2.cvtColor(page, cv2.COLOR_BGR2GRAY)
-	small = cv2.resize(gray, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+	small = cv2.resize(gray, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
 	bw = cv2.adaptiveThreshold(small, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 15, 10)
 	h, w = bw.shape
 
@@ -215,6 +231,7 @@ class Table:
 	header: int  # index into ys of the heading row's top line
 	columns: dict[str, int]  # column name -> index into xs
 	other_layout: bool = False  # another company's sheet (see OTHER_LAYOUT_HEADINGS)
+	poor: bool = False  # the headings couldn't be read: columns placed by their widths
 
 
 def _line_positions(mask: np.ndarray, axis: int, min_fraction: float) -> list[int]:
@@ -256,6 +273,26 @@ def _slopes(mask: np.ndarray) -> tuple[float, float]:
 		rows, cols = np.nonzero(labels[y : y + h, x : x + w] == i)
 		at.append(y + h / 2 - mask.shape[0] / 2)
 		slopes.append(np.polyfit(cols, rows, 1)[0])
+	return _fit_slopes(at, slopes)
+
+
+def _steep_slopes(gray: np.ndarray) -> tuple[float, float]:
+	"""_slopes() for a page photographed at a steep angle, whose lines are too far off to be
+	found as rows of dark pixels: from its straight edges instead."""
+	h, w = gray.shape
+	edges = cv2.Canny(gray, 30, 100)
+	found = cv2.HoughLinesP(edges, 1, np.pi / 720, threshold=80, minLineLength=w // 8, maxLineGap=8)
+	at, slopes = [], []
+	# No lines: None or an empty array, depending on the OpenCV version (see deskew()).
+	for x1, y1, x2, y2 in np.asarray(found if found is not None else [], dtype=np.int32).reshape(-1, 4):
+		if abs(y2 - y1) < 0.3 * abs(x2 - x1):
+			slope = (y2 - y1) / (x2 - x1)
+			at.append((y1 + y2) / 2 - slope * ((x1 + x2) / 2 - w / 2) - h / 2)
+			slopes.append(slope)
+	return _fit_slopes(at, slopes)
+
+
+def _fit_slopes(at: list[float], slopes: list[float]) -> tuple[float, float]:
 	if len(at) < 6:
 		return (float(np.median(slopes)) if slopes else 0.0), 0.0
 	at, slopes = np.array(at), np.array(slopes)
@@ -267,29 +304,39 @@ def _slopes(mask: np.ndarray) -> tuple[float, float]:
 	return float(middle), float(change)
 
 
-def straighten(page: np.ndarray) -> np.ndarray:
+def straighten(page: np.ndarray, steep: bool = False) -> np.ndarray:
 	"""Turn an upright page so that the table's own lines run straight across and straight down.
 
 	A scan a quarter of a degree off is too little for deskew(), but moves a row line 13 px
 	over the width of the sheet. Across and down are corrected apart, and so are the two ends
 	of the page: a photo is taken at an angle, and a sheet can go through the scanner skew.
 	"""
-	matrix, straight = _straightening(page), page
+	# Angles are measured at half size: as good, and four times as quick.
+	half = np.diag([0.5, 0.5, 1.0])
+	small = cv2.resize(page, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+	matrix = np.eye(3)
+	if steep:
+		gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+		squaring = _squaring(small.shape, _steep_slopes(gray), _steep_slopes(gray.T))
+		matrix = matrix if squaring is None else squaring
+	else:
+		matrix = _straightening(small)
 	for _ in range(4):  # at a steep angle only some of the lines are long enough at first
-		# From the scan itself each time: every resampling blurs the writing a little.
-		straight = _warp(page, matrix)
-		squaring = _squaring(straight)
+		_, horiz, vert = _line_masks(cv2.cvtColor(_warp(small, matrix), cv2.COLOR_BGR2GRAY))
+		squaring = _squaring(small.shape, _slopes(horiz), _slopes(vert.T))
 		if squaring is None:
 			break
 		matrix = squaring @ matrix
-	return straight
+	# From the scan itself in one go: every resampling blurs the writing a little.
+	return _warp(page, np.linalg.inv(half) @ matrix @ half)
 
 
-def _squaring(page: np.ndarray) -> np.ndarray | None:
-	"""What makes the lines of the page run square, or None when they (nearly) do."""
-	_, horiz, vert = _line_masks(cv2.cvtColor(page, cv2.COLOR_BGR2GRAY))
-	(across, across_change), (down, down_change) = _slopes(horiz), _slopes(vert.T)
-	h, w = page.shape[:2]
+def _squaring(
+	shape: tuple, across_by: tuple[float, float], down_by: tuple[float, float]
+) -> np.ndarray | None:
+	"""What makes lines with these slopes run square, or None when they (nearly) do."""
+	(across, across_change), (down, down_change) = across_by, down_by
+	h, w = shape[:2]
 	# Two lines across and two down, near the edges of the page: as they run, and as they should.
 	square = [(x, y) for y in (h * 0.1, h * 0.9) for x in (w * 0.1, w * 0.9)]
 	corners = []
@@ -298,7 +345,7 @@ def _squaring(page: np.ndarray) -> np.ndarray | None:
 		lean = down + down_change * (x - w / 2)
 		cross_y = (y + climb * (x - w / 2 - lean * h / 2)) / (1 - climb * lean)
 		corners.append((x + lean * (cross_y - h / 2), cross_y))
-	if np.abs(np.subtract(corners, square)).max() < 2:
+	if np.abs(np.subtract(corners, square)).max() < 1:
 		return None
 	return cv2.getPerspectiveTransform(np.float32(corners), np.float32(square))
 
@@ -412,67 +459,153 @@ def _table_on(upright: np.ndarray) -> Table | None:
 				if name and name not in columns:
 					columns[name] = c
 			other = any(k in text for k in OTHER_LAYOUT_HEADINGS)
-			ys = _even_rows(ys, i)
-			ink = _without_line_pieces(ink, ys, xs)
-			lines = cv2.dilate(cv2.subtract(dark, ink), np.ones((3, 3), np.uint8))
-			# Above the headings only the SHIFT/DATE box belongs to the table, not the page's edge.
-			row = ys[i + 1] - ys[i]
-			box = [] if other else [y for y in ys[:i] if y > ys[i] - 3 * row]
-			if len(box) == 1 and ys[i] - box[0] < 0.8 * row:
-				box.insert(0, max(box[0] - row, 0))  # only its bottom line was found
-			return Table(
-				page=upright,
-				gray=gray,
-				ink=ink,
-				lines=lines,
-				dark=dark,
-				ys=box + ys[i:],
-				xs=xs,
-				header=len(box),
-				columns=(_other_columns if other else _fill_columns)(columns, len(xs) - 1),
-				other_layout=other,
-			)
+			columns = (_other_columns if other else _fill_columns)(columns, len(xs) - 1)
+			return _build_table(upright, (ys, xs, ink, dark), i, columns, other)
 	return None
+
+
+def _build_table(
+	upright: np.ndarray, grid: tuple, header: int, columns: dict[str, int], other: bool
+) -> Table:
+	"""The table of a page, once its heading row (ys[header]) and columns are known."""
+	ys, xs, ink, dark = grid
+	ys = _even_rows(ys, header)
+	ink = _without_line_pieces(ink, ys, xs)
+	# Above the headings only the SHIFT/DATE box belongs to the table, not the page's edge.
+	row = ys[header + 1] - ys[header]
+	box = [] if other else [y for y in ys[:header] if y > ys[header] - 3 * row]
+	if len(box) == 1 and ys[header] - box[0] < 0.8 * row:
+		box.insert(0, max(box[0] - row, 0))  # only its bottom line was found
+	return Table(
+		page=upright,
+		gray=cv2.cvtColor(upright, cv2.COLOR_BGR2GRAY),
+		ink=ink,
+		lines=cv2.dilate(cv2.subtract(dark, ink), np.ones((3, 3), np.uint8)),
+		dark=dark,
+		ys=box + ys[header:],
+		xs=xs,
+		header=len(box),
+		columns=columns,
+		other_layout=other,
+	)
+
+
+def _columns_by_width(xs: list[int]) -> tuple[float, dict[str, int], bool] | None:
+	"""Which column is which, from their widths: (how far off, columns, other company's layout)."""
+	cells = np.diff(xs)
+	best = None
+	for widths, other in ((COLUMN_WIDTHS, False), (OTHER_COLUMN_WIDTHS, True)):
+		for start in range(-3, len(cells) - 5):
+			columns = {name: start + k for k, name in enumerate(widths) if 0 <= start + k < len(cells)}
+			if len(columns) < 6:
+				continue
+			ratios = np.array([cells[c] / widths[name] for name, c in columns.items()])
+			# Without the worst one: a scan often loses part of the first column.
+			off = float(np.sort(np.abs(ratios / np.median(ratios) - 1))[:-1].mean())
+			if off < 0.05 and (best is None or off < best[0]):
+				best = off, columns, other
+	return best
+
+
+def _guess_table(upright: np.ndarray) -> tuple[float, Table] | None:
+	"""The table of a poor scan, from its lines alone: (how far off its columns are, table)."""
+	ys, xs, ink, dark = _grid(cv2.cvtColor(upright, cv2.COLOR_BGR2GRAY))
+	found = _columns_by_width(xs)
+	if len(ys) < 5 or not found:
+		return None
+	off, columns, other = found
+	gaps = np.diff(ys)
+	row = int(np.median(gaps))
+	even = np.abs(gaps - row) < 0.15 * row
+	first = next((i for i in range(len(even) - 2) if even[i : i + 3].all()), None)
+	if first is None:
+		return None
+	# On our sheets the headings are as high as a row, just below the SHIFT/DATE box.
+	if other or not first or gaps[first - 1] > 0.8 * row:
+		ys, first = [ys[first] - row, *ys[first:]], 0
+	table = _build_table(upright, (ys, xs, ink, dark), first, columns, other)
+	table.poor = True
+	return off, table
 
 
 def _even_rows(ys: list[int], header: int) -> list[int]:
 	"""Put back row lines the line search missed (a faint line on photocopied sheet 04668
 	made two rows one). The rows under the headings are all the same height, so a gap
-	of about two or three rows gets lines spaced evenly across it."""
+	of a whole number of rows gets lines spaced evenly across it."""
 	body = ys[header + 1 :]
 	if len(body) < 4:
 		return ys
 	height = float(np.median(np.diff(body)))
 	out = list(ys[: header + 2])
-	for y in body[1:]:
+	for at, y in enumerate(body[1:], start=1):
 		gap = y - out[-1]
 		n = round(gap / height)
 		if n == 0:  # not a row: a line drawn through the writing
 			continue
-		if n > 3:  # below the table: the boxes at the foot of the sheet
+		whole = abs(gap - n * height) < 0.25 * height
+		more_rows = (np.abs(np.diff(body[at:]) - height) < 0.25 * height).sum() >= 2
+		if n > 3 and not (whole and more_rows):  # below the table: the boxes at the foot of the sheet
 			break
-		if 2 <= n <= 3 and abs(gap - n * height) < 0.25 * height:
+		if n > 1 and whole:
 			out.extend([int(y - gap + gap * k / n) for k in range(1, n)])
 		out.append(y)
 	return out
 
 
-def find_table(page: np.ndarray) -> Table:
-	"""Turn the page until the printed headings are found, and map the columns."""
-	if page.shape[0] > page.shape[1]:  # the sheet is landscape
-		turns = [cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE]
-	else:
-		turns = [None, cv2.ROTATE_180]
+def _upright_turns(page: np.ndarray) -> list:
+	"""The ways up a page can be: the sheet is landscape."""
+	if page.shape[0] > page.shape[1]:
+		return [cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE]
+	return [None, cv2.ROTATE_180]
 
-	for turn in turns:
-		upright = page if turn is None else cv2.rotate(page, turn)
-		table = _table_on(straighten(upright))
-		if table:
+
+def _turned(page: np.ndarray, turn: int | None) -> np.ndarray:
+	return page if turn is None else cv2.rotate(page, turn)
+
+
+def _even_light(page: np.ndarray) -> np.ndarray:
+	"""A faint, dark or unevenly lit page as dark writing on white paper."""
+	gray = cv2.cvtColor(page, cv2.COLOR_BGR2GRAY)
+	paper = cv2.medianBlur(
+		cv2.dilate(cv2.resize(gray, None, fx=0.25, fy=0.25), np.ones((7, 7), np.uint8)), 21
+	)
+	paper = cv2.resize(paper, gray.shape[::-1])
+	even = cv2.divide(page, cv2.merge([paper] * 3), scale=255)
+	dark = float(np.percentile(even, 1))
+	return np.clip((even.astype(np.float32) - dark) * (255 / max(255 - dark, 1)), 0, 255).astype(np.uint8)
+
+
+def find_table(page: np.ndarray, try_harder: bool = True) -> Table:
+	"""Turn the page until the printed headings are found, and map the columns.
+
+	On a poor scan, or half a one, try harder: every way up, evenly lit and as if photographed
+	at a steep angle. If the headings still can't be read, the lines alone have to do."""
+	faint = np.percentile(cv2.cvtColor(page, cv2.COLOR_BGR2GRAY), 1) > FAINT
+	if faint:
+		page = _even_light(page)
+	turns = _upright_turns(page)
+	pages = [straighten(_turned(page, turn)) for turn in turns]
+	for upright in pages:
+		if table := _table_on(upright):
+			table.poor = bool(faint)
 			return table
 
-	raise SheetError(
-		"Could not find the diesel sheet table in this file. Use a straight, well-lit scan or photo of the whole sheet."
-	)
+	if try_harder:
+		better = _even_light(page)
+		every_way = (None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_180, cv2.ROTATE_90_COUNTERCLOCKWISE)
+		pages = [straighten(_turned(better, turn), steep=True) for turn in every_way] + pages
+	guesses = sorted((g for upright in pages if (g := _guess_table(upright))), key=lambda guess: guess[0])
+	if try_harder:
+		# Reading is slow: where the columns fit well, only that way up.
+		sure = guesses and guesses[0][0] < SURE_FIT and len(guesses[0][1].columns) >= 8
+		likely = [guesses[0][1].page] if sure else pages[: len(every_way)]
+		for upright in likely:
+			if table := _table_on(upright):
+				table.poor = True
+				return table
+	if guesses:
+		return guesses[0][1]
+	raise NoTableError("No diesel sheet table found on this page.")
 
 
 # ---------------------------------------------------------------------------
@@ -703,8 +836,8 @@ def _row_is_filled(table: Table, row: int) -> bool:
 	Joined-up writing ("3898681-5" on sheet 04668) can be one or two long marks,
 	so a row whose CLOSING looks empty still counts when the cells beside it are written in.
 	"""
-	if table.other_layout and not (_marks(table, row, "time") or _marks(table, row, "date")):
-		return False  # "Total issued", written across the empty rows
+	if table.other_layout and sum(_marks(table, row, column) > 0 for column in OTHER_COLUMNS) < 8:
+		return False  # "Total issued", written across a few cells of an empty row
 	if _marks(table, row, "closing") >= 3:
 		return True
 	marks = [n for column in FILLED_COLUMNS if (n := _marks(table, row, column))]
@@ -739,11 +872,8 @@ def read_sheet(content: bytes, filename: str = "") -> dict:
 	page = load_page(content, filename)
 	try:
 		table = find_table(page)
-	except SheetError:
-		printed = read_printed_form(page)
-		if printed:
-			return printed
-		raise
+	except NoTableError:
+		return read_printed_form(page) or read_poor_page(page) or _sheet_parts()
 	return read_daily_sheet(table)
 
 
@@ -751,18 +881,69 @@ def read_daily_sheets(content: bytes, filename: str = "") -> list[dict]:
 	"""Every Daily Diesel Sheet in a file (one per PDF page), as read_daily_sheet() returns
 	them with header=True. Pages without a sheet (a blank back) are left out."""
 	load_scan_packages()
-	sheets, error = [], None
+	sheets, start = [], time.monotonic()
 	for page in load_pages(content, filename):
+		spent = time.monotonic() - start
+		if spent > STOP_SECONDS:
+			sheets.append(_sheet_parts())
+			continue
 		try:
-			table = find_table(page)
-		except SheetError as exc:
-			error = exc
+			table = find_table(page, try_harder=spent < HARDER_SECONDS)
+		except NoTableError:
+			sheets += [parts] if (parts := read_poor_page(page)) else []
 			continue
 		# Strips to CLOSING: TOTAL LITERS and TIME aren't needed to tell its rows apart.
 		sheets.append(read_daily_sheet(table, header=True, strip_to="closing"))
-	if not sheets:
-		raise error or SheetError("No diesel sheet found in this file.")
-	return sheets
+	return sheets or [_sheet_parts()]
+
+
+def _sheet_parts(number: str | None = None, crops: dict[str, str] | None = None) -> dict:
+	"""What read_daily_sheet() returns, for a scan too poor to find the table on."""
+	return {
+		"kind": "sheet",
+		"poor": True,
+		"other_layout": False,
+		"receipt_number": number,
+		"crops": crops or {},
+		"rows": [],
+		"row_images": [],
+		"row": 0,
+	}
+
+
+def read_poor_page(page: np.ndarray) -> dict | None:
+	"""What can still be used of a page without a table that can be found: its serial number and
+	the writing after SITE:, SHIFT: and DATE:. None when there is nothing (a blank back)."""
+	import pytesseract
+
+	best = None
+	for turn in _upright_turns(page):
+		upright = _turned(page, turn)
+		h, w = upright.shape[:2]
+		top = upright[: max(h // 2, w // 4)]  # all of it when only the top of the sheet was scanned
+		number, box = _red_number(top[:, w // 2 :], w)
+		crops = {}
+		if number:
+			y0, y1, x0, x1 = box
+			crops["receipt_number"] = crop_image(top, y0, y1, x0 + w // 2, x1 + w // 2, pad=40)
+		data = pytesseract.image_to_data(
+			cv2.cvtColor(top, cv2.COLOR_BGR2GRAY), config="--psm 11", output_type=pytesseract.Output.DICT
+		)
+		for i, word in enumerate(data["text"]):
+			x, y, tall = data["left"][i], data["top"][i], data["height"][i]
+			serial = re.fullmatch(r"[I1l|](\d{5})|(0\d{4})", word.strip())
+			if serial and not number and x > w // 2:
+				number = "1" + (serial.group(1) or serial.group(2))
+				crops["receipt_number"] = crop_image(top, y, y + tall, x, x + data["width"][i], pad=40)
+			label = re.sub(r"[^A-Z]", "", word.upper())
+			for name in ("site", "shift", "date"):
+				if label.startswith(name.upper()) and name not in crops:
+					right = x + int(w * HEADER_FIELD_WIDTH)
+					crops[name] = crop_image(top, max(y - 2 * tall, 0), y + 2 * tall, x, right)
+		crops = {k: v for k, v in crops.items() if v}
+		if crops and (best is None or len(crops) > len(best["crops"])):
+			best = _sheet_parts(number, crops)
+	return best
 
 
 def _label(gray: np.ndarray, prefix: str) -> tuple[int, int, int, int] | None:
@@ -835,7 +1016,7 @@ def read_daily_sheet(table: Table, header: bool = False, strip_to: str = "time")
 	(TOTAL tells a bowser refill from vehicle refuels), CLOSING for Daily Diesel Sheet."""
 	first = table.header + 1
 	if first + 1 >= len(table.ys):
-		raise SheetError("Found the headings but no rows below them.")
+		raise NoTableError("Found the headings but no rows below them.")
 
 	# Without the equipment and signature columns, a strip is narrower, so readable at a
 	# fitting size.
@@ -849,7 +1030,7 @@ def read_daily_sheet(table: Table, header: bool = False, strip_to: str = "time")
 	# Every written row, with the blank ones left out: clerks skip lines between days or after
 	# a "Start dip" note, and each row shown is matched to a row of the form's table.
 	body = range(first, min(len(table.ys) - 1, first + MAX_ROWS))
-	written = [r for r in body if _row_is_filled(table, r)] or [first]
+	written = [r for r in body if _row_is_filled(table, r)] or ([] if table.poor else [first])
 
 	rows, row_images, widths = [], [], []
 	for r in written:
@@ -869,7 +1050,7 @@ def read_daily_sheet(table: Table, header: bool = False, strip_to: str = "time")
 		y0, y1, x0, x1 = number_box
 		crops["receipt_number"] = crop_image(table.page, y0, y1, x0, x1, pad=40)
 	date_box = find_date_box(table)
-	if table.other_layout and "date" in table.columns:  # the date is written on every row
+	if table.other_layout and written and "date" in table.columns:  # the date is written on every row
 		c, r = table.columns["date"], written[0]
 		date_box = table.ys[r], table.ys[r + 1], table.xs[c], table.xs[c + 1]
 	if date_box:
@@ -879,6 +1060,7 @@ def read_daily_sheet(table: Table, header: bool = False, strip_to: str = "time")
 
 	return {
 		"kind": "sheet",
+		"poor": table.poor,
 		"other_layout": table.other_layout,
 		"receipt_number": number,
 		"crops": {k: v for k, v in crops.items() if v},

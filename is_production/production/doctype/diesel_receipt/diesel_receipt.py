@@ -94,6 +94,10 @@ def build_suggestions(sheet: dict, docname: str | None = None) -> dict:
 	)
 	fields = result.fields
 	history = receipt_history(docname)
+	if sheet.get("poor"):
+		result.warnings.append(
+			_("Poor quality scan: what could be read is filled in and shown. Please type the rest from the scan.")
+		)
 	ticket = sheet.get("ticket") if sheet.get("kind") == "ticket" else None
 
 	# 1. Receipt number: printed, so read reliably. A ticket's delivery number is kept as printed.
@@ -110,7 +114,8 @@ def build_suggestions(sheet: dict, docname: str | None = None) -> dict:
 				"the Closing Reading its Reading After."
 			)
 		)
-	fields["diesel_receipt"] = FieldValue(number, raw, "missing" if not number else ("check" if warning else "ok"))
+	unsure = warning or sheet.get("poor")
+	fields["diesel_receipt"] = FieldValue(number, raw, "missing" if not number else ("check" if unsure else "ok"))
 	if warning:
 		result.warnings.append(warning)
 	elif not number:

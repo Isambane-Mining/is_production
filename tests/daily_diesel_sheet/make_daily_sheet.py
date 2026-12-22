@@ -40,6 +40,7 @@ OTHER_HEADINGS = [
 	"DRIVER",
 	"SIGNED",
 ]
+WIDTHS = (390, 246, 303, 303, 321, 321, 321, 330, 436)  # as printed, in proportion
 PRINTED_ROWS = 25
 BLACK, PINK = (0, 0, 0), (110, 110, 235)  # BGR
 PLAIN, SCRIPT = cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_SCRIPT_SIMPLEX
@@ -71,11 +72,13 @@ def _table(
 	top=520,
 	row_h=75,
 	values=row_values,
+	widths=None,
 	blank=(),
 	crossed_out=False,
 ):
 	left, right = 90, 3200
-	xs = np.linspace(left, right, len(headings) + 1).astype(int)
+	shares = np.cumsum([0, *widths]) if widths else np.arange(len(headings) + 1)
+	xs = (left + (right - left) * shares / shares[-1]).astype(int)
 	ys = [top, top + 80] + [top + 80 + row_h * (i + 1) for i in range(PRINTED_ROWS)]
 	for k, y in enumerate(ys):
 		if k - 2 in faint_line:  # the line under that row
@@ -130,7 +133,17 @@ def draw(
 	cv2.putText(page, "DATE:", (2150, 445), PLAIN, 1.4, BLACK, 3)
 	cv2.putText(page, "08/12/2026", (2320, 450), SCRIPT, 2.0, BLACK, 4)
 
-	_table(page, HEADINGS, rows, line, faint_line, joined_closing, blank=blank, crossed_out=crossed_out)
+	_table(
+		page,
+		HEADINGS,
+		rows,
+		line,
+		faint_line,
+		joined_closing,
+		blank=blank,
+		crossed_out=crossed_out,
+		widths=WIDTHS,
+	)
 
 	if bend:  # px the right half lies lower, going down over the middle fifth
 		x, y = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))

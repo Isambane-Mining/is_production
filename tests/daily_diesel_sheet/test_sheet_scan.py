@@ -462,9 +462,36 @@ class DailySheetReaderTests(unittest.TestCase):
 		)
 		self.assertEqual(set(page["crops"]), {"receipt_number", "date", "top_right"})
 
-	def test_not_a_sheet(self):
-		with self.assertRaises(self.sr.SheetError):
-			self.read(self.make.as_png(self.make.draw()[:300]))
+	def test_poor_scans_give_what_can_be_used(self):
+		"""Never an error that sends the clerk back to the scanner."""
+		import cv2
+		import numpy as np
+
+		sheet = self.make.draw(rows=8, rotate=None)
+		h, w = sheet.shape[:2]
+		corners = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+		angled = np.float32([[w * 0.12, h * 0.07], [w * 0.96, 0], [w, h], [0, h * 0.94]])
+		pages = {
+			"no headings": (sheet[600:], 8),
+			"half the sheet": (sheet[:, : w * 55 // 100], 8),
+			"faint": ((255 - (255 - sheet.astype(int)) * 0.16).astype(np.uint8), 8),
+			"at an angle": (
+				cv2.warpPerspective(
+					sheet, cv2.getPerspectiveTransform(corners, angled), (w, h), borderValue=(120, 130, 140)
+				),
+				8,
+			),
+			"the top only": (sheet[:510], 0),
+			"nothing on it": (np.full((h, w, 3), 255, np.uint8), 0),
+		}
+		for name, (page, rows) in pages.items():
+			with self.subTest(name):
+				found = self.read(self.make.as_png(page))
+				self.assertEqual((len(found), len(found[0]["rows"])), (1, rows))
+				self.assertTrue(found[0]["poor"] or name == "at an angle")
+				if name == "the top only":
+					self.assertEqual(found[0]["receipt_number"], "104206")
+					self.assertLessEqual({"receipt_number", "date", "shift"}, set(found[0]["crops"]))
 
 	def _real(self, env, number, rows):
 		with open(os.environ[env], "rb") as f:
