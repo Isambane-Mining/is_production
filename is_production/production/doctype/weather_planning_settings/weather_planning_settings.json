@@ -39,16 +39,16 @@
   },
   {
    "fieldname": "sites",
-   "label": "Forecast sites",
+   "label": "Weather sites",
    "fieldtype": "Table",
    "options": "Weather Planning Site"
   },
   {
    "fieldname": "enable_automatic_collection",
-   "label": "Enable automatic Weather collection on LAB",
+   "label": "Enable automatic rainfall collection",
    "fieldtype": "Check",
    "default": "0",
-   "description": "Forecast every six hours; History daily at 06:40 SAST. Saves records for each enabled Location (up to 20 on LAB)."
+   "description": "Saves daily rainfall at 06:40 SAST for each enabled Location (up to 20). On LAB, also collects enabled forecasts every six hours."
   }
  ],
  "issingle": 1,

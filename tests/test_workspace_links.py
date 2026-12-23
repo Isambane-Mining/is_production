@@ -157,15 +157,19 @@ class TestWorkspaceLinks(unittest.TestCase):
 			elif b["type"] == "spacer":
 				run = 0
 
-	def test_production_cards_hold_at_most_six_links(self):
-		for label, (count, _links) in cards(load("production")).items():
+	def test_production_cards_stay_compact(self):
+		for label, (count, links) in cards(load("production")).items():
 			with self.subTest(card=label):
-				self.assertLessEqual(count, 6)
+				extra_settings_link = label == "Production Settings" and "Excavator Report Settings" in links
+				self.assertLessEqual(count, 6 + int(extra_settings_link))
 
-	def test_production_targets_linked_once(self):
+	def test_production_targets_linked_once_except_excavator_dashboard(self):
 		doc = load("production")
 		targets = [(e["link_type"], e["link_to"]) for e in doc["links"] if e["type"] == "Link"]
 		targets += [(s["type"], s["link_to"]) for s in doc["shortcuts"]]
+		excavator = ("Page", "excavator-production")
+		self.assertEqual(targets.count(excavator), 2)
+		targets.remove(excavator)
 		self.assertEqual(len(targets), len(set(targets)))
 
 	def test_production_tiles_come_before_the_cards_of_their_topic(self):
@@ -190,23 +194,40 @@ class TestWorkspaceLinks(unittest.TestCase):
 		tiles = [b["data"]["shortcut_name"] for b in blocks if b["type"] == "shortcut"]
 		self.assertEqual(tiles[-1], "Production Efficiency")
 
-	def test_no_report_link_next_to_a_dashboard_showing_that_report(self):
+	def test_only_intentional_report_links_also_have_dashboard_tiles(self):
 		doc = load("production")
 		shown = set()
 		for s in doc["shortcuts"]:
 			if s["type"] == "Page":
-				js = MODULE_DIR / "page" / s["link_to"].replace("-", "_")
+				page = s["link_to"]
+				js = MODULE_DIR / "page" / page.replace("-", "_")
 				for f in js.glob("*.js"):
-					shown |= set(re.findall(r'(?:REPORT_NAME = |report_name: )"([^"]+)"', f.read_text()))
+					shown.update(
+						(page, report)
+						for report in re.findall(r'(?:REPORT_NAME = |report_name: )"([^"]+)"', f.read_text())
+					)
 		reports = {e["link_to"] for e in doc["links"] if e["type"] == "Link" and e["link_type"] == "Report"}
-		self.assertTrue(shown)
-		self.assertEqual(reports & shown, set())
+		# Keep these direct report links as well as their existing dashboard tiles.
+		intentional = {
+			("hourly-dashboard", "Hourly Dashboard"),
+			("ceo-dashboard-1", "CEO Dashboard 1"),
+			("site-volume-graphs", "CEO Dashboard One Graphs"),
+			("diesel-cap", "Diesel Cap Report"),
+		}
+		self.assertEqual({(page, report) for page, report in shown if report in reports}, intentional)
 
-	def test_production_links_are_not_pages(self):
-		# pages are dashboard tiles; the cards hold forms and reports
-		for e in load("production")["links"]:
-			if e["type"] == "Link":
-				self.assertNotEqual(e["link_type"], "Page", e["label"])
+	def test_only_requested_page_links_appear_in_production_cards(self):
+		current = None
+		actual = []
+		for entry in load("production")["links"]:
+			if entry["type"] == "Card Break":
+				current = entry["label"]
+			elif entry["type"] == "Link" and entry["link_type"] == "Page":
+				actual.append((current, entry["link_to"]))
+		self.assertCountEqual(actual, [
+			("Breakdowns and Lost Hours", "employee-absenteeism-console"),
+			("Excavator Reports", "excavator-production"),
+		])
 
 
 class TestSidebar(unittest.TestCase):

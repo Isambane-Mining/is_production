@@ -31,7 +31,7 @@ after_install = [
     "is_production.geo_planning.services.gis_storage_service.ensure_geometry_schema",
 ]
 after_migrate = [
-    "is_production.production.controllers.weather_scheduler.register_lab_jobs",
+    "is_production.production.controllers.weather_scheduler.register_weather_jobs",
     "is_production.production.controllers.excavator_mail.sync_schedule",
     "is_production.production.doctype.mining_prospect_scoring_settings.mining_prospect_scoring_settings.ensure_scoring_defaults",
     "is_production.setup.asset_categories.ensure_asset_categories",
@@ -270,6 +270,16 @@ _add_mpp_doc_event(
 )
 
 # END DEFINE MONTHLY PRODUCTION AUTO SYNC
+
+# Refresh the active MPP machine lists once a movement or its cancellation commits.
+_mpp_movement_refresh_handler = (
+    "is_production.production.doctype.monthly_production_planning."
+    "monthly_production_planning.queue_mpp_machine_refresh_after_movement"
+)
+doc_events.setdefault("Asset Movement", {}).update({
+    "on_submit": _mpp_movement_refresh_handler,
+    "on_cancel": _mpp_movement_refresh_handler,
+})
 
 # Mining Prospect access is permission-controlled; explicit sharing is blocked.
 for _prospect_doctype in (

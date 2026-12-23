@@ -154,7 +154,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Planning Capture",
-   "link_count": 2,
+   "link_count": 3,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -175,6 +175,16 @@
    "label": "Dashboard Inputs (Capture)",
    "link_count": 0,
    "link_to": "Define Monthly Production",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Employee Absence (Capture)",
+   "link_count": 0,
+   "link_to": "Employee Absence",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
@@ -252,7 +262,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Excavator Reports",
-   "link_count": 2,
+   "link_count": 6,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -274,6 +284,46 @@
    "link_count": 0,
    "link_to": "Production Shift Teams",
    "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Hourly Excavator Production",
+   "link_count": 0,
+   "link_to": "Hourly Dashboard",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Site Volume Tracking Report",
+   "link_count": 0,
+   "link_to": "CEO Dashboard 1",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Monthly Volume Graphs",
+   "link_count": 0,
+   "link_to": "CEO Dashboard One Graphs",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Excavator Production Report",
+   "link_count": 0,
+   "link_to": "excavator-production",
+   "link_type": "Page",
    "onboard": 0,
    "type": "Link"
   },
@@ -330,7 +380,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Breakdowns and Lost Hours",
-   "link_count": 2,
+   "link_count": 3,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -352,6 +402,16 @@
    "link_count": 0,
    "link_to": "Breakdown History",
    "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Employee Absence report",
+   "link_count": 0,
+   "link_to": "employee-absenteeism-console",
+   "link_type": "Page",
    "onboard": 0,
    "type": "Link"
   },
@@ -398,7 +458,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Diesel Reports",
-   "link_count": 5,
+   "link_count": 6,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -455,9 +515,19 @@
   },
   {
    "hidden": 0,
+   "is_query_report": 1,
+   "label": "Diesel Cap Report",
+   "link_count": 0,
+   "link_to": "Diesel Cap Report",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
    "is_query_report": 0,
    "label": "Production Settings",
-   "link_count": 6,
+   "link_count": 7,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -518,6 +588,16 @@
    "label": "HOD Presentation Settings",
    "link_count": 0,
    "link_to": "HOD Presentation Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Excavator Report Settings",
+   "link_count": 0,
+   "link_to": "Excavator Report Settings",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"

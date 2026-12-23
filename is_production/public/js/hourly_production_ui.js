@@ -353,6 +353,7 @@ is_production.ui.HourlyProductionUI = class {
 
             assignedHtml += `
                 <div class="excavator-block" data-excavator-name="${excavator}">
+                    <div class="excavator-breakdown-warning text-danger small font-weight-bold" role="status" hidden></div>
                     <div class="excavator-header">
                         <img src="/assets/is_production/images/excavator (1).png" class="excavator-icon">
                         <h4>${excavator}</h4>
@@ -927,6 +928,11 @@ is_production.ui.HourlyProductionUI = class {
         return '<div class="small"><div class="text-muted">' + escape(duration) + '</div>' + details.join('') + '</div>';
     }
 
+    equipmentBreakdownWarning(status) {
+        if (status?.current_breakdown) return __('Currently on breakdown');
+        return status?.had_breakdown ? __('Breakdown during this hour') : '';
+    }
+
     applyTruckDowntime() {
         const wrapper = this.frm.fields_dict.dnd_html_excavator_ui?.$wrapper[0];
         if (!wrapper) return;
@@ -945,7 +951,17 @@ is_production.ui.HourlyProductionUI = class {
         wrapper.querySelectorAll('.excavator-block[data-excavator-name]').forEach(card => {
             const asset = card.dataset.excavatorName;
             const status = this.getEquipmentDowntime(asset);
-            card.style.filter = status?.blocked ? 'grayscale(1)' : '';
+            const header = card.querySelector('.excavator-header');
+            if (header) header.style.filter = status?.blocked ? 'grayscale(1)' : '';
+            const warning = card.querySelector('.excavator-breakdown-warning');
+            if (warning) {
+                warning.textContent = status?.blocked
+                    ? (status.had_breakdown
+                        ? __('Excavator on breakdown. Move allocated ADTs.')
+                        : __('Excavator unavailable this hour. Move allocated ADTs.'))
+                    : this.equipmentBreakdownWarning(status);
+                warning.hidden = !warning.textContent;
+            }
             const icon = card.querySelector('.excavator-pbm-icon');
             if (icon) icon.hidden = !status;
         });
@@ -954,6 +970,11 @@ is_production.ui.HourlyProductionUI = class {
             const truck = trucks.get(card.dataset.rowName);
             if (!truck) return;
             const status = this.getEquipmentDowntime(truck.asset_name_truck);
+            const warning = card.querySelector('.truck-breakdown-warning');
+            if (warning) {
+                warning.textContent = status?.blocked ? '' : this.equipmentBreakdownWarning(status);
+                warning.hidden = !warning.textContent;
+            }
             const icon = card.querySelector('.truck-pbm-icon');
             if (!icon) return;
             icon.hidden = !status;
@@ -998,6 +1019,7 @@ is_production.ui.HourlyProductionUI = class {
              ${downtime?.blocked ? 'style="filter: grayscale(1); opacity: 0.75"' : ''}
              draggable="${!preserveLoads}">
 
+            <div class="truck-breakdown-warning text-danger small" role="status" hidden></div>
             <div class="truck-header">
                 <img src="/assets/is_production/images/mining-truck.png" class="truck-icon">
                 <div class="truck-name">${truck.asset_name_truck}</div>
