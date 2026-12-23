@@ -1435,3 +1435,16 @@ def queue_daily_mpp_machine_refresh(dry_run=False):
         dry_run=dry_run,
     )
     return "ENQUEUED"
+
+
+def queue_mpp_machine_refresh_after_movement(doc, method=None):
+    """Reconcile active site machine lists after the Asset Movement commits."""
+    # A second move may commit while a refresh is running. Queue each event
+    # rather than deduplicating against a running job and losing that change.
+    frappe.enqueue(
+        "is_production.production.doctype.monthly_production_planning."
+        "monthly_production_planning.refresh_all_active_mpp_machines",
+        queue="short",
+        timeout=30 * 60,
+        enqueue_after_commit=True,
+    )
