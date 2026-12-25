@@ -207,7 +207,7 @@ def write_json(workspace, name, data):
 
 
 def import_points(model, working, workspace, result, layer, prefix):
-	import numpy  # bench has NumPy (a Frappe/ERPNext dependency)
+	import numpy  # bench has NumPy (a Frappe framework dependency)
 
 	xyz = numpy.load(cad_job_service.checked_output(workspace, result["points_file"]))
 	ids = result.get("point_ids") or []

@@ -2134,7 +2134,7 @@ def make_workbook(data):
     workbook.set_properties({
         "title": "Hourly Productivity Analysis",
         "subject": "Production performance by operational day",
-        "comments": "Generated from permission-checked ERPNext report data",
+        "comments": "Generated from permission-checked report data",
     })
 
     title = workbook.add_format({

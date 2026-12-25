@@ -7,11 +7,10 @@
  "icon_type": "App",
  "idx": 1,
  "label": "Production",
- "link": "/app/production",
- "link_to": "Production",
- "link_type": "Workspace Sidebar",
+ "link": "/desk/production",
+ "link_type": "External",
  "logo_url": "/assets/is_production/images/is-logo.png",
- "modified": "2026-09-11 18:45:13.229347",
+ "modified": "2026-12-25 00:00:00.000000",
  "modified_by": "Administrator",
  "name": "Production",
  "owner": "Administrator",
@@ -33,6 +32,5 @@
    "role": "Production User"
   }
  ],
- "sidebar": "Production",
  "standard": 1
 }

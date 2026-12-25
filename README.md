@@ -84,7 +84,7 @@ directly into it.
 | Component | Version | Notes |
 |---|---|---|
 | OS | Debian 13 (trixie) / Ubuntu 24.04 LTS | Same host as the bench |
-| Frappe / ERPNext | v16 | See `required_apps` in `hooks.py` |
+| Frappe Framework | **v16.68.0** (latest) | The app is self-contained — ERPNext is **not** required; other `required_apps` are listed in `hooks.py` |
 | MariaDB | 10.6+ (11.x recommended) | Needs `GEOMETRY` types, `SPATIAL` indexes and `ST_*` functions |
 | QGIS Server + PyQGIS | Current QGIS **LTR** from qgis.org | Record the installed version in GIS Settings; test before upgrading |
 | GDAL/OGR | As shipped with the QGIS packages | The OGR **MySQL** driver must be present (see the checks below) |
@@ -1376,8 +1376,7 @@ CASCADE SAS, the CadQuery project or three.js.
 
 | Component | Used for | License |
 |---|---|---|
-| [Frappe Framework](https://github.com/frappe/frappe) | App framework | MIT |
-| [ERPNext](https://github.com/frappe/erpnext) | Required app | GPL-3.0 |
+| [Frappe Framework](https://github.com/frappe/frappe) | App framework (v16.68.0) | MIT |
 | [QGIS Server / PyQGIS](https://qgis.org/) | Rendering, processing (system package, not bundled) | GPL-2.0-or-later |
 | [GDAL/OGR](https://gdal.org/) | Format I/O, MySQL/MariaDB reading (system package) | MIT/X style |
 | [PROJ](https://proj.org/) | Coordinate transforms (system package) | MIT/X style |
@@ -1418,7 +1417,6 @@ WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A 
 - **QGIS** (QGIS Server, PyQGIS) and **GRASS GIS** are GPL-2.0-or-later. The PyQGIS workers in
   `geo_planning/qgis_worker/` import QGIS, and QGIS plugins load into it; GPL-2.0-or-later code may be combined
   with GPL-3.0 code.
-- **ERPNext**, a required app, is GPL-3.0.
 - The permissively licensed parts are compatible with GPL-3.0: Frappe (MIT), OpenLayers (BSD-2-Clause), proj4js
   (MIT), Lucide (ISC), three.js (MIT), GDAL and PROJ (MIT/X), cadquery-ocp (Apache-2.0, compatible with GPL-3.0
   but not GPL-2.0), VTK, NumPy and SciPy (BSD-3-Clause), ezdxf (MIT).

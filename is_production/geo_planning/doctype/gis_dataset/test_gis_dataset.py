@@ -4,7 +4,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-# GIS Dataset links User; loading User test records pulls in ERPNext records that clash on this site.
+# GIS Dataset links User; loading User test records pulls in shared records that clash on this site.
 IGNORE_TEST_RECORD_DEPENDENCIES = ["User"]
 
 

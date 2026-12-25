@@ -68,7 +68,7 @@ function apply_machine_query_filter(frm) {
 		};
 
 		if (frm.doc.site) {
-			// Standard ERPNext Asset field is usually "location" (Link to Location)
+			// Standard Asset field is "location" (Link to Location)
 			filters.location = frm.doc.site;
 		}
 

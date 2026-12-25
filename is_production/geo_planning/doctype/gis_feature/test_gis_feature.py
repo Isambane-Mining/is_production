@@ -13,7 +13,7 @@ from is_production.geo_planning.services.gis_storage_service import (
 	get_geometry_schema_status,
 )
 
-# GIS Dataset links User; loading User test records pulls in ERPNext records that clash on this site.
+# GIS Dataset links User; loading User test records pulls in shared records that clash on this site.
 IGNORE_TEST_RECORD_DEPENDENCIES = ["User"]
 
 SQUARE = {"type": "Polygon", "coordinates": [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]]}

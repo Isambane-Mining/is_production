@@ -12,7 +12,9 @@ classifiers = [
 ]
 dynamic = ["version"]
 dependencies = [
-    # "frappe~=16.0.0" # Installed and managed by bench.
+    # The app targets the Frappe framework only - ERPNext is not required.
+    # v16.68.0 is the current latest Frappe release this app is built against.
+    "frappe~=16.68.0",
     "miningpy==0.6.3",
     "shapely==2.1.2",
     "geopandas==1.1.3",

@@ -3328,7 +3328,7 @@ async function downloadHodPresentation(view) {
                 await document.fonts.ready;
                 await Promise.all([...clone.querySelectorAll('img')].map(img=>img.decode()));
 
-                // Static PowerPoint: remove live ERPNext action buttons
+                // Static PowerPoint: remove live dashboard action buttons
                 // from the captured image only.
                 clone.querySelectorAll(
                     '.hod-view-au-detail, .hod-view-plant-detail, .hod-view-breakdown-detail'
@@ -3336,7 +3336,7 @@ async function downloadHodPresentation(view) {
 
                 // HOD_RESTORED_ADAPTIVE_LANDSCAPE_V1
                 // Restore full-width export sizing without altering
-                // the live ERPNext dashboard.
+                // the live dashboard.
                 //
                 // Keep the canvas as close to 16:9 as practical,
                 // allowing the dashboard to reflow naturally.
