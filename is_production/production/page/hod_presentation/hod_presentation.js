@@ -2292,7 +2292,7 @@ function bindHodDetailButtons(view) {
                     : scope === "Production Machines" ? scope : "All Machines",
                 asset_ownership: owner === "Suppliers Assets" ? "Supplier Assets" : owner
             });
-            window.open("/app/query-report/" + encodeURIComponent("Availability and Utilisation Engine (24)")
+            window.open("/desk/query-report/" + encodeURIComponent("Availability and Utilisation Engine (24)")
                 + "?" + query.toString(), "_blank", "noopener");
             return;
         }
@@ -2306,7 +2306,7 @@ function bindHodDetailButtons(view) {
             au_target_filter: '85% A & U'
         });
 
-        const url = '/app/query-report/' +
+        const url = '/desk/query-report/' +
             encodeURIComponent('Availability and Utilisation Month End Report') +
             '?' + params.toString();
 
@@ -3328,7 +3328,7 @@ async function downloadHodPresentation(view) {
                 await document.fonts.ready;
                 await Promise.all([...clone.querySelectorAll('img')].map(img=>img.decode()));
 
-                // Static PowerPoint: remove live ERPNext action buttons
+                // Static PowerPoint: remove live dashboard action buttons
                 // from the captured image only.
                 clone.querySelectorAll(
                     '.hod-view-au-detail, .hod-view-plant-detail, .hod-view-breakdown-detail'
@@ -3336,7 +3336,7 @@ async function downloadHodPresentation(view) {
 
                 // HOD_RESTORED_ADAPTIVE_LANDSCAPE_V1
                 // Restore full-width export sizing without altering
-                // the live ERPNext dashboard.
+                // the live dashboard.
                 //
                 // Keep the canvas as close to 16:9 as practical,
                 // allowing the dashboard to reflow naturally.

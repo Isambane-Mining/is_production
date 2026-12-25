@@ -4,7 +4,10 @@ app_publisher = "Isambane Mining (Pty) Ltd"
 app_description = "Isambane Mining Frappe App for Production Records"
 app_email = "eben@isambane.co.za"
 app_license = "gpl-3.0"
-required_apps = ["frappe/erpnext", "shridarpatil/frappe_whatsapp", "Isambane-Mining/engineering"]
+# Fully decoupled from ERPNext: this app is self-contained on the Frappe
+# framework (v16.68.0) and ships its own master-data DocTypes (Company,
+# Location, Asset, Employee, ...) under the Master Data module.
+required_apps = ["shridarpatil/frappe_whatsapp", "Isambane-Mining/engineering"]
 source_link = "http://github.com/buff0k/is_production"
 app_logo_url = "/assets/is_production/images/is-logo.png"
 app_home = "/desk/production"
@@ -22,9 +25,8 @@ fixtures = [
     {"dt": "Custom DocPerm", "filters": [["role", "in", ["Production Manager", "Production User", "Production Supervisor", "Production Foreman", "Engineering Supervisor", "Control Clerk", "External Surveryor", "Drill Supervisor"]]]},
 ]
 
-# Asset Categories (Dozer, ADT, Excavator) are not a fixture: they need
-# company-specific accounts. They are created against the site's default
-# company by is_production.setup.asset_categories instead.
+# Asset Categories (Dozer, ADT, Excavator) are not a fixture: they are plain
+# master records created by is_production.setup.asset_categories.
 after_install = [
     "is_production.production.doctype.mining_prospect_scoring_settings.mining_prospect_scoring_settings.ensure_scoring_defaults",
     "is_production.setup.asset_categories.ensure_asset_categories",

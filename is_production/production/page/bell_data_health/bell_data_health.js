@@ -39,7 +39,7 @@
 
   function setupBanner(data) {
     const s = data.setup || {};
-    const settings = '<a href="/app/api-bell-settings">API Bell Settings</a>';
+    const settings = '<a href="/desk/api-bell-settings">API Bell Settings</a>';
     const notes = [];
     if (!s.bell_installed) notes.push('The Engineering app\'s Bell integration (API Bell Settings) was not found on this site.');
     else {
