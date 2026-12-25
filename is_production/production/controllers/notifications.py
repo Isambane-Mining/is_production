@@ -200,7 +200,7 @@ def _build_query_report_link(report_name: str, filters: dict) -> str:
     import json
 
     base = frappe.utils.get_url()
-    path = f"/app/query-report/{frappe.utils.quote(report_name)}"
+    path = f"/desk/query-report/{frappe.utils.quote(report_name)}"
     qs = urlencode({"filters": json.dumps(filters or {})})
     return f"{base}{path}?{qs}"
 

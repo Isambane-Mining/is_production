@@ -32,11 +32,11 @@
 
 <div class="container" style="max-width: 1200px; margin-top: 25px;">
 
-  <h2>Saved Surveys</h2>
+  <h2>{{ _('Saved Surveys') }}</h2>
 
   <p>
     <a href="/survey_portal" class="btn btn-primary">
-      New Survey
+      {{ _('New Survey') }}
     </a>
   </p>
 
@@ -44,18 +44,18 @@
     <table class="table table-bordered table-hover">
       <thead>
         <tr>
-          <th>Survey</th>
-          <th>Shift Start Date</th>
-          <th>Site</th>
-          <th>Sub Site</th>
-          <th>Survey Date/Time</th>
-          <th>Total BCM</th>
-          <th>TS BCM</th>
-          <th>Dozing BCM</th>
-          <th>Coal Tons</th>
-          <th>Status</th>
-          <th>ERP Survey</th>
-          <th>Actions</th>
+          <th>{{ _('Survey') }}</th>
+          <th>{{ _('Shift Start Date') }}</th>
+          <th>{{ _('Site') }}</th>
+          <th>{{ _('Sub Site') }}</th>
+          <th>{{ _('Survey Date/Time') }}</th>
+          <th>{{ _('Total BCM') }}</th>
+          <th>{{ _('TS BCM') }}</th>
+          <th>{{ _('Dozing BCM') }}</th>
+          <th>{{ _('Coal Tons') }}</th>
+          <th>{{ _('Status') }}</th>
+          <th>{{ _('ERP Survey') }}</th>
+          <th>{{ _('Actions') }}</th>
         </tr>
       </thead>
 
@@ -74,9 +74,9 @@
 
             <td>
               {% if row.docstatus == 1 %}
-                <span class="status-badge status-submitted">Submitted</span>
+                <span class="status-badge status-submitted">{{ _('Submitted') }}</span>
               {% else %}
-                <span class="status-badge status-draft">Draft</span>
+                <span class="status-badge status-draft">{{ _('Draft') }}</span>
               {% endif %}
             </td>
 
@@ -94,11 +94,11 @@
                 </a>
 
                 <span class="btn btn-xs btn-default disabled">
-                  ERP Draft
+                  {{ _('ERP Draft') }}
                 </span>
               {% else %}
                 <span class="btn btn-xs btn-default disabled">
-                  Submitted
+                  {{ _('Submitted') }}
                 </span>
               {% endif %}
             </td>
@@ -108,7 +108,7 @@
     </table>
   {% else %}
     <div class="alert alert-info">
-      No survey drafts found.
+      {{ _('No survey drafts found.') }}
     </div>
   {% endif %}
 

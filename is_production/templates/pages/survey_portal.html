@@ -161,7 +161,7 @@
 <div class="container survey-portal-wrap">
 
   <div class="survey-hero">
-    <h1>Survey Portal</h1>
+    <h1>{{ _('Survey Portal') }}</h1>
   </div>
 
   <form id="survey-form">
@@ -169,11 +169,11 @@
     <input type="hidden" id="draft_name" value="{{ draft.name if draft else '' }}">
 
     <div class="survey-card">
-      <h3>Survey Details</h3>
+      <h3>{{ _('Survey Details') }}</h3>
 
       <div class="row">
         <div class="col-md-6">
-          <label class="survey-label">Last Production Shift Start Date</label>
+          <label class="survey-label">{{ _('Last Production Shift Start Date') }}</label>
           <input
             type="date"
             class="form-control frappe-date-input"
@@ -185,12 +185,12 @@
         </div>
 
         <div class="col-md-6">
-          <label class="survey-label">Site</label>
+          <label class="survey-label">{{ _('Site') }}</label>
           <select class="form-control" id="location" required>
-            <option value="">Select Site</option>
+            <option value="">{{ _('Select Site') }}</option>
             {% for loc in locations %}
               <option value="{{ loc.name }}"
-                {% if draft and draft.location == loc.name %}selected{% endif %}
+                {% if draft and draft.location == loc.name %}{{ _('selected') }}{% endif %}
               >
                 {{ loc.name }}
               </option>
@@ -203,7 +203,7 @@
 
       <div class="row">
         <div class="col-md-6">
-          <label class="survey-label">Sub Site Description</label>
+          <label class="survey-label">{{ _('Sub Site Description') }}</label>
           <input
             type="text"
             class="form-control"
@@ -213,7 +213,7 @@
         </div>
 
         <div class="col-md-6">
-          <label class="survey-label">Survey Date and Time</label>
+          <label class="survey-label">{{ _('Survey Date and Time') }}</label>
           <input
             type="datetime-local"
             class="form-control frappe-date-input"
@@ -228,7 +228,7 @@
       <br>
 
       <div>
-        <label class="survey-label">Survey Document</label>
+        <label class="survey-label">{{ _('Survey Document') }}</label>
         <input type="file" class="form-control" id="survey_report_file">
         <input
           type="hidden"
@@ -248,51 +248,51 @@
     </div>
 
     <div class="survey-card">
-      <h3>Survey Totals</h3>
+      <h3>{{ _('Survey Totals') }}</h3>
 
       <div class="totals-grid">
         <div class="total-box">
-          <div class="total-title">Total Surveyed BCM</div>
+          <div class="total-title">{{ _('Total Surveyed BCM') }}</div>
           <div class="total-value" id="total_surveyed_bcm_display">0.0</div>
         </div>
 
         <div class="total-box">
-          <div class="total-title">Total Truck and Shovel BCM</div>
+          <div class="total-title">{{ _('Total Truck and Shovel BCM') }}</div>
           <div class="total-value" id="total_ts_bcm_display">0.0</div>
         </div>
 
         <div class="total-box">
-          <div class="total-title">Total Dozing BCM</div>
+          <div class="total-title">{{ _('Total Dozing BCM') }}</div>
           <div class="total-value" id="total_dozing_bcm_display">0.0</div>
         </div>
 
         <div class="total-box">
-          <div class="total-title">Total Surveyed Coal Tons</div>
+          <div class="total-title">{{ _('Total Surveyed Coal Tons') }}</div>
           <div class="total-value" id="total_surveyed_coal_tons_display">0.0</div>
         </div>
       </div>
     </div>
 
     <div class="survey-card">
-      <h3>Surveyed Values</h3>
+      <h3>{{ _('Surveyed Values') }}</h3>
 
       <table class="survey-table" style="min-width:1450px;">
         <thead>
             <tr>
               <th style="min-width:120px;">
-                Material Type <span style="color:#d9534f;">*</span>
+                {{ _('Material Type') }} <span style="color:#d9534f;">*</span>
               </th>
 
               <th style="min-width:170px;">
-                Material Type Ref <span style="color:#d9534f;">*</span>
+                {{ _('Material Type Ref') }} <span style="color:#d9534f;">*</span>
               </th>
 
               <th style="min-width:130px;">
-                FROM AREA <span style="color:#d9534f;">*</span>
+                {{ _('FROM AREA') }} <span style="color:#d9534f;">*</span>
               </th>
 
               <th style="min-width:130px;">
-                TO AREA <span style="color:#d9534f;">*</span>
+                {{ _('TO AREA') }} <span style="color:#d9534f;">*</span>
               </th>
 
               <th style="min-width:145px;">
@@ -300,23 +300,23 @@
               </th>
 
               <th style="min-width:150px;">
-                Bank Cubic Meters <span style="color:#d9534f;">*</span>
+                {{ _('Bank Cubic Meters') }} <span style="color:#d9534f;">*</span>
               </th>
 
               <th style="min-width:140px;">
-                Relative Density <span style="color:#d9534f;">*</span>
+                {{ _('Relative Density') }} <span style="color:#d9534f;">*</span>
               </th>
 
               <th style="min-width:140px;">
-                Metric Tonnes
+                {{ _('Metric Tonnes') }}
               </th>
 
               <th style="min-width:175px;">
-                Handling Method <span style="color:#d9534f;">*</span>
+                {{ _('Handling Method') }} <span style="color:#d9534f;">*</span>
               </th>
 
               <th style="min-width:90px;">
-                Action
+                {{ _('Action') }}
               </th>
             </tr>
           </thead>
@@ -325,32 +325,32 @@
 
       <div class="table-actions">
         <button type="button" class="btn btn-default" onclick="addSurveyRow()">
-          + Add Row
+          {{ _('+ Add Row') }}
         </button>
       </div>
 
       <div class="survey-note">
-        Metric Tonnes = BCM × RD. Only rows with Material Type = <strong>Coal</strong> count toward Total Surveyed Coal Tons. HAULING DIST(m) accepts ranges such as <strong>0-50</strong>, <strong>50-100</strong>, <strong>100-150</strong>, etc.
+        Metric Tonnes = BCM × RD. Only rows with Material Type = <strong>{{ _('Coal') }}</strong> count toward Total Surveyed Coal Tons. HAULING DIST(m) accepts ranges such as <strong>0-50</strong>, <strong>50-100</strong>, <strong>100-150</strong>{{ _(', etc.') }}
       </div>
     </div>
 
-    <div class="survey-note">      Save Draft saves this Survey directly in ERP as a draft. You can reopen and edit it from this portal until it is submitted inside ERP.
+    <div class="survey-note">      {{ _('Save Draft saves this Survey directly in ERP as a draft. You can reopen and edit it from this portal until it is submitted inside ERP.') }}
 
     </div>
 
     <div class="table-actions" style="margin-bottom: 35px;">
       <button type="button" class="btn btn-survey-primary" onclick="saveSurveyDraft()">
-        {% if draft %}Update Survey Draft{% else %}Save Draft{% endif %}
+        {% if draft %}{{ _('Update Survey Draft') }}{% else %}{{ _('Save Draft') }}{% endif %}
       </button>
 
       {% if draft %}
         <span class="btn btn-default disabled">
-          Editing ERP Survey: {{ draft.name }}
+          {{ _('Editing ERP Survey:') }} {{ draft.name }}
         </span>
       {% endif %}
 
       <a href="/survey_portal_list" class="btn btn-default">
-        View Saved Surveys
+        {{ _('View Saved Surveys') }}
       </a>
     </div>
 

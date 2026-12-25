@@ -2292,7 +2292,7 @@ function bindHodDetailButtons(view) {
                     : scope === "Production Machines" ? scope : "All Machines",
                 asset_ownership: owner === "Suppliers Assets" ? "Supplier Assets" : owner
             });
-            window.open("/app/query-report/" + encodeURIComponent("Availability and Utilisation Engine (24)")
+            window.open("/desk/query-report/" + encodeURIComponent("Availability and Utilisation Engine (24)")
                 + "?" + query.toString(), "_blank", "noopener");
             return;
         }
@@ -2306,7 +2306,7 @@ function bindHodDetailButtons(view) {
             au_target_filter: '85% A & U'
         });
 
-        const url = '/app/query-report/' +
+        const url = '/desk/query-report/' +
             encodeURIComponent('Availability and Utilisation Month End Report') +
             '?' + params.toString();
 
